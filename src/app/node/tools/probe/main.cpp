@@ -7,8 +7,8 @@
 #include "amp/link/AdpMultiaddr.h"
 #include "amp/link/AmpStack.h"
 #include "amp/link/Types.h"
-#include "domain/mesh/l4/media_relay/AmpMediaRelayCoordinator.h"
-#include "domain/mesh/l4/circuit/CircuitTunnelCoordinator.h"
+#include "domain/mesh/l4/media_relay/client/MediaRelayClientCoordinator.h"
+#include "domain/mesh/l4/circuit/client/CircuitClientCoordinator.h"
 #include "domain/mesh/l4/media_relay/MediaRelayTypes.h"
 #include "foundation/identity/PeerIdUtil.h"
 
@@ -392,9 +392,8 @@ int RunReserve(const std::string& hop_ma) {
     std::cerr << "error: register hop: " << reg.error().message << "\n";
     return 1;
   }
-  auto circuit = std::make_unique<pbr::CircuitTunnelCoordinator>((*client)->Runtime());
+  auto circuit = std::make_unique<pbr::CircuitClientCoordinator>((*client)->Runtime());
   circuit->Start();
-  circuit->SetServeInbound(false);
 
   const std::vector<AmpPeer*> pumps = {client->get()};
   std::cout << "pp-node reserve probe hop=" << hop_ma << "\n";
@@ -469,12 +468,10 @@ int RunL1(const std::string& hop_ma, const std::string& advertise_host) {
     return 1;
   }
 
-  auto media = std::make_unique<pbr::AmpMediaRelayCoordinator>((*client)->Runtime());
-  auto circuit = std::make_unique<pbr::CircuitTunnelCoordinator>((*client)->Runtime());
+  auto media = std::make_unique<pbr::MediaRelayClientCoordinator>((*client)->Runtime());
+  auto circuit = std::make_unique<pbr::CircuitClientCoordinator>((*client)->Runtime());
   media->Start();
-  media->SetServeInbound(false);
   circuit->Start();
-  circuit->SetServeInbound(false);
 
   const std::vector<AmpPeer*> pumps = {client->get(), target->get()};
 
@@ -581,12 +578,10 @@ int RunMediaFanout(const std::string& hop_ma) {
     return 1;
   }
 
-  auto a_relay = std::make_unique<pbr::AmpMediaRelayCoordinator>((*a)->Runtime());
-  auto b_relay = std::make_unique<pbr::AmpMediaRelayCoordinator>((*b)->Runtime());
+  auto a_relay = std::make_unique<pbr::MediaRelayClientCoordinator>((*a)->Runtime());
+  auto b_relay = std::make_unique<pbr::MediaRelayClientCoordinator>((*b)->Runtime());
   a_relay->Start();
   b_relay->Start();
-  a_relay->SetServeInbound(false);
-  b_relay->SetServeInbound(false);
 
   const std::vector<AmpPeer*> pumps = {a->get(), b->get()};
   const std::string call_id = "pp-node-fanout";
@@ -693,7 +688,7 @@ int RunMediaFanout(const std::string& hop_ma) {
 
 struct CapClient {
   std::unique_ptr<AmpPeer> peer;
-  std::unique_ptr<pbr::AmpMediaRelayCoordinator> relay;
+  std::unique_ptr<pbr::MediaRelayClientCoordinator> relay;
 };
 
 struct MediaCapResult {
@@ -742,9 +737,8 @@ MediaCapResult RunMediaCapOnce(const std::string& hop_ma, int attachers) {
     }
     c->peer = std::move(*peer);
     pumps.push_back(c->peer.get());
-    c->relay = std::make_unique<pbr::AmpMediaRelayCoordinator>(c->peer->Runtime());
+    c->relay = std::make_unique<pbr::MediaRelayClientCoordinator>(c->peer->Runtime());
     c->relay->Start();
-    c->relay->SetServeInbound(false);
     if (auto reg = c->peer->Links().RegisterEndpoint("hop", hop_ma); !reg) {
       std::cerr << "error: client-" << i << " register hop: " << reg.error().message << "\n";
       result.hop_died = true;
@@ -871,9 +865,8 @@ int RunCircuitCapOnce(const std::string& hop_ma, const std::string& advertise_ho
     std::cerr << "error: circuit-cap client amp start: " << client.error().message << "\n";
     return 1;
   }
-  auto circuit = std::make_unique<pbr::CircuitTunnelCoordinator>((*client)->Runtime());
+  auto circuit = std::make_unique<pbr::CircuitClientCoordinator>((*client)->Runtime());
   circuit->Start();
-  circuit->SetServeInbound(false);
   if (auto reg = (*client)->Links().RegisterEndpoint("hop", hop_ma); !reg) {
     std::cerr << "error: register hop: " << reg.error().message << "\n";
     return 1;
@@ -1129,9 +1122,8 @@ int RunBridgeViaHop(const std::string& hop_ma, const std::string& target_file, c
     return 1;
   }
 
-  auto circuit = std::make_unique<pbr::CircuitTunnelCoordinator>((*client)->Runtime());
+  auto circuit = std::make_unique<pbr::CircuitClientCoordinator>((*client)->Runtime());
   circuit->Start();
-  circuit->SetServeInbound(false);
   const std::vector<AmpPeer*> pumps = {client->get()};
 
   std::cout << "pp-node bridge-via-hop hop=" << hop_ma << " target=" << target_peer
@@ -1238,9 +1230,8 @@ int RunMediaRecv(const std::string& hop_ma, const std::string& call_id, const in
     std::cerr << "error: register hop: " << reg.error().message << "\n";
     return 1;
   }
-  auto relay = std::make_unique<pbr::AmpMediaRelayCoordinator>((*peer)->Runtime());
+  auto relay = std::make_unique<pbr::MediaRelayClientCoordinator>((*peer)->Runtime());
   relay->Start();
-  relay->SetServeInbound(false);
   const std::vector<AmpPeer*> pumps = {peer->get()};
 
   pbr::MediaRelayQuoteRequest qreq;
@@ -1317,9 +1308,8 @@ int RunMediaSend(const std::string& hop_ma, const std::string& call_id, const in
     std::cerr << "error: register hop: " << reg.error().message << "\n";
     return 1;
   }
-  auto relay = std::make_unique<pbr::AmpMediaRelayCoordinator>((*peer)->Runtime());
+  auto relay = std::make_unique<pbr::MediaRelayClientCoordinator>((*peer)->Runtime());
   relay->Start();
-  relay->SetServeInbound(false);
   const std::vector<AmpPeer*> pumps = {peer->get()};
 
   pbr::MediaRelayQuoteRequest qreq;
