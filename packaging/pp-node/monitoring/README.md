@@ -33,7 +33,7 @@ data source with SigV4 auth).
 ## Provisioning
 
 A Grafana that provisions the dashboard from files generates its own copy with its values, from the generator at the
-pp-node release it runs (`pp-node/vX.Y.Z`), so the dashboard matches the series that release serves:
+pp-node release it runs (`vX.Y.Z`), so the dashboard matches the series that release serves:
 
 ```bash
 python3 packaging/pp-node/monitoring/gen_grafana_dashboard.py \

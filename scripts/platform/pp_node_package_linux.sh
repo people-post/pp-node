@@ -3,7 +3,7 @@
 # (PP_NODE_BINARY=pp-node-plus: pp-node with the add-on services, projects/node-relay NR001; same tree, same version).
 # Either binary can be built with another set of services (PP_NODE_SERVICES, PP_NODE_PLUS_SERVICES).
 # Intended for Ubuntu 24.04 (same family as packaging/pp-node/Dockerfile and
-# release CI runners). See docs/ops/RELEASE.md.
+# release CI runners). See docs/RELEASE.md.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

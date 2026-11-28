@@ -2,7 +2,7 @@
 # L0 + N-CAP-CIRCUIT: M concurrent bridges through a live hop to local targets.
 #
 # Soft SLO: M<=4 require 100% payload round-trip; larger M informational.
-# See docs/ops/TEST_STRATEGY.md (N-CAP-CIRCUIT)
+# See docs/TESTING.md (N-CAP-CIRCUIT)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

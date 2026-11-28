@@ -1,7 +1,7 @@
 # pp-node image / deploy smoke tests
 
 **Tier:** ops dogfood  
-**Related:** [CONFIGURATION.md](https://github.com/people-post/pp-browser/blob/main/docs/ops/CONFIGURATION.md#pp-node-deploy-overlays), [BUILD.md](https://github.com/people-post/pp-browser/blob/main/docs/ops/BUILD.md#headless-mesh-node-pp-node), [TEST_STRATEGY.md](https://github.com/people-post/pp-browser/blob/main/docs/ops/TEST_STRATEGY.md) (purpose IDs `N-*` / tiers; L2 = **N-FANOUT**), [HARD_LAB.md](HARD_LAB.md) (forced A↛B design)
+**Related:** [CONFIGURATION.md](../../docs/CONFIGURATION.md#pp-node-deploy-overlays), [BUILD.md](../../docs/BUILD.md), [TESTING.md](../../docs/TESTING.md) (purpose IDs `N-*` / tiers; L2 = **N-FANOUT**), [HARD_LAB.md](HARD_LAB.md) (forced A↛B design)
 
 Automated checks for a **running** `pp-node` (Docker image, compose, or bare binary). These complement in-process gtests (`circuit_relay_service_test`, `media_relay_service_test`, …) which already own protocol correctness.
 
@@ -19,7 +19,7 @@ Automated checks for a **running** `pp-node` (Docker image, compose, or bare bin
 
 ## CI / release
 
-Node images ship on this repo's **`vX.Y.Z`** train ([`release.yml`](../../.github/workflows/release.yml)), apart from the apps'. Tags go on `release/X.Y`, cut from **`main`** (before the move out of pp-browser: `pp-node/vX.Y.Z` on pp-browser's `release/node-X.Y`). See [RELEASE.md](https://github.com/people-post/pp-browser/blob/main/docs/ops/RELEASE.md).
+Node images ship on this repo's **`vX.Y.Z`** train ([`release.yml`](../../.github/workflows/release.yml)), apart from the apps'. Tags go on `release/X.Y`, cut from **`main`** (before the move out of pp-browser: `pp-node/vX.Y.Z` on pp-browser's `release/node-X.Y`). See [RELEASE.md](../../docs/RELEASE.md).
 
 Release CI runs **L0** against the pushed image. Run L0/L1/L2 locally against compose as below. Gate **L2** in nightly/release only once stable (not every PR).
 
@@ -99,7 +99,7 @@ Limitations (intentional for a thin L1):
 
 ## L2 — N-FANOUT (hop process + two clients)
 
-Purpose **N-FANOUT** in [TEST_STRATEGY.md](https://github.com/people-post/pp-browser/blob/main/docs/ops/TEST_STRATEGY.md): prove attach×2 and frame delivery against a **packaged hop** (not only in-process gtests).
+Purpose **N-FANOUT** in [TESTING.md](../../docs/TESTING.md): prove attach×2 and frame delivery against a **packaged hop** (not only in-process gtests).
 
 Shape (implemented):
 

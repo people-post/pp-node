@@ -130,7 +130,7 @@ function(pp_browser_assert_no_ui_dependencies root_target)
       "${root_target} must stay UI-free (no SDL / RmlUi / pp_gui / pp_foundation_platform).\n"
       "Forbidden link edges:\n  ${_hit_text}\n"
       "Use pp_foundation_platform_core (and other *_core targets) instead. "
-      "See docs/ops/BUILD.md (Headless mesh node).")
+      "See pp-node's docs/BUILD.md.")
   endif()
 endfunction()
 
@@ -193,7 +193,7 @@ function(pp_browser_assert_node_link_allowlist root_target)
       "The node may link foundation *_core, common, pp_lib_{people,net}, "
       "pp_domain_{registration,node}, Amp, pp-cpp-mesh and pp-ledger, and its services' libraries "
       "(PP_NODE_SERVICES). See PP_BROWSER_NODE_LINK_ALLOWLIST in "
-      "cmake/PpBrowserNoUiDeps.cmake and docs/ops/BUILD.md (Headless mesh node).")
+      "cmake/PpBrowserNoUiDeps.cmake and pp-node's docs/BUILD.md.")
   endif()
 endfunction()
 
