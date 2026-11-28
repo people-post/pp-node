@@ -19,7 +19,7 @@ Automated checks for a **running** `pp-node` (Docker image, compose, or bare bin
 
 ## CI / release
 
-Node images ship on the **`pp-node/v*`** train ([`release-pp-node.yml`](../../.github/workflows/release-pp-node.yml)), independent of app `v*` tags. Tags go on `release/node-X.Y`, cut from **`main`**. See [RELEASE.md](https://github.com/people-post/pp-browser/blob/main/docs/ops/RELEASE.md).
+Node images ship on this repo's **`vX.Y.Z`** train ([`release.yml`](../../.github/workflows/release.yml)), apart from the apps'. Tags go on `release/X.Y`, cut from **`main`** (before the move out of pp-browser: `pp-node/vX.Y.Z` on pp-browser's `release/node-X.Y`). See [RELEASE.md](https://github.com/people-post/pp-browser/blob/main/docs/ops/RELEASE.md).
 
 Release CI runs **L0** against the pushed image. Run L0/L1/L2 locally against compose as below. Gate **L2** in nightly/release only once stable (not every PR).
 

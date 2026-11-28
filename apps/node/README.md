@@ -4,6 +4,6 @@ The headless node, an app of its own (capability-repos CR017, [CR028](https://gi
 
 - **Build:** pp-browser's configure adds this folder (binaries under `build/src/app/node/`), or on its own: `cmake -S apps/node -B build-node` ([BUILD § Headless mesh node](https://github.com/people-post/pp-browser/blob/main/docs/ops/BUILD.md#headless-mesh-node-pp-node)).
 - **Config:** its own (`NodeConfig`, `NodeConfigLoad`), read from the same file keys with the app's rules ([CONFIGURATION § pp-node deploy overlays](https://github.com/people-post/pp-browser/blob/main/docs/ops/CONFIGURATION.md#pp-node-deploy-overlays)).
-- **Packaging and release:** `packaging/pp-node/`, `scripts/platform/pp_node_package_linux.sh`, `.github/workflows/release-pp-node.yml`.
+- **Packaging and release:** `packaging/pp-node/`, `scripts/platform/pp_node_package_linux.sh`, `.github/workflows/release.yml`.
 
 With the add-on capabilities, this folder is what the pp-node repo takes (CR027).
