@@ -1,32 +1,6 @@
 # pp-node, the headless node (capability-repos CR017, CR028): its two builds (pp-node, pp-node-plus), its tests and its lab
-# tools. pp-browser's configure adds this folder (src/app/CMakeLists.txt), its binaries under build/src/app/node as
-# before; it also configures on its own, without src/ (CR028 step 3):
-#
-#   cmake -S apps/node -B build-node -DCMAKE_BUILD_TYPE=Release
-#   cmake --build build-node --target pp-node pp-node-plus pp_browser_pp_node_test
-#   ctest --test-dir build-node
-#
-# On its own it builds the capabilities it links, headless, with the same pins: product, people, net and node from
-# pp-cpp-core (CR027), relay and ledger from capabilities/. Linux and macOS.
-if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-  cmake_minimum_required(VERSION 3.24)
-  get_filename_component(_pp_root "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
-  list(APPEND CMAKE_MODULE_PATH "${_pp_root}/cmake")
-  include(CompilerCache)
-  pp_browser_configure_compiler_cache()
-  project(pp-node LANGUAGES CXX C)
-  if(WIN32 OR CMAKE_SYSTEM_NAME MATCHES "iOS|Android")
-    message(FATAL_ERROR "pp-node builds on its own on Linux and macOS: build ${CMAKE_SYSTEM_NAME} through the app")
-  endif()
-  set(PP_BROWSER_HEADLESS ON CACHE BOOL "Headless: pp-node only" FORCE)
-  set(PP_APP_ROOT "${_pp_root}") # pp-node's relay certificates and commit are pp-browser's tree's until it moves
-  set(PP_CAPABILITIES_DEFAULT "product;node;relay;ledger")
-  include(PpPins)
-  include(PpCore) # pp-cpp-core: base, product, people, net, node and cmake/PpCapabilitiesRoot.cmake
-  include(PpBrowserCapabilities)
-  include(PpCapabilitiesRoot)
-endif()
-
+# tools. This repo's root adds this folder (CMakeLists.txt), and pp-browser's configure adds it from this repo's pin;
+# both put its binaries under build/src/app/node.
 if(PP_BROWSER_IS_MOBILE)
   return()
 endif()

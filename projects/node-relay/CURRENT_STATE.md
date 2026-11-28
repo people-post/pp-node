@@ -15,13 +15,13 @@ Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR00
   `dormant`. CI's `node-editions` job builds both presets headless and the default node with no service and with each
   alone. It holds the default binary (14 MiB) and its image over `ubuntu:24.04` (18 MiB) to their budgets, measured at
   11.7 and 14.5 MiB on 2026-11-27, and it smoke-tests both images (not pushed).
-  [BUILD § Headless mesh node](../../docs/ops/BUILD.md#headless-mesh-node-pp-node).
+  [BUILD § Headless mesh node](https://github.com/people-post/pp-browser/blob/main/docs/ops/BUILD.md#headless-mesh-node-pp-node).
 - **One node per data folder** (#805, merged 2026-11-27): a node holds `<data dir>/pp-node.lock` for its life, so a
   second process on the folder exits (NR001's "never at once").
 - **NR3, first half (the protocol-free part):**
   - The relay's settings: `node.relay.enabled` (off by default, Hongwei 2026-11-27), `retention_days` (7, at most 30),
     `max_records` (1000) and `max_bytes` (16 MiB) per account, each with a `PP_NODE_RELAY_<KEY>` override
-    ([CONFIGURATION § pp-node services](../../docs/ops/CONFIGURATION.md#pp-node-services-node)).
+    ([CONFIGURATION § pp-node services](https://github.com/people-post/pp-browser/blob/main/docs/ops/CONFIGURATION.md#pp-node-services-node)).
   - Its store (`RelayStore`, `<profile dir>/relay/relay.db`): put with dedup by (sender, stream, index key), poll by
     cursor, stream history, clear, delete a mailbox, expiry, usage; full means `busy`, never dropping the oldest.
     Metadata is plain in a 0700 folder (Hongwei 2026-11-27).

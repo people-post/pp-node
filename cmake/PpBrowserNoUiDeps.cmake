@@ -4,6 +4,9 @@
 # PUBLIC_LIBS edge fails the generate step instead of silently bloating the
 # binary. Pair with pp_browser_add_no_ui_link_check for a post-link nm scan.
 
+# The symbol check scripts beside this file, wherever it was found (this repo, or pp-browser that pins it).
+get_filename_component(PP_NODE_CMAKE_DIR "${CMAKE_CURRENT_LIST_DIR}" ABSOLUTE)
+
 function(_pp_browser_normalize_link_item item out_var)
   set(_item "${item}")
   # Drop common generator-expression wrappers we can evaluate statically.
@@ -225,7 +228,7 @@ function(pp_browser_add_symbol_check target)
       "-DPP_SYMBOLS_FORBID=${_forbid}"
       "-DPP_SYMBOLS_REQUIRE=${_require}"
       "-DPP_SYMBOLS_WHY=${ARG_WHY}"
-      -P ${PP_BROWSER_ROOT}/cmake/CheckSymbols.cmake
+      -P ${PP_NODE_CMAKE_DIR}/CheckSymbols.cmake
     COMMENT "Checking ${target}'s symbols"
     VERBATIM)
 endfunction()
@@ -270,7 +273,7 @@ function(pp_browser_add_no_ui_link_check target)
       -DPP_BROWSER_NO_UI_SYMTOOL=${_pp_symtool}
       -DPP_BROWSER_NO_UI_SYMTOOL_KIND=${_pp_symtool_kind}
       -DPP_BROWSER_NO_UI_LABEL=${target}
-      -P ${PP_BROWSER_ROOT}/cmake/CheckNoUiSymbols.cmake
+      -P ${PP_NODE_CMAKE_DIR}/CheckNoUiSymbols.cmake
     COMMENT "Checking ${target} for UI/SDL symbols"
     VERBATIM)
 endfunction()

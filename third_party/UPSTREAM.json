@@ -1,0 +1,10 @@
+{
+  "sqlite": {
+    "path": "third_party/sqlite",
+    "version": "3.53.3",
+    "license": "Public domain",
+    "source": "https://www.sqlite.org/2026/sqlite-amalgamation-3530300.zip",
+    "amalgamation_version": "3530300",
+    "import": "by hand: replace sqlite3.c, sqlite3.h and sqlite3ext.h from the amalgamation (pp-browser's scripts/vendor/vendor_import.sh did)"
+  }
+}

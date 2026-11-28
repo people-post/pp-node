@@ -296,7 +296,7 @@ def allowed_lib_edges() -> list[str]:
     return pairs
 
 
-STANDALONE = ROOT / "cmake" / "PpBrowserCapabilities.cmake"  # this tree's capabilities, for capabilities/ and apps/node
+STANDALONE = ROOT / "cmake" / "PpNodeCapabilities.cmake"  # this repo's capabilities above pp-cpp-core's
 STANDALONE_BELOW = re.compile(r"^set\(PP_CAPABILITY_BELOW_(\w+)([^)]*)\)", re.M)
 
 

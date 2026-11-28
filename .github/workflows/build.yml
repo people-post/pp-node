@@ -1,0 +1,182 @@
+name: build
+
+on:
+  push:
+    branches: [main, 'release/**']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install ripgrep
+        run: sudo apt-get update && sudo apt-get install -y ripgrep
+      - name: Capability edges (the order, includes and links)
+        run: python3 scripts/check/check_capability_edges.py
+      - name: Release relay id check (self-test)
+        run: |
+          # Its self-test reads pp-specs' relay certificate vectors, at the pinned tag (cmake/PpPins.cmake).
+          export PP_SPECS_DIR="$(./scripts/dev/pp_specs_at_pin.sh "$RUNNER_TEMP/pp-specs")"
+          ./scripts/check/check_relay_ids.sh --self-test
+      - name: No private relay deployment detail (public repository)
+        run: |
+          ./scripts/check/check_private_infra.sh --self-test
+          ./scripts/check/check_private_infra.sh
+      - name: pp-node dashboard is the generator's output
+        run: python3 packaging/pp-node/monitoring/gen_grafana_dashboard.py | diff -u packaging/pp-node/monitoring/grafana-dashboard.json -
+      - name: C++ formatting (clang-format 23.1.5)
+        run: |
+          pipx install clang-format==23.1.5
+          ./scripts/check/check_format.sh
+
+  # pp-node and every capability it builds (pp-cpp-core's at the pin, relay and ledger here), headless, every test.
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      CCACHE_COMPRESSLEVEL: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install deps (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build ccache pkg-config python3
+      - name: Install deps (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja ccache
+      # ccache misses everything after a compiler change, so a new runner image starts its own cache (falling back
+      # to the newest one).
+      - name: ccache directory and key
+        shell: bash
+        run: |
+          mkdir -p .cache/ccache
+          echo "CCACHE_DIR=${{ github.workspace }}/.cache/ccache" >> "$GITHUB_ENV"
+          echo "PP_RUNNER_IMAGE=${ImageOS:-self-hosted}-${ImageVersion:-none}" >> "$GITHUB_ENV"
+      - name: Restore ccache
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ${{ runner.os }}-node-ccache-v1-${{ env.PP_RUNNER_IMAGE }}-${{ hashFiles('CMakeLists.txt', 'cmake/**/*.cmake', '.github/workflows/build.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-node-ccache-v1-${{ env.PP_RUNNER_IMAGE }}-
+            ${{ runner.os }}-node-ccache-v1-
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPP_BROWSER_COMPILER_CACHE=ON
+      - name: Build
+        run: cmake --build build -j "$(cmake -P cmake/HostCores.cmake)"
+      - name: Test
+        run: ctest --test-dir build -j "$(cmake -P cmake/HostCores.cmake)" --output-on-failure
+      - name: ccache stats
+        if: always()
+        run: ccache --show-stats || true
+
+  # The two editions as a release builds them (projects/node-relay NR2): packaged, their images, the default binary's
+  # size, an L0 smoke of each image (not pushed), and any service set an operator builds.
+  node-editions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
+      CCACHE_COMPRESSLEVEL: 5
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      PP_NODE_BUILD_DIR: ${{ github.workspace }}/build-pp-node
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install build deps
+        # release-pp-node.yml's, so its ccache serves this build.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build ccache pkg-config \
+            python3 ca-certificates binutils curl file
+
+      - name: Ensure ccache directory exists
+        run: mkdir -p "$CCACHE_DIR"
+
+      - name: Runner image (ccache key)
+        run: echo "PP_RUNNER_IMAGE=${ImageOS:-self-hosted}-${ImageVersion:-none}" >> "$GITHUB_ENV"
+
+      - name: Restore ccache (the node release's)
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: linux-pp-node-ubuntu2404-ccache-v1-${{ env.PP_RUNNER_IMAGE }}-${{ hashFiles('CMakeLists.txt', 'cmake/**/*.cmake', '.github/workflows/release-pp-node.yml', 'scripts/platform/pp_node_package_linux.sh') }}
+          restore-keys: |
+            linux-pp-node-ubuntu2404-ccache-v1-${{ env.PP_RUNNER_IMAGE }}-
+            linux-pp-node-ubuntu2404-ccache-v1-
+
+      - name: Build and package pp-node
+        run: |
+          ccache --zero-stats || true
+          PP_NODE_OUT_DIR=dist/pp-node bash scripts/platform/pp_node_package_linux.sh all
+
+      - name: Build and package pp-node-plus
+        env:
+          PP_NODE_BINARY: pp-node-plus
+          PP_NODE_OUT_DIR: dist/pp-node-plus
+        run: |
+          bash scripts/platform/pp_node_package_linux.sh build
+          bash scripts/platform/pp_node_package_linux.sh package
+
+      - name: Build both images (not pushed)
+        run: |
+          docker build -q -t pp-node:ci dist/pp-node/docker
+          docker build -q -t pp-node-plus:ci dist/pp-node-plus/docker
+
+      - name: The default pp-node's size
+        run: ./scripts/check/check_node_size.sh dist/pp-node/docker/pp-node pp-node:ci
+
+      - name: L0 image smoke (both)
+        run: |
+          set -euo pipefail
+          for edition in node plus; do
+            image="pp-node:ci" services=ledger
+            [ "$edition" = plus ] && image="pp-node-plus:ci" services=ledger,relay
+            docker rm -f pp-node-ci-smoke >/dev/null 2>&1 || true
+            docker run -d --name pp-node-ci-smoke \
+              -e PP_BROWSER_PIN=ci-smoke-pin \
+              -e PP_NODE_AMP_UDP_PORT=18517 \
+              -e PP_NODE_STATUS_ADDR=0.0.0.0:18518 \
+              -p 18518:18518 \
+              "$image"
+            if ! PP_NODE_STATUS_URL=http://127.0.0.1:18518 \
+                bash scripts/test/pp_node_image_smoke.sh --timeout 60 --expect-edition "$edition" \
+                  --expect-services "$services"; then
+              docker logs pp-node-ci-smoke || true
+              exit 1
+            fi
+            docker logs pp-node-ci-smoke 2>&1 | grep -E 'pp-node.build|node services' || true
+            docker rm -f pp-node-ci-smoke
+          done
+
+      # Any set an operator builds (cmake/PpNodeServices.cmake): no service, and each alone with what it needs. The
+      # symbol checks hold each binary to exactly its set. Same tree: only main.cpp and the link rebuild.
+      - name: Each service alone, and none
+        run: |
+          set -euo pipefail
+          for set in "" ledger relay; do
+            echo "::group::PP_NODE_SERVICES='$set'"
+            cmake -B "$PP_NODE_BUILD_DIR" -DPP_NODE_SERVICES="$set" >/dev/null
+            cmake --build "$PP_NODE_BUILD_DIR" --target pp-node -j "$(nproc)"
+            echo "::endgroup::"
+          done
+          cmake -B "$PP_NODE_BUILD_DIR" -DPP_NODE_SERVICES=ledger >/dev/null
+
+      - name: ccache stats
+        if: always()
+        run: ccache --show-stats || true
