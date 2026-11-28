@@ -15,7 +15,7 @@
 services:
   hop:
     build:
-      context: ../../dist/pp-node/docker
+      context: ${PP_NODE_DOCKER_CONTEXT:-../../dist/pp-node/docker}
       dockerfile: Dockerfile
     image: pp-node:local
     container_name: pp-node-relay-smoke-hop
