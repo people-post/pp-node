@@ -98,7 +98,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Install build deps
-        # release-pp-node.yml's, so its ccache serves this build.
+        # release.yml's, so its ccache serves this build.
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -115,7 +115,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: linux-pp-node-ubuntu2404-ccache-v1-${{ env.PP_RUNNER_IMAGE }}-${{ hashFiles('CMakeLists.txt', 'cmake/**/*.cmake', '.github/workflows/release-pp-node.yml', 'scripts/platform/pp_node_package_linux.sh') }}
+          key: linux-pp-node-ubuntu2404-ccache-v1-${{ env.PP_RUNNER_IMAGE }}-${{ hashFiles('CMakeLists.txt', 'cmake/**/*.cmake', '.github/workflows/release.yml', 'scripts/platform/pp_node_package_linux.sh') }}
           restore-keys: |
             linux-pp-node-ubuntu2404-ccache-v1-${{ env.PP_RUNNER_IMAGE }}-
             linux-pp-node-ubuntu2404-ccache-v1-
