@@ -1,0 +1,13 @@
+# pp-node's reviewers: pp-browser's (Hongwei, Kenneth, Leo), as when it left pp-browser (capability-repos CR027).
+*                                    @yhw1630 @gzdemon77 @leofreiheit
+
+# Narrower owners, as in pp-browser's CODEOWNERS for these paths (the last matching line wins).
+# CI / release, packaging.
+.github/                             @yhw1630
+packaging/                           @yhw1630
+# What the build pulls in (PB-060): library pins, vendored sources.
+cmake/PpPins.cmake                   @yhw1630
+cmake/PpCore.cmake                   @yhw1630
+cmake/PpLedger.cmake                 @yhw1630
+cmake/PpFetchPin.cmake               @yhw1630 @gzdemon77
+third_party/                         @yhw1630 @gzdemon77

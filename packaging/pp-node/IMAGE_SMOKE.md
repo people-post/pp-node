@@ -1,7 +1,7 @@
 # pp-node image / deploy smoke tests
 
 **Tier:** ops dogfood  
-**Related:** [CONFIGURATION.md](../../docs/ops/CONFIGURATION.md#pp-node-deploy-overlays), [BUILD.md](../../docs/ops/BUILD.md#headless-mesh-node-pp-node), [TEST_STRATEGY.md](../../docs/ops/TEST_STRATEGY.md) (purpose IDs `N-*` / tiers; L2 = **N-FANOUT**), [HARD_LAB.md](HARD_LAB.md) (forced A↛B design)
+**Related:** [CONFIGURATION.md](https://github.com/people-post/pp-browser/blob/main/docs/ops/CONFIGURATION.md#pp-node-deploy-overlays), [BUILD.md](https://github.com/people-post/pp-browser/blob/main/docs/ops/BUILD.md#headless-mesh-node-pp-node), [TEST_STRATEGY.md](https://github.com/people-post/pp-browser/blob/main/docs/ops/TEST_STRATEGY.md) (purpose IDs `N-*` / tiers; L2 = **N-FANOUT**), [HARD_LAB.md](HARD_LAB.md) (forced A↛B design)
 
 Automated checks for a **running** `pp-node` (Docker image, compose, or bare binary). These complement in-process gtests (`circuit_relay_service_test`, `media_relay_service_test`, …) which already own protocol correctness.
 
@@ -19,13 +19,13 @@ Automated checks for a **running** `pp-node` (Docker image, compose, or bare bin
 
 ## CI / release
 
-Node images ship on the **`pp-node/v*`** train ([`release-pp-node.yml`](../../.github/workflows/release-pp-node.yml)), independent of app `v*` tags. Tags go on `release/node-X.Y`, cut from **`main`**. See [RELEASE.md](../../docs/ops/RELEASE.md).
+Node images ship on the **`pp-node/v*`** train ([`release-pp-node.yml`](../../.github/workflows/release-pp-node.yml)), independent of app `v*` tags. Tags go on `release/node-X.Y`, cut from **`main`**. See [RELEASE.md](https://github.com/people-post/pp-browser/blob/main/docs/ops/RELEASE.md).
 
 Release CI runs **L0** against the pushed image. Run L0/L1/L2 locally against compose as below. Gate **L2** in nightly/release only once stable (not every PR).
 
 ## Local driver (preferred)
 
-[`scripts/test/pp_local_test.sh`](../../scripts/test/pp_local_test.sh) starts/stops the **relay-smoke** hop and runs L0–L2 / N-CAP (and optional unit/call/cap/soak/chaos/call-hop/mix suites). Individual `pp_*_smoke.sh` scripts remain for CI when the hop is already up.
+[`scripts/test/pp_local_test.sh`](https://github.com/people-post/pp-browser/blob/main/scripts/test/pp_local_test.sh) starts/stops the **relay-smoke** hop and runs L0–L2 / N-CAP (and optional unit/call/cap/soak/chaos/call-hop/mix suites). Individual `pp_*_smoke.sh` scripts remain for CI when the hop is already up.
 
 ```bash
 # After packaging dist/pp-node/docker (see BUILD.md):
@@ -99,7 +99,7 @@ Limitations (intentional for a thin L1):
 
 ## L2 — N-FANOUT (hop process + two clients)
 
-Purpose **N-FANOUT** in [TEST_STRATEGY.md](../../docs/ops/TEST_STRATEGY.md): prove attach×2 and frame delivery against a **packaged hop** (not only in-process gtests).
+Purpose **N-FANOUT** in [TEST_STRATEGY.md](https://github.com/people-post/pp-browser/blob/main/docs/ops/TEST_STRATEGY.md): prove attach×2 and frame delivery against a **packaged hop** (not only in-process gtests).
 
 Shape (implemented):
 

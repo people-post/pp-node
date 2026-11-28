@@ -2,12 +2,12 @@
 
 **Status:** Accepted (Hongwei, 2026-11-25 and 2026-11-27): NR001–NR011. No code.  
 **Date:** 2026-11-27  
-**Related:** [p2p-mesh N017](../p2p-mesh/DECISIONS.md#n017--split-n4-media-sfu-first-message-relay-separate-pricing-later),
-[N032](../p2p-mesh/DECISIONS.md#n032--node-versions-claims-only-exclude-verification-promotes),
-[N033](../p2p-mesh/DECISIONS.md#n033--nodes-say-how-busy-they-are-per-service-clients-act-on-the-level),
-[multi-relay](../multi-relay/DESIGN.md), [release-compatibility SIGNED_FORMATS](../release-compatibility/SIGNED_FORMATS.md)
-(§ 2.8 signed calls, § 3 the relay certificate), [capability-repos](../capability-repos/DESIGN.md) (CR025 pp-specs, P4),
-[L4_PROTOCOL_KINDS](../../docs/contracts/L4_PROTOCOL_KINDS.md)
+**Related:** [p2p-mesh N017](https://github.com/people-post/pp-browser/blob/main/projects/p2p-mesh/DECISIONS.md#n017--split-n4-media-sfu-first-message-relay-separate-pricing-later),
+[N032](https://github.com/people-post/pp-browser/blob/main/projects/p2p-mesh/DECISIONS.md#n032--node-versions-claims-only-exclude-verification-promotes),
+[N033](https://github.com/people-post/pp-browser/blob/main/projects/p2p-mesh/DECISIONS.md#n033--nodes-say-how-busy-they-are-per-service-clients-act-on-the-level),
+[multi-relay](https://github.com/people-post/pp-browser/blob/main/projects/multi-relay/DESIGN.md), [release-compatibility SIGNED_FORMATS](https://github.com/people-post/pp-browser/blob/main/projects/release-compatibility/SIGNED_FORMATS.md)
+(§ 2.8 signed calls, § 3 the relay certificate), [capability-repos](https://github.com/people-post/pp-browser/blob/main/projects/capability-repos/DESIGN.md) (CR025 pp-specs, P4),
+[L4_PROTOCOL_KINDS](https://github.com/people-post/pp-browser/blob/main/docs/contracts/L4_PROTOCOL_KINDS.md)
 
 ## Why
 
@@ -19,7 +19,7 @@ relay is an HTTPS service on a server.
 
 A message goes directly over Amp when both ends are online (`/pp/rpc/chat/1.0.0`). Otherwise it goes, sealed, to the
 recipient's relays in the order of its card's `relays`, **to the first that takes it**
-([SERVICE_ENDPOINTS § Sending by the list](../../docs/contracts/SERVICE_ENDPOINTS.md#sending-by-the-list)). A
+([SERVICE_ENDPOINTS § Sending by the list](https://github.com/people-post/pp-browser/blob/main/docs/contracts/SERVICE_ENDPOINTS.md#sending-by-the-list)). A
 contact's send carries the recipient's grant; a stranger's pays the recipient's floor or uses a small free quota. Each
 device polls each relay with its own cursor, and the relay's push wakes a phone. A relay is an operator set with a
 relay id and a certificate binding its transport key and its `https://` origins (SIGNED_FORMATS § 3). A message that
