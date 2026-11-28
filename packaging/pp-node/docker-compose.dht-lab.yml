@@ -36,7 +36,7 @@ services:
   seed:
     <<: *dht-node
     build:
-      context: ../../dist/pp-node/docker
+      context: ${PP_NODE_DOCKER_CONTEXT:-../../dist/pp-node/docker}
       dockerfile: Dockerfile
     container_name: pp-dht-lab-seed
     environment:
