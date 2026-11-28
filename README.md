@@ -11,6 +11,7 @@ It left [pp-browser](https://github.com/people-post/pp-browser) with its history
 | [`capabilities/relay/`](capabilities/relay/) | The message relay, pp-node-plus's add-on ([projects/node-relay](projects/node-relay/)) |
 | [`capabilities/ledger/`](capabilities/ledger/) | The ledger role: a pp-ledger relay or miner on the node's mesh |
 | [`packaging/pp-node/`](packaging/pp-node/) | The image, systemd unit, monitoring, the DHT / hard / relay labs |
+| [`docs/`](docs/) | [Build](docs/BUILD.md), [configuration](docs/CONFIGURATION.md), [releases](docs/RELEASE.md), [tests](docs/TESTING.md) |
 | [`scripts/`](scripts/) | Packaging (`platform/pp_node_package_linux.sh`), the node smokes (`test/pp_node_*`), checks |
 
 The capabilities it builds on — base, product, people, net, node — are

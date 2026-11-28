@@ -2,7 +2,7 @@
 # N-CHAOS: kill client mid-attach; docker restart hop; optional pause/unpause.
 # Soft pass: hop recovers and accepts new work. In-flight streams need not survive restart.
 #
-# See docs/ops/TEST_STRATEGY.md (N-CHAOS)
+# See docs/TESTING.md (N-CHAOS)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

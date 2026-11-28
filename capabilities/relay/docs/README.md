@@ -8,7 +8,7 @@ The message relay, the first add-on of `pp-node-plus` (node-relay NR001): a rela
 
 ## Docs about it
 
-- Architecture: [BUILD § Headless mesh node (`pp-node`)](https://github.com/people-post/pp-browser/blob/main/docs/ops/BUILD.md#headless-mesh-node-pp-node)
+- Architecture: [BUILD § Headless mesh node (`pp-node`)](../../../docs/BUILD.md)
 - Contracts: the relay protocol, pp-specs `contracts/relay/` (draft: [pp-specs #4](https://github.com/people-post/pp-specs/pull/4))
 - Projects: [node-relay](../../../projects/node-relay/)
 - Decisions: [NR001](../../../projects/node-relay/DECISIONS.md#nr001--two-tiers-pp-node-and-pp-node-plus-one-build-for-every-add-on)

@@ -3,7 +3,7 @@
 **Status:** Wave 1–2 scaffold green; Wave 3 discovery scaffold (**N-HARD-STALE-ADDR** / **SEED-ONLY**) via `--suite hard-w3`; DIR/DHT/ADMIT-HARD still gated  
 **Tier:** ops / Tier C (multi-netns smoke)  
 **Doctrine:** [TESTING.md](https://github.com/people-post/pp-browser/blob/main/docs/architecture/TESTING.md)  
-**Purposes / CI:** [TEST_STRATEGY.md](https://github.com/people-post/pp-browser/blob/main/docs/ops/TEST_STRATEGY.md) (`N-HARD-*`, `B-HARD-*`)  
+**Purposes / CI:** [TESTING.md](../../docs/TESTING.md) (`N-HARD-*`, `B-HARD-*`)  
 **Delivery tracking:** [projects/hard-lab/](https://github.com/people-post/pp-browser/tree/main/projects/hard-lab/)  
 **Complements:** [IMAGE_SMOKE.md](IMAGE_SMOKE.md) (L0–L2 on host-published hop — does **not** force A↛B)
 
@@ -259,7 +259,7 @@ Everything else: weekly, manual, or on-demand.
 3. Do not re-assert codec/SM detail already covered in gtests (`covered-below`).
 4. Do not claim “NAT tested” because a hop port is published to the host.
 5. When hard lab finds a **policy** bug (not pure netns/packaging), promote a cheaper gtest — [TESTING.md § When a higher tier finds a bug](https://github.com/people-post/pp-browser/blob/main/docs/architecture/TESTING.md#when-a-higher-tier-finds-a-bug). Example: nested-chat reachability → `AmpDirectChatCircuitNestedTest`.
-6. Pass/fail and cadence for purposes live in [TEST_STRATEGY.md](https://github.com/people-post/pp-browser/blob/main/docs/ops/TEST_STRATEGY.md); this file owns topology/profiles/ladder detail.
+6. Pass/fail and cadence for purposes live in [TESTING.md](../../docs/TESTING.md); this file owns topology/profiles/ladder detail.
 
 ---
 

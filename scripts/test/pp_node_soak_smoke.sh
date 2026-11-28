@@ -2,7 +2,7 @@
 # N-SOAK: attach/detach/fan-out churn against a live hop.
 #
 # Default duration 120s (CI/local). Weekly: PP_NODE_SOAK_SEC=3600.
-# See docs/ops/TEST_STRATEGY.md (N-SOAK)
+# See docs/TESTING.md (N-SOAK)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

@@ -8,5 +8,5 @@ pp-node's ledger role (pp-ledger platform-integration pi4): one pp-ledger relay 
 
 ## Docs about it
 
-- Ops: [BUILD § Headless mesh node](https://github.com/people-post/pp-browser/blob/main/docs/ops/BUILD.md#headless-mesh-node-pp-node) (the ledger role), [MESH](https://github.com/people-post/pp-browser/blob/main/docs/architecture/MESH.md)
+- Ops: [BUILD § Headless mesh node](../../../docs/BUILD.md) (the ledger role), [MESH](https://github.com/people-post/pp-browser/blob/main/docs/architecture/MESH.md)
 - Projects: pp-ledger's platform-integration (pi4)

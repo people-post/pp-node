@@ -10,7 +10,7 @@
 #   cmake --build build --target pp-node-probe -j
 #   ./scripts/test/pp_node_fanout_smoke.sh
 #
-# See IMAGE_SMOKE.md and docs/ops/TEST_STRATEGY.md (N-FANOUT).
+# See IMAGE_SMOKE.md and docs/TESTING.md (N-FANOUT).
 
 services:
   hop:

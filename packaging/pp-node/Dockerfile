@@ -36,7 +36,7 @@ EXPOSE 443/udp
 EXPOSE 18518
 
 # Provide secrets and deploy overlays via env — never bake a PIN into the image.
-# Precedence: CLI → env → this config file → defaults. See docs/ops/CONFIGURATION.md.
+# Precedence: CLI → env → this config file → defaults. See docs/CONFIGURATION.md.
 #   PP_BROWSER_PIN              (required)
 #   PP_NODE_AMP_UDP_PORT        e.g. 443 (org seed) or 18517 (local compose)
 #   PP_NODE_DATA_DIR            e.g. /var/lib/pp-node
