@@ -5,7 +5,7 @@
 # Sweep (--suite cap / PP_NODE_CAP_SWEEP): sequential N, p50/p95, hop RSS/FD.
 # Soft SLO: N<=8 require 100% attach; larger N informational unless hop dies.
 #
-# See packaging/pp-node/IMAGE_SMOKE.md and docs/ops/TEST_STRATEGY.md (N-CAP-MEDIA)
+# See packaging/pp-node/IMAGE_SMOKE.md and docs/TESTING.md (N-CAP-MEDIA)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

@@ -1,8 +1,8 @@
 name: release
 
-# pp-node releases (pp-browser release-compatibility DESIGN § Branches and tags; pp-browser's docs/ops/RELEASE.md, the
-# node train, until its node part comes here). Since the move out of pp-browser (capability-repos CR027, Hongwei
-# 2026-11-28) the tags are plain vX.Y.Z, continuing pp-browser's pp-node/v10 line, and the release branches release/X.Y:
+# pp-node releases (docs/RELEASE.md; pp-browser release-compatibility DESIGN § Branches and tags). Since the move out
+# of pp-browser (capability-repos CR027, Hongwei 2026-11-28) the tags are plain vX.Y.Z, continuing pp-browser's
+# pp-node/v10 line, and the release branches release/X.Y:
 #
 # - vX.Y.Z-rc.<n> on release/X.Y: a release candidate. Built once, with its final version X.Y.Z; image
 #   ghcr.io/<owner>/pp-node:X.Y.Z-rc.<n> and a GitHub prerelease with the tarball.
@@ -92,7 +92,7 @@ jobs:
             rc="${BASH_REMATCH[6]}"
             branch="release/${major}.${minor}"
             if ! git fetch --no-tags origin "+refs/heads/${branch}:refs/remotes/origin/${branch}"; then
-              echo "::error::${tag}: there is no branch ${branch}. pp-node release tags go on their release branch; cut it from main first (pp-browser docs/ops/RELEASE.md, the node train)."
+              echo "::error::${tag}: there is no branch ${branch}. pp-node release tags go on their release branch; cut it from main first (docs/RELEASE.md)."
               exit 1
             fi
             if ! git merge-base --is-ancestor "$commit" "origin/${branch}"; then
@@ -448,7 +448,7 @@ jobs:
               echo "| $(basename "$f") | \`$(sha256sum "$f" | cut -d' ' -f1)\` |"
             done
             echo ""
-            echo "App installers ship separately via \`v*\` tags ([RELEASE.md](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/main/docs/ops/RELEASE.md))."
+            echo "App installers ship separately, from pp-browser ([RELEASE.md](${GITHUB_SERVER_URL}/people-post/pp-browser/blob/main/docs/ops/RELEASE.md))."
           } > notes.md
           gh release create "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "pp-node ${VERSION}" --notes-file notes.md --generate-notes --latest="${LATEST}"

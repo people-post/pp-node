@@ -7,7 +7,7 @@
 #   - status HTTP published (PP_NODE_STATUS_ADDR=0.0.0.0:18518)
 #   - build/src/app/node/pp-node-probe (cmake --build build --target pp-node-probe)
 #
-# See packaging/pp-node/IMAGE_SMOKE.md and docs/ops/TEST_STRATEGY.md (N-FANOUT)
+# See packaging/pp-node/IMAGE_SMOKE.md and docs/TESTING.md (N-FANOUT)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

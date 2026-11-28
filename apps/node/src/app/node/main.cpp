@@ -136,7 +136,7 @@ void PrintUsage(const char* argv0) {
             << "  --debug               Verbose logging (--log-level debug)\n"
             << "  --help                Show this help\n"
             << "\n"
-            << "Deploy env (see docs/ops/CONFIGURATION.md):\n"
+            << "Deploy env (see docs/CONFIGURATION.md):\n"
             << "  PP_NODE_DATA_DIR, PP_NODE_AMP_UDP_PORT, PP_NODE_BOOTSTRAP_PEERS,\n"
             << "  PP_NODE_CAP_CIRCUIT_RELAY, PP_NODE_CAP_MEDIA_RELAY, PP_NODE_CAP_DHT, PP_NODE_DHT_K,\n"
             << "  PP_NODE_CAPACITY_LINKS, PP_NODE_CAPACITY_RESERVATIONS, PP_NODE_CAPACITY_BRIDGES,\n"

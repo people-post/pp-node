@@ -81,7 +81,7 @@ void PrintUsage(const char* argv0) {
             << "(e.g. docker0 bridge 172.17.0.1), not 127.0.0.1.\n"
             << "Hard-lab peers in containers should bind LAN (bridge-*/media-* use 0.0.0.0).\n"
             << "\n"
-            << "See packaging/pp-node/IMAGE_SMOKE.md, HARD_LAB.md, docs/ops/TEST_STRATEGY.md\n";
+            << "See packaging/pp-node/IMAGE_SMOKE.md, HARD_LAB.md, docs/TESTING.md\n";
 }
 
 double PercentileMs(std::vector<double> samples, double pct) {

@@ -8,7 +8,7 @@
 # Usage: scripts/dev/pp_node_closure.sh [--build DIR] [--since REF] [--list] [--target NAME]
 #   --build DIR    Ninja build dir with pp-node built (default: build). Header deps are only
 #                  recorded for objects that compiled, so build pp-node first.
-#   --since REF    Diff base (default: newest pp-node/v* tag).
+#   --since REF    Diff base (default: the newest release or candidate tag, vX.Y.Z or vX.Y.Z-rc.<n>).
 #   --list         Print every closure file, not just the per-module counts.
 #   --target NAME  Ninja target (default: src/app/node/pp-node, the build dir apps/node builds into).
 set -euo pipefail
@@ -32,7 +32,8 @@ done
 
 [[ -f "$BUILD/build.ninja" ]] || { echo "no build.ninja in $BUILD" >&2; exit 2; }
 if [[ -z "$SINCE" ]]; then
-  SINCE="$(git -C "$ROOT" tag -l 'pp-node/v*' --sort=-v:refname | head -1)"
+  # Not the vX.Y.Z-dev.<n> pins (docs/RELEASE.md); newest by date, as versionsort ranks an -rc above its release.
+  SINCE="$(git -C "$ROOT" tag -l 'v*' --sort=-creatordate | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$' | head -1 || true)"
 fi
 
 tmp="$(mktemp -d)"
@@ -91,7 +92,7 @@ fi
 
 if [[ -z "$SINCE" ]]; then
   echo
-  echo "(no pp-node/v* tag found; pass --since REF for a change report)"
+  echo "(no vX.Y.Z or vX.Y.Z-rc.<n> tag found; pass --since REF for a change report)"
   exit 0
 fi
 
