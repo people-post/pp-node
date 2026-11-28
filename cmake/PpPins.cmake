@@ -11,7 +11,7 @@ include(PpFetchPin)
 #      repo           tag                  used by
 pp_pin(pp-cpp-common  TAG v1.5.2)          # the runtime, JSON, logging
 pp_pin(pp-cpp-crypto  TAG v1.4.1)          # sodium, ML-KEM / ML-DSA, BoringSSL
-pp_pin(pp-cpp-amp     TAG v6.1.0)          # the Amp links
+pp_pin(pp-cpp-amp     TAG v6.2.0)          # the Amp links
 pp_pin(pp-cpp-mesh    TAG v10.2.0)         # the mesh host and its services
 pp_pin(pp-cpp-core    TAG v0.1.3)          # base, product, people, net, node (cmake/PpCore.cmake)
 pp_pin(pp-ledger      TAG release/v1.8.1)  # the ledger role (capabilities/ledger)
