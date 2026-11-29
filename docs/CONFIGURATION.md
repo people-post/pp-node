@@ -62,7 +62,7 @@ The settings of a node's optional services, one section each (`node.<service>`; 
 | `node.relay.max_records` | 1000 | 1–1,000,000 | Records waiting per account; past it the relay takes nothing new for that account (`busy`) |
 | `node.relay.max_bytes` | 16 MiB | 256 KiB–64 GiB | Bytes waiting per account (the sealed records), the same way |
 
-A value of the wrong type or out of bounds fails the start, naming the key; a key the relay does not know is logged and ignored. Its store is `<profile dir>/relay/relay.db` ([DATA_LAYOUT](https://github.com/people-post/pp-browser/blob/main/docs/contracts/DATA_LAYOUT.md)).
+A value of the wrong type or out of bounds fails the start, naming the key; a key the relay does not know is logged and ignored. Its store is `<profile dir>/relay/mailbox.db` ([DATA_LAYOUT](https://github.com/people-post/pp-browser/blob/main/docs/contracts/DATA_LAYOUT.md)).
 
 
 ## pp-node relay identity

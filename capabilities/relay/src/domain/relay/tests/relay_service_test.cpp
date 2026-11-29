@@ -27,7 +27,7 @@ TEST(RelayServiceTest, OffItStartsNothingAndMakesNoFolder) {
   options.work_dir = (FreshDir() / "relay").string();
   ASSERT_TRUE(static_cast<bool>(relay.Start(mesh, options)));
   EXPECT_FALSE(relay.Started());
-  EXPECT_EQ(relay.Store(), nullptr);
+  EXPECT_EQ(relay.Mailbox(), nullptr);
   EXPECT_FALSE(std::filesystem::exists(options.work_dir)) << "no folder, so no dormant data elsewhere";
 }
 

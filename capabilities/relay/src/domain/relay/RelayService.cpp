@@ -18,11 +18,11 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
   if (!mesh.Amp()) {
     return Error("relay service: the mesh is not started");
   }
-  RelayLimits limits;
+  MailboxLimits limits;
   limits.retention_days = options.settings.retention_days;
   limits.max_records = options.settings.max_records;
   limits.max_bytes = options.settings.max_bytes;
-  auto store = RelayStore::Open(options.work_dir, limits, options.clock);
+  auto store = MailboxStore::Open(options.work_dir, limits, options.clock);
   if (!store) {
     return store.error();
   }
