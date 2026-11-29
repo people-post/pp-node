@@ -131,8 +131,8 @@ the offer) and an org's delegates are just other ways to get the same invite. Ev
 is checked as signed with the provider's authority, with room for an org's key set and delegation, so org accounts need
 no format change.
 
-Registration, invites, ownership and offers are the provider's, not the relay's: they live in `capabilities/provider/`,
-shared by every add-on of the node ([node-services SV007](../node-services/DECISIONS.md#sv007--what-services-share-about-their-provider-lives-in-capabilitiesprovider)); the relay asks it whether an account may register.
+Registration, invites, ownership and offers belong to the **relay role** (`capabilities/relay/`); the mailbox and
+later services are capabilities of their own that plug into it ([node-services SV007](../node-services/DECISIONS.md#sv007--the-relay-role-lives-in-capabilitiesrelay-each-service-in-a-folder-of-its-own)).
 
 ### 9. Phones: the push gateway (later)
 

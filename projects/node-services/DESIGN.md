@@ -6,10 +6,12 @@ cell of function (Move, Keep, Find, Compute, Attest) × who (self, pair, group, 
 durable), and nodes are the layer of data and availability, trusted for neither truth nor value. This project is the
 nodes' part: the catalogue, the rule for core and plus, and the form every service fills in. Decisions are in
 [DECISIONS.md](DECISIONS.md) (SV), status in [CURRENT_STATE.md](CURRENT_STATE.md). The first service built this way
-is the message relay ([node-relay](../node-relay/)).
+is the mailbox ([node-relay](../node-relay/)).
 
-The program's names apply: **mailbox** (store-and-forward), **forwarder** (circuits and media hops), **ledger relay**
-(pp-ledger's gateway); never "relay" alone for a new service.
+The names are pp-specs [contracts/relay § Names](https://github.com/people-post/pp-specs/blob/main/contracts/relay/README.md#names):
+a **provider** (the operator's authority) owns **relays** (its serving endpoints, which accounts register with); a
+relay serves **services**, the **mailbox** first. **Circuit relay**, **media relay** and **ledger relay** are always
+written in full, and "message relay" is retired.
 
 ## 1. Core and plus
 
@@ -18,12 +20,20 @@ every service ([SV001](DECISIONS.md#sv001--core-holds-nothing-for-anyone-every-s
 core `pp-node` helps the mesh and holds nothing for anyone; a service that keeps data or acts for accounts is a
 `pp-node-plus` add-on, its own capability, off by default, offered by its owner.
 
-What every add-on shares about its **provider** (the node's owner, offering services under one authority: pp-browser
-profile-model PM014) lives once, in `capabilities/provider/`
-([SV007](DECISIONS.md#sv007--what-services-share-about-their-provider-lives-in-capabilitiesprovider)): registration
-(the provider's signed receipt every service of it accepts), invites and their revoke (NR008), ownership and offers
-(NR011), later metering and receipts. It is a library, not a service: no endpoint of its own, linked only by
-pp-node-plus, its own store in `<profile dir>/provider/` and settings in `node.provider.*`.
+A pp-node-plus with its **relay role** on is a relay. The role lives in `capabilities/relay/`
+([SV007](DECISIONS.md#sv007--the-relay-role-lives-in-capabilitiesrelay-each-service-in-a-folder-of-its-own)): the relay protocol's endpoint (both bindings), the relay's certificate, registration,
+invites and their revoke (NR008), ownership and offers (NR011), later metering and receipts. Each service is a
+capability of its own that plugs its calls into the role: `capabilities/mailbox/` first, then lockers, cards and
+files. One name per unit, in code, config and on disk:
+
+| Unit | Code | Config | Disk (`<profile dir>/`) |
+|---|---|---|---|
+| the relay role | `capabilities/relay/` | `node.relay.*` (on/off, certificate, owner) | `relay/` (registrations, invites) |
+| the mailbox | `capabilities/mailbox/` | `node.mailbox.*` (retention, limits) | `mailbox/mailbox.db` |
+| each later service | `capabilities/<service>/` | `node.<service>.*` | `<service>/` |
+
+An operator's choices are the units switched on; any combination is a set of these folders, each kept apart (NR001),
+and the app derives the user-facing types from the services the relay serves.
 
 ## 2. The catalogue
 
@@ -32,12 +42,12 @@ node-services [NS014](https://github.com/people-post/pp-specs/blob/main/programs
 
 | Service | Type | Cell | Build | Aim tier | Today |
 |---|---|---|---|---|---|
-| Circuit forwarder | Reach | Move·pair·live | core | 1 | built (`circuit_relay`) |
-| Media forwarder | Reach | Move·pair/group·live | core | 1 | built (`media_relay`) |
+| Circuit relay | Reach | Move·pair·live | core | 1 | built (`circuit_relay`) |
+| Media relay | Reach | Move·pair/group·live | core | 1 | built (`media_relay`) |
 | DHT, directory | Find | Find·public | core | 1 | built |
 | Ledger role (ledger relay or miner) | Value | Attest·public | core, off unless asked | — | built (pp-ledger platform-integration) |
 | Mailbox | Reach | Move·pair/group·deferred, with wake | plus | 1 | being built ([node-relay](../node-relay/)) |
-| Files through a mailbox | Reach | Move·deferred | plus | 1 | designed ([NR010](../node-relay/DECISIONS.md#nr010--messages-carry-no-files-files-are-a-relay-service-of-their-own)) |
+| Files | Keep | Move·deferred | plus | 1 | designed ([NR010](../node-relay/DECISIONS.md#nr010--messages-carry-no-files-files-are-a-relay-service-of-their-own)) |
 | Personal store (account lockers included) | Keep | Keep·self | plus | 1 | new (SV006) |
 | Community sequencer | Host | Attest·group (ordering, membership), anchored | plus | 1 | new (SV005) |
 | Shared group state and files | Keep | Keep·group | plus | 3 | new |
