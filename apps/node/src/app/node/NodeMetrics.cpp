@@ -13,6 +13,9 @@
 #include "foundation/product/BuildInfo.h"
 
 #include <chrono>
+#include <utility>
+#include <mutex>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -59,9 +62,33 @@ const std::vector<MetricLabelKey> kChannelProtocolLabels = {
     {mesh::kDatagramRelayProtocolId, "datagram_relay"},
 };
 
-void CollectChannels(MetricsRegistry& r, pp::amp::MeshRuntime& runtime) {
-  std::unordered_map<std::string, size_t> open;
-  runtime.WithIoLock([&]() { open = runtime.Links().CountOpenChannelsByProtocol(); });
+/**
+ * The link table's counts, taken on the io lane and read by the scrape: the scrape thread never waits for the lane's
+ * turn (pp-browser #816). Each scrape posts the next count and reports the one before, so the counts are a scrape
+ * interval old (zeros before the first).
+ */
+struct LaneCounts {
+  std::mutex mu;
+  size_t links = 0;
+  std::unordered_map<std::string, size_t> open_channels;
+};
+
+/** The last counts, and the next posted to the lane. */
+std::pair<size_t, std::unordered_map<std::string, size_t>> LastLaneCounts(pp::amp::MeshRuntime& runtime) {
+  static const auto counts = std::make_shared<LaneCounts>();
+  // A task the runtime runs only while it lives: its link manager is there too.
+  runtime.PostToIo([&links = runtime.Links(), counts = counts]() {
+    auto open = links.CountOpenChannelsByProtocol();
+    const size_t total = links.CountLinks();
+    std::lock_guard lock(counts->mu);
+    counts->open_channels = std::move(open);
+    counts->links = total;
+  });
+  std::lock_guard lock(counts->mu);
+  return {counts->links, counts->open_channels};
+}
+
+void CollectChannels(MetricsRegistry& r, const std::unordered_map<std::string, size_t>& open) {
   const char* help = "Open Amp L3 channels across all links, by protocol.";
   for (const auto& [label, count] : FixedLabelCounts(open, kChannelProtocolLabels)) {
     r.Gauge("pp_amp_channels_open", help, {{"protocol", label}}).Set(static_cast<double>(count));
@@ -96,8 +123,7 @@ void CollectMesh(MetricsRegistry& r, mesh::MeshHost& mesh) {
   r.Gauge("pp_reachability_signal", signal, {{"signal", "global_ipv6"}}).Set(sig.has_global_ipv6 ? 1 : 0);
 
   if (auto* amp = mesh.Amp()) {
-    size_t links = 0;
-    amp->Runtime().WithIoLock([&]() { links = amp->Runtime().Links().CountLinks(); });
+    const auto [links, open_channels] = LastLaneCounts(amp->Runtime());
     r.Gauge("pp_link_active", "Amp links in the link table.").Set(static_cast<double>(links));
     const pp::adp::EndpointStats traffic = amp->Runtime().GetEndpoint().Stats(); // atomics: any thread
     const char* datagrams = "Amp UDP datagrams, by direction.";
@@ -112,7 +138,7 @@ void CollectMesh(MetricsRegistry& r, mesh::MeshHost& mesh) {
     r.Counter("pp_amp_reliable_packets_total", reliable, {{"event", "sent"}}).Mirror(traffic.reliable_sent);
     r.Counter("pp_amp_reliable_packets_total", reliable, {{"event", "retransmitted"}}).Mirror(traffic.retransmits);
     r.Counter("pp_amp_reliable_packets_total", reliable, {{"event", "lost"}}).Mirror(traffic.reliable_lost);
-    CollectChannels(r, amp->Runtime());
+    CollectChannels(r, open_channels);
   }
 
   if (mesh::CircuitClientCoordinator* client = mesh.AmpCircuitClient()) {
