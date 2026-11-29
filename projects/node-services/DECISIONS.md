@@ -67,3 +67,31 @@ settings; abuse handling; and redundancy across providers, so losing one node ne
 always held by more than one provider, or the user keeps an exported file).  
 **Rationale:** A locker is needed exactly when every device is gone; a service that holds one must say what it
 promises, and the user must never depend on one node.
+
+## SV007 — What services share about their provider lives in `capabilities/provider/`
+
+**Date:** 2026-11-29  
+**Status:** Accepted (Hongwei, 2026-11-29)  
+**Decision:** Code stays one folder per service (`capabilities/<service>/`), never one per grid cell: a service can
+span cells (the relay is a mailbox, cards, lockers and files), and cells shift as the design does. What every add-on
+shares about its provider gets one folder, `capabilities/provider/`: registration (one per provider, a receipt signed
+with the provider's authority that each of its services accepts; pp-browser profile-model PM014), invites and revokes
+([NR008](../node-relay/DECISIONS.md#nr008--admission-by-invite)), ownership and offers
+([NR011](../node-relay/DECISIONS.md#nr011--ownership-and-offers-ready-for-org-accounts)); later metering and receipts
+(SV004). It is a library, not a service: no endpoint, linked only by pp-node-plus (core holds nothing for anyone,
+SV001), its own store in `<profile dir>/provider/` and settings in `node.provider.*`; services ask it through its API
+and never read its files (NR001). It holds only what is needed now; a common service interface (start, stop,
+`features`, load level) waits for the second service (files), to be shaped by two real ones.  
+**Rationale:** Built inside `relay/`, registration and invites would be copied, or reached into, by files, the
+personal store and the sequencer.  
+**Alternatives rejected:** folders by grid cell; registration and invites inside the relay; a service framework before
+the second service.
+
+## SV008 — Each service names its user-facing type
+
+**Date:** 2026-11-29  
+**Status:** Accepted (Hongwei, 2026-11-29, as pp-specs node-services NS014)  
+**Decision:** Every row of the catalogue, and every service's form (SV002), names one of the six user-facing types:
+Reach, Keep, Find, Help, Value, Host. The form's privacy statement, promise and price are what the app shows for it
+under that type.
+

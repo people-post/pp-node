@@ -6,7 +6,7 @@ Design only, written with pp-specs [programs/node-services](https://github.com/p
 on 2026-11-29. The catalogue's built services are the core ones (forwarders, DHT, directory, the ledger role); the
 mailbox is being built in [node-relay](../node-relay/CURRENT_STATE.md). Every other service in the catalogue is new.
 
-- **Accepted:** SV001 core and plus, SV004 metering through banks, SV005 keepers,
+- **Accepted:** SV001 core and plus, SV007 `capabilities/provider/`, SV008 each service names its type, SV004 metering through banks, SV005 keepers,
   delegates, watchtowers and sequencers, SV006 Keep's duties.
 - **Proposed:** SV002 the form, SV003 the node relay as its first instance.
 

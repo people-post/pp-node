@@ -18,25 +18,35 @@ every service ([SV001](DECISIONS.md#sv001--core-holds-nothing-for-anyone-every-s
 core `pp-node` helps the mesh and holds nothing for anyone; a service that keeps data or acts for accounts is a
 `pp-node-plus` add-on, its own capability, off by default, offered by its owner.
 
+What every add-on shares about its **provider** (the node's owner, offering services under one authority: pp-browser
+profile-model PM014) lives once, in `capabilities/provider/`
+([SV007](DECISIONS.md#sv007--what-services-share-about-their-provider-lives-in-capabilitiesprovider)): registration
+(the provider's signed receipt every service of it accepts), invites and their revoke (NR008), ownership and offers
+(NR011), later metering and receipts. It is a library, not a service: no endpoint of its own, linked only by
+pp-node-plus, its own store in `<profile dir>/provider/` and settings in `node.provider.*`.
+
 ## 2. The catalogue
 
-| Service | Cell | Build | Aim tier | Today |
-|---|---|---|---|---|
-| Circuit forwarder | Move·pair·live | core | 1 | built (`circuit_relay`) |
-| Media forwarder | Move·pair/group·live | core | 1 | built (`media_relay`) |
-| DHT, directory | Find·public | core | 1 | built |
-| Ledger role (ledger relay or miner) | Attest·public | core, off unless asked | — | built (pp-ledger platform-integration) |
-| Mailbox | Move·pair/group·deferred, with wake | plus | 1 | being built ([node-relay](../node-relay/)) |
-| Files through a mailbox | Move·deferred | plus | 1 | designed ([NR010](../node-relay/DECISIONS.md#nr010--messages-carry-no-files-files-are-a-relay-service-of-their-own)) |
-| Personal store (account lockers included) | Keep·self | plus | 1 | new (SV006) |
-| Community sequencer | Attest·group (ordering, membership), anchored | plus | 1 | new (SV005) |
-| Shared group state and files | Keep·group | plus | 3 | new |
-| Public hosting (listings, posts) | Keep·public | plus | 2 | new |
-| Listing index (attribute and place queries) | Find·public | plus | 2 | new |
-| Keeper (triggers ledger deadlines for a bounty) | Attest, on the ledger's behalf | plus | 2 | new (SV005) |
-| Delegate (acts for an account under limited rights) | Compute·self | plus | 3 | new (SV005) |
-| Watchtower (for payment channels) | Attest·pair | plus | later | new (SV005) |
-| Transcoding, inference | Compute | plus | later | new |
+Each service names the one user-facing type it belongs to (Reach, Keep, Find, Help, Value, Host: pp-specs
+node-services [NS014](https://github.com/people-post/pp-specs/blob/main/programs/node-services/DECISIONS.md#ns014--six-user-facing-service-types-shown-by-type-and-by-provider)); users see types and providers, never cells.
+
+| Service | Type | Cell | Build | Aim tier | Today |
+|---|---|---|---|---|---|
+| Circuit forwarder | Reach | Move·pair·live | core | 1 | built (`circuit_relay`) |
+| Media forwarder | Reach | Move·pair/group·live | core | 1 | built (`media_relay`) |
+| DHT, directory | Find | Find·public | core | 1 | built |
+| Ledger role (ledger relay or miner) | Value | Attest·public | core, off unless asked | — | built (pp-ledger platform-integration) |
+| Mailbox | Reach | Move·pair/group·deferred, with wake | plus | 1 | being built ([node-relay](../node-relay/)) |
+| Files through a mailbox | Reach | Move·deferred | plus | 1 | designed ([NR010](../node-relay/DECISIONS.md#nr010--messages-carry-no-files-files-are-a-relay-service-of-their-own)) |
+| Personal store (account lockers included) | Keep | Keep·self | plus | 1 | new (SV006) |
+| Community sequencer | Host | Attest·group (ordering, membership), anchored | plus | 1 | new (SV005) |
+| Shared group state and files | Keep | Keep·group | plus | 3 | new |
+| Public hosting (listings, posts) | Keep | Keep·public | plus | 2 | new |
+| Listing index (attribute and place queries) | Find | Find·public | plus | 2 | new |
+| Keeper (triggers ledger deadlines for a bounty) | Value | Attest, on the ledger's behalf | plus | 2 | new (SV005) |
+| Delegate (acts for an account under limited rights) | Help | Compute·self | plus | 3 | new (SV005) |
+| Watchtower (for payment channels) | Value | Attest·pair | plus | later | new (SV005) |
+| Transcoding, inference | Help | Compute | plus | later | new |
 
 The push gateway is not a node service: it is the org's bridge to the platforms' push services, called by a mailbox
 (NR001). Presence is answered to an audience only (pp-browser privacy P011), by whatever already reaches that
