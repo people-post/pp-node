@@ -60,9 +60,11 @@ codes and vectors. The **HTTPS binding** is today's. The **Amp binding** is `/pp
 
 | Frame | Shape |
 |-------|-------|
-| Request | `{op, id, body}`: `body` is the HTTPS JSON body, byte for byte (`sign_version`, `audience`, the fields, `signature`) |
-| Response | `{id, status, code?, body}`: HTTPS's status numbers and refusal codes, one table for both bindings |
+| Request | `{op, body}`, the channel's first message: `body` is the HTTPS JSON body, byte for byte (`sign_version`, `audience`, the fields, `signature`) |
+| Response | `{status, code?, body}`, the first message back: HTTPS's status numbers and refusal codes, one table for both bindings |
 | `watch` | a held exchange; the relay sends `{op: "mail"}` when mail arrives for the watching account, so a connected device stops polling |
+
+One channel per call, so no request id ([pp-specs contracts/relay/AMP.md](https://github.com/people-post/pp-specs/blob/main/contracts/relay/AMP.md) is the contract).
 
 Signatures stay over Amp, although the handshake proves both peers: records are stored and forwarded, and one check
 serves both bindings.
@@ -128,6 +130,9 @@ Ownership is proven both ways: the owner's card lists the relay, the relay's cer
 the offer) and an org's delegates are just other ways to get the same invite. Every record names its provider by id and
 is checked as signed with the provider's authority, with room for an org's key set and delegation, so org accounts need
 no format change.
+
+Registration, invites, ownership and offers belong to the **relay role** (`capabilities/relay/`); the mailbox and
+later services are capabilities of their own that plug into it ([node-services SV007](../node-services/DECISIONS.md#sv007--the-relay-role-lives-in-capabilitiesrelay-each-service-in-a-folder-of-its-own)).
 
 ### 9. Phones: the push gateway (later)
 

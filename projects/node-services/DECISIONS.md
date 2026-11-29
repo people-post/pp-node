@@ -10,7 +10,7 @@ Outcomes move to `docs/` when they ship; mark the entry **superseded by** that d
 **Date:** 2026-11-29  
 **Status:** Accepted (Hongwei, 2026-11-29, as node-services NS005)  
 **Decision:** [NR001](../node-relay/DECISIONS.md#nr001--two-tiers-pp-node-and-pp-node-plus-one-build-for-every-add-on)'s
-rule holds for every service in the catalogue: core `pp-node` keeps the mesh services (forwarders, DHT, directory)
+rule holds for every service in the catalogue: core `pp-node` keeps the mesh services (circuit and media relays, DHT, directory)
 and the ledger role; anything that keeps data or acts for accounts (mailbox, files, personal store, community
 sequencer, hosting, indexes, keepers, delegates, watchtowers) is a `pp-node-plus` add-on, its own capability, off by
 default, offered by its owner. A plus node may hold account lockers; core pp-node still holds none (node-services
@@ -67,3 +67,32 @@ settings; abuse handling; and redundancy across providers, so losing one node ne
 always held by more than one provider, or the user keeps an exported file).  
 **Rationale:** A locker is needed exactly when every device is gone; a service that holds one must say what it
 promises, and the user must never depend on one node.
+
+## SV007 — The relay role lives in `capabilities/relay/`, each service in a folder of its own
+
+**Date:** 2026-11-29  
+**Status:** Accepted (Hongwei, 2026-11-29)  
+**Decision:** Code is one folder per unit an operator switches on, never one per grid cell (a cell is a design word;
+cells shift as the design does). A pp-node-plus with its **relay role** on is a relay (pp-specs contracts/relay §
+Names): the role is `capabilities/relay/`: the relay protocol's endpoint, the relay's certificate, registration (one
+per provider, a receipt signed with the provider's authority; pp-browser profile-model PM014), invites and revokes
+([NR008](../node-relay/DECISIONS.md#nr008--admission-by-invite)), ownership and offers
+([NR011](../node-relay/DECISIONS.md#nr011--ownership-and-offers-ready-for-org-accounts)), later metering and receipts
+(SV004). Each **service** is a capability of its own that plugs its calls into the role: `capabilities/mailbox/` first,
+then lockers, cards, files. Config and disk follow the same names (`node.relay.*` and `relay/`, `node.mailbox.*` and
+`mailbox/mailbox.db`); a service never reads another's files (NR001). A common service interface (start, stop,
+`features`, load level) waits for the second service, to be shaped by two real ones.  
+**Rationale:** A folder named after the protocol and holding every service would be neither something an operator
+chooses nor something a user sees; with the role and each service apart, an operator's choices are just the folders
+switched on, and the names in code, config, disk and the app ("My relays") agree.  
+**Alternatives rejected:** folders by grid cell; every service inside `relay/`; a separate `provider/` folder (the
+provider is the operator, not code on the node); a service framework before the second service.
+
+## SV008 — Each service names its user-facing type
+
+**Date:** 2026-11-29  
+**Status:** Accepted (Hongwei, 2026-11-29, as pp-specs node-services NS014)  
+**Decision:** Every row of the catalogue, and every service's form (SV002), names one of the six user-facing types:
+Reach, Keep, Find, Help, Value, Host. The form's privacy statement, promise and price are what the app shows for it
+under that type.
+

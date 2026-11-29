@@ -9,6 +9,9 @@ doc then.
 **Status:** Accepted (Hongwei, 2026-11-25 as `pp-node-relay`; 2026-11-27: "I like plus", one generic build for every
 add-on, the ledger stays in core; services chosen at compile time, the two tiers as the sets we provide, and the
 rules for one data folder)  
+**Amended 2026-11-29 (Hongwei), names:** a pp-node-plus with its relay role on is a relay; the role is the `relay`
+capability (endpoint, certificate, registration, invites, offers), and each service is a capability of its own, the
+mailbox first (`mailbox`; [node-services SV007](../node-services/DECISIONS.md#sv007--the-relay-role-lives-in-capabilitiesrelay-each-service-in-a-folder-of-its-own)). "Message relay" below means the mailbox.  
 **Decision:** A node's services are chosen at compile time. We build and release two sets, no third; an operator may
 build either binary with another (`-DPP_NODE_SERVICES=…`, `-DPP_NODE_PLUS_SERVICES=…`; `cmake/PpNodeServices.cmake`).
 - **`pp-node`, the core:** what every node needs. It helps the mesh (circuit and media relay, DHT, directory) and holds
