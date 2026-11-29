@@ -143,7 +143,7 @@ keyed hashes (more code; the running relay sees what it serves anyway).
 ## NR008 — Admission by invite
 
 **Date:** 2026-11-27  
-**Status:** Accepted (Hongwei, 2026-11-27, over several rounds)  
+**Status:** Accepted (Hongwei, 2026-11-27, over several rounds). Generalized by [pp-browser profile-model PM014](https://github.com/people-post/pp-browser/blob/main/projects/profile-model/DECISIONS.md#pm014--providers-run-services-an-account-registers-once-per-provider) (2026-11-29): admission is the **provider's**, not the relay's — the invite admits an account to the provider, whose registration (a receipt signed with its authority) every service of that provider accepts; the relay is one of its services.  
 **Decision:** A node relay registers an account only with an **invite**: a record signed with the owner's authority
 (NR011) — `relay_id`, owner, invitee account, `issued_at`, `expires_at`, extension area — checked by the relay against
 its owner's key.
@@ -207,7 +207,7 @@ node relays' `files` service, and later content-addressed references that name s
 ## NR011 — Ownership and offers, ready for org accounts
 
 **Date:** 2026-11-27  
-**Status:** Accepted (Hongwei, 2026-11-27)  
+**Status:** Accepted (Hongwei, 2026-11-27). Its provider is the one [pp-browser profile-model PM014](https://github.com/people-post/pp-browser/blob/main/projects/profile-model/DECISIONS.md#pm014--providers-run-services-an-account-registers-once-per-provider) names (2026-11-29): someone running services under one authority, the relay one of them.  
 **Decision:**
 - **Ownership, proven both ways.** The owner's account card lists its relays (a non-critical entry), and the relay's
   certificate names its owner (a signed extension entry). Each side signs its half. The relay's operator key stays apart
