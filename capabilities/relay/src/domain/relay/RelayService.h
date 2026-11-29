@@ -1,7 +1,7 @@
 #pragma once
 
 #include "domain/relay/RelaySettings.h"
-#include "domain/relay/RelayStore.h"
+#include "domain/relay/MailboxStore.h"
 #include "mesh/host/MeshHost.h"
 #include "common/Error.h"
 
@@ -20,7 +20,7 @@ namespace pbr::relay {
 
 /**
  * The message relay, pp-node-plus's first add-on: a relay of the relay protocol on the node's mesh runtime. Off until
- * its settings enable it; on, it opens its store (RelayStore). NR3 adds the protocol (`/pp/rpc/relay/1.0.0`).
+ * its settings enable it; on, it opens its store (MailboxStore). NR3 adds the protocol (`/pp/rpc/relay/1.0.0`).
  *
  * It must not call MeshHost::SetAppProtocols on its own: that replaces the whole list, and the ledger role advertises
  * through it too. NR3 combines them.
@@ -34,7 +34,7 @@ public:
     std::string work_dir;
     RelaySettings settings;
     /** For tests; empty: the system clock. */
-    RelayStore::Clock clock;
+    MailboxStore::Clock clock;
   };
 
   RelayService() = default;
@@ -51,15 +51,15 @@ public:
   void Stop();
 
   bool Started() const { return started_; }
-  /** The open store while started; null otherwise. */
-  RelayStore* Store() const { return store_.get(); }
+  /** The open mailbox while started; null otherwise. */
+  MailboxStore* Mailbox() const { return store_.get(); }
   /** Why the service ended on its own; none while it runs (or when it did not start). */
   std::optional<std::string> Failure() const;
 
 private:
   bool started_ = false;
   Options options_;
-  std::unique_ptr<RelayStore> store_;
+  std::unique_ptr<MailboxStore> store_;
 };
 
 } // namespace pbr::relay

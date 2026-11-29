@@ -17,7 +17,7 @@ struct sqlite3;
 namespace pbr::relay {
 
 /** What the store holds per account (projects/node-relay NR007; the settings' values). */
-struct RelayLimits {
+struct MailboxLimits {
   int64_t retention_days = 7;
   int64_t max_records = 1000;
   int64_t max_bytes = 16 * 1024 * 1024;
@@ -40,8 +40,8 @@ struct MailRecord {
 };
 
 /**
- * The message relay's store (projects/node-relay NR3): every account's mailbox in one SQLite file,
- * `<profile dir>/relay/relay.db` (0600, its folder 0700). Metadata (who sent to whom, streams, times) is plain, as in
+ * The mailbox, the relay's store-and-forward part (projects/node-relay NR3): every account's mailbox in one SQLite file,
+ * `<profile dir>/relay/mailbox.db` (0600, its folder 0700). Metadata (who sent to whom, streams, times) is plain, as in
  * the HTTPS relay's database; bodies are sealed end to end (Hongwei, 2026-11-27; the privacy statement says what an
  * operator's disk holds).
  *
@@ -52,21 +52,21 @@ struct MailRecord {
  * (sender, stream, index key) is stored once; `clear` by creation time. Unlike it, a full mailbox takes nothing new
  * (NR007: `busy`) rather than dropping the oldest. Thread-safe.
  */
-class RelayStore {
+class MailboxStore {
 public:
   static constexpr int kSchemaVersion = 1; // free to change until pp-node-plus's first release (NR5)
   static constexpr int64_t kUrgentRetentionMs = 2 * 60 * 1000;
   static constexpr int64_t kMinTtlMs = 60 * 1000;
-  static constexpr const char* kFileName = "relay.db";
+  static constexpr const char* kFileName = "mailbox.db";
 
   /** Epoch milliseconds. */
   using Clock = std::function<int64_t()>;
 
-  /** Opens (or creates) `<dir>/relay.db`, creating `dir`; refuses a newer schema; expires what is due. */
-  static Roe<std::unique_ptr<RelayStore>> Open(const std::string& dir, RelayLimits limits, Clock clock = {});
-  ~RelayStore();
-  RelayStore(const RelayStore&) = delete;
-  RelayStore& operator=(const RelayStore&) = delete;
+  /** Opens (or creates) `<dir>/mailbox.db`, creating `dir`; refuses a newer schema; expires what is due. */
+  static Roe<std::unique_ptr<MailboxStore>> Open(const std::string& dir, MailboxLimits limits, Clock clock = {});
+  ~MailboxStore();
+  MailboxStore(const MailboxStore&) = delete;
+  MailboxStore& operator=(const MailboxStore&) = delete;
 
   enum class PutOutcome {
     Stored,
@@ -123,18 +123,18 @@ public:
   /** What `recipient`'s live records take. */
   Roe<Usage> UsageOf(const std::string& recipient);
 
-  const RelayLimits& Limits() const { return limits_; }
+  const MailboxLimits& Limits() const { return limits_; }
   const std::string& Path() const { return path_; }
 
 private:
-  RelayStore(sqlite3* db, std::string path, RelayLimits limits, Clock clock);
+  MailboxStore(sqlite3* db, std::string path, MailboxLimits limits, Clock clock);
   Roe<Usage> UsageLocked(const std::string& recipient, int64_t now);
   int64_t Now() const;
 
   mutable std::mutex mu_;
   sqlite3* db_ = nullptr;
   std::string path_;
-  RelayLimits limits_;
+  MailboxLimits limits_;
   Clock clock_;
 };
 

@@ -22,7 +22,7 @@ Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR00
   - The relay's settings: `node.relay.enabled` (off by default, Hongwei 2026-11-27), `retention_days` (7, at most 30),
     `max_records` (1000) and `max_bytes` (16 MiB) per account, each with a `PP_NODE_RELAY_<KEY>` override
     ([CONFIGURATION § pp-node services](../../docs/CONFIGURATION.md#pp-node-services-node)).
-  - Its store (`RelayStore`, `<profile dir>/relay/relay.db`): put with dedup by (sender, stream, index key), poll by
+  - Its store (`MailboxStore`, `<profile dir>/relay/mailbox.db`): put with dedup by (sender, stream, index key), poll by
     cursor, stream history, clear, delete a mailbox, expiry, usage; full means `busy`, never dropping the oldest.
     Metadata is plain in a 0700 folder (Hongwei 2026-11-27).
   - NR001's data-folder rules 2 and 4: the store refuses a newer schema untouched and expires on open; an explicit ask

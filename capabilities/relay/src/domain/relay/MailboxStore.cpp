@@ -1,4 +1,4 @@
-#include "domain/relay/RelayStore.h"
+#include "domain/relay/MailboxStore.h"
 
 #include <sqlite3.h>
 
@@ -11,7 +11,7 @@
 namespace pbr::relay {
 namespace {
 
-// Schema 1 (RelayStore::kSchemaVersion). `mailboxes.last_seq` keeps each mailbox's order going across deletes, so a
+// Schema 1 (MailboxStore::kSchemaVersion). `mailboxes.last_seq` keeps each mailbox's order going across deletes, so a
 // device's cursor never points past a reused seq.
 constexpr const char* kSchema = R"sql(
 CREATE TABLE IF NOT EXISTS mailboxes (
@@ -134,14 +134,14 @@ void Restrict(const std::filesystem::path& path, const std::filesystem::perms pe
 
 } // namespace
 
-RelayStore::RelayStore(sqlite3* db, std::string path, RelayLimits limits, Clock clock)
+MailboxStore::MailboxStore(sqlite3* db, std::string path, MailboxLimits limits, Clock clock)
     : db_(db), path_(std::move(path)), limits_(limits), clock_(std::move(clock)) {}
 
-RelayStore::~RelayStore() {
+MailboxStore::~MailboxStore() {
   sqlite3_close(db_);
 }
 
-int64_t RelayStore::Now() const {
+int64_t MailboxStore::Now() const {
   if (clock_) {
     return clock_();
   }
@@ -149,7 +149,7 @@ int64_t RelayStore::Now() const {
       .count();
 }
 
-Roe<std::unique_ptr<RelayStore>> RelayStore::Open(const std::string& dir, RelayLimits limits, Clock clock) {
+Roe<std::unique_ptr<MailboxStore>> MailboxStore::Open(const std::string& dir, MailboxLimits limits, Clock clock) {
   namespace fs = std::filesystem;
   std::error_code ec;
   fs::create_directories(dir, ec);
@@ -166,7 +166,7 @@ Roe<std::unique_ptr<RelayStore>> RelayStore::Open(const std::string& dir, RelayL
     return error;
   }
   Restrict(path, fs::perms::owner_read | fs::perms::owner_write);
-  std::unique_ptr<RelayStore> store(new RelayStore(db, path, limits, std::move(clock)));
+  std::unique_ptr<MailboxStore> store(new MailboxStore(db, path, limits, std::move(clock)));
   sqlite3_busy_timeout(db, 5000);
 
   int version = 0;
@@ -206,7 +206,7 @@ Roe<std::unique_ptr<RelayStore>> RelayStore::Open(const std::string& dir, RelayL
   return store;
 }
 
-Roe<RelayStore::Usage> RelayStore::UsageLocked(const std::string& recipient, const int64_t now) {
+Roe<MailboxStore::Usage> MailboxStore::UsageLocked(const std::string& recipient, const int64_t now) {
   Stmt s(db_, "SELECT COUNT(*), COALESCE(SUM(LENGTH(body)), 0) FROM records WHERE recipient = ? AND expires_at_ms > ?");
   s.Text(1, recipient).Int(2, now);
   if (!s.ok() || s.Step() != SQLITE_ROW) {
@@ -215,13 +215,13 @@ Roe<RelayStore::Usage> RelayStore::UsageLocked(const std::string& recipient, con
   return Usage{s.ColInt(0), s.ColInt(1)};
 }
 
-Roe<RelayStore::Usage> RelayStore::UsageOf(const std::string& recipient) {
+Roe<MailboxStore::Usage> MailboxStore::UsageOf(const std::string& recipient) {
   std::lock_guard lock(mu_);
   return UsageLocked(recipient, Now());
 }
 
-Roe<RelayStore::PutResult> RelayStore::Put(const std::string& recipient, const MailRecord& record,
-                                           const int64_t ttl_ms) {
+Roe<MailboxStore::PutResult> MailboxStore::Put(const std::string& recipient, const MailRecord& record,
+                                               const int64_t ttl_ms) {
   if (record.index_key > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
     return Error("relay store: index key out of range");
   }
@@ -307,8 +307,8 @@ Roe<RelayStore::PutResult> RelayStore::Put(const std::string& recipient, const M
   return PutResult{PutOutcome::Stored, static_cast<uint64_t>(seq)};
 }
 
-Roe<RelayStore::Page> RelayStore::Poll(const std::string& recipient, const uint64_t after_seq, const size_t max_records,
-                                       const size_t max_bytes) {
+Roe<MailboxStore::Page> MailboxStore::Poll(const std::string& recipient, const uint64_t after_seq,
+                                           const size_t max_records, const size_t max_bytes) {
   std::lock_guard lock(mu_);
   Page page;
   page.next_after = after_seq;
@@ -342,7 +342,7 @@ Roe<RelayStore::Page> RelayStore::Poll(const std::string& recipient, const uint6
   return page;
 }
 
-Roe<RelayStore::StreamPage> RelayStore::Stream(const std::string& recipient, const StreamQuery& query) {
+Roe<MailboxStore::StreamPage> MailboxStore::Stream(const std::string& recipient, const StreamQuery& query) {
   std::lock_guard lock(mu_);
   StreamPage page;
   if (query.limit == 0) {
@@ -380,7 +380,7 @@ Roe<RelayStore::StreamPage> RelayStore::Stream(const std::string& recipient, con
   return page;
 }
 
-Roe<int64_t> RelayStore::ClearBefore(const std::string& recipient, const int64_t before_ms) {
+Roe<int64_t> MailboxStore::ClearBefore(const std::string& recipient, const int64_t before_ms) {
   std::lock_guard lock(mu_);
   Stmt s(db_, "DELETE FROM records WHERE recipient = ? AND created_at_ms < ?");
   s.Text(1, recipient).Int(2, before_ms);
@@ -390,7 +390,7 @@ Roe<int64_t> RelayStore::ClearBefore(const std::string& recipient, const int64_t
   return static_cast<int64_t>(sqlite3_changes(db_));
 }
 
-Roe<int64_t> RelayStore::DeleteMailbox(const std::string& recipient) {
+Roe<int64_t> MailboxStore::DeleteMailbox(const std::string& recipient) {
   std::lock_guard lock(mu_);
   // The mailbox's seq stays, so a device's cursor stays meaningful if the account comes back.
   Stmt s(db_, "DELETE FROM records WHERE recipient = ?");
@@ -401,7 +401,7 @@ Roe<int64_t> RelayStore::DeleteMailbox(const std::string& recipient) {
   return static_cast<int64_t>(sqlite3_changes(db_));
 }
 
-Roe<int64_t> RelayStore::Expire() {
+Roe<int64_t> MailboxStore::Expire() {
   std::lock_guard lock(mu_);
   Stmt s(db_, "DELETE FROM records WHERE expires_at_ms <= ?");
   s.Int(1, Now());

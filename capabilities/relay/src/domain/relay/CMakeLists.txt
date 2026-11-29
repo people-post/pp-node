@@ -6,7 +6,7 @@ pp_browser_add_domain_library(pp_domain_relay
   SOURCES
     RelayService.cpp
     RelaySettings.cpp
-    RelayStore.cpp
+    MailboxStore.cpp
   PUBLIC_LIBS
     pp_mesh
   PRIVATE_LIBS
