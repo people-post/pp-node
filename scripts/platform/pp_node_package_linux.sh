@@ -38,7 +38,7 @@ Environment:
   PP_NODE_BINARY      pp-node (default) or pp-node-plus. Both build from one configured tree, so configure once
                       and run build / package per binary; each packages into its own OUT_DIR
   PP_NODE_SERVICES / PP_NODE_PLUS_SERVICES
-                      the services built into each (;-list, e.g. "ledger;relay"; default: the node and plus
+                      the services built into each (;-list, e.g. "ledger;relay;mailbox"; default: the node and plus
                       presets, cmake/PpNodeServices.cmake). A set that is neither preset reports edition custom
   PP_BROWSER_VERSION / PP_BROWSER_RELEASE_VERSION  version strings (default:
                       the values in CMakeLists.txt)

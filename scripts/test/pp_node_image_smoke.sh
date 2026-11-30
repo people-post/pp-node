@@ -27,7 +27,7 @@ Usage: $(basename "$0") [options]
   --expect-circuit 0|1 Expect status.circuit_relay (default 1)
   --expect-media 0|1   Expect status.media_relay (default 1)
   --expect-edition E   Expect status.edition: node (pp-node), plus (pp-node-plus) or custom; default: not checked
-  --expect-services L  Expect status.services, comma-separated ("" for none), e.g. ledger,relay; default: not checked
+  --expect-services L  Expect status.services, comma-separated ("" for none), e.g. ledger,relay,mailbox; default: not checked
   --token TOKEN        Bearer for PP_NODE_STATUS_TOKEN
   --timeout SEC        Wait for /healthz (default 30)
   -h, --help

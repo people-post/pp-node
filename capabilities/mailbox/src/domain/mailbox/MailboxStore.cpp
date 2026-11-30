@@ -1,4 +1,4 @@
-#include "domain/relay/MailboxStore.h"
+#include "domain/mailbox/MailboxStore.h"
 
 #include <sqlite3.h>
 
@@ -8,7 +8,7 @@
 #include <limits>
 #include <utility>
 
-namespace pbr::relay {
+namespace pbr::mailbox {
 namespace {
 
 // Schema 1 (MailboxStore::kSchemaVersion). `mailboxes.last_seq` keeps each mailbox's order going across deletes, so a
@@ -78,7 +78,7 @@ private:
 };
 
 Error DbError(sqlite3* db, const std::string& what) {
-  return Error("relay store: " + what + ": " + sqlite3_errmsg(db));
+  return Error("mailbox store: " + what + ": " + sqlite3_errmsg(db));
 }
 
 Roe<void> Exec(sqlite3* db, const char* sql) {
@@ -86,7 +86,7 @@ Roe<void> Exec(sqlite3* db, const char* sql) {
   if (sqlite3_exec(db, sql, nullptr, nullptr, &message) != SQLITE_OK) {
     std::string text = message ? message : "error";
     sqlite3_free(message);
-    return Error(std::string("relay store: ") + text);
+    return Error(std::string("mailbox store: ") + text);
   }
   return {};
 }
@@ -154,14 +154,14 @@ Roe<std::unique_ptr<MailboxStore>> MailboxStore::Open(const std::string& dir, Ma
   std::error_code ec;
   fs::create_directories(dir, ec);
   if (ec) {
-    return Error("relay store: cannot create " + dir + ": " + ec.message());
+    return Error("mailbox store: cannot create " + dir + ": " + ec.message());
   }
   Restrict(dir, fs::perms::owner_all);
   const std::string path = (fs::path(dir) / kFileName).string();
 
   sqlite3* db = nullptr;
   if (sqlite3_open_v2(path.c_str(), &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr) != SQLITE_OK) {
-    Error error = db ? DbError(db, "cannot open " + path) : Error("relay store: cannot open " + path);
+    Error error = db ? DbError(db, "cannot open " + path) : Error("mailbox store: cannot open " + path);
     sqlite3_close(db);
     return error;
   }
@@ -178,7 +178,7 @@ Roe<std::unique_ptr<MailboxStore>> MailboxStore::Open(const std::string& dir, Ma
     version = static_cast<int>(s.ColInt(0));
   }
   if (version > kSchemaVersion) {
-    return Error("relay store: " + path + " is from a newer pp-node (schema " + std::to_string(version) +
+    return Error("mailbox store: " + path + " is from a newer pp-node (schema " + std::to_string(version) +
                  ", this one " + std::to_string(kSchemaVersion) +
                  "); it is left as it is: run that build, or move the file aside");
   }
@@ -223,7 +223,7 @@ Roe<MailboxStore::Usage> MailboxStore::UsageOf(const std::string& recipient) {
 Roe<MailboxStore::PutResult> MailboxStore::Put(const std::string& recipient, const MailRecord& record,
                                                const int64_t ttl_ms) {
   if (record.index_key > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
-    return Error("relay store: index key out of range");
+    return Error("mailbox store: index key out of range");
   }
   std::lock_guard lock(mu_);
   const int64_t now = Now();
@@ -411,4 +411,4 @@ Roe<int64_t> MailboxStore::Expire() {
   return static_cast<int64_t>(sqlite3_changes(db_));
 }
 
-} // namespace pbr::relay
+} // namespace pbr::mailbox

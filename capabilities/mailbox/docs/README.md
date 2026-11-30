@@ -1,0 +1,13 @@
+# mailbox — capability docs
+
+The mailbox, a service a relay serves (node-services SV007, node-relay NR3): store-and-forward for the accounts registered at the relay, which holds each one's mail until its devices fetch it (Reach, pp-specs node-services NS014). It runs only while the [relay role](../../relay/docs/README.md) does, and NR3 plugs its calls (`send`, `poll_inbox`, `ack_inbox`, `clear_inbox`, `stream_history`, `watch`) into the role's endpoint. It has its settings and its store so far (`MailboxSettings`, `MailboxStore`, `MailboxService`; `node.mailbox.*`, on by default): every account's mailbox in one SQLite file, `<profile dir>/mailbox/mailbox.db`. An add-on of `pp-node-plus`; the default `pp-node` never links it. Headless; its code is in namespace `pbr::mailbox`, and its library defines `PP_NODE_HAS_MAILBOX`.
+
+**Paths** (under this folder; includes read as before, e.g. `"domain/mailbox/…"`): [`src/domain/mailbox/`](../src/domain/mailbox/). Its targets are in [`CMakeLists.txt`](../CMakeLists.txt); its tests carry the CTest label `capability:mailbox`.
+
+**Below it:** the relay role, people, net and the base.
+
+## Docs about it
+
+- Configuration: [CONFIGURATION § pp-node services](../../../docs/CONFIGURATION.md#pp-node-services-node)
+- Contracts: the relay protocol's calls, pp-specs [`contracts/relay/PROTOCOL.md`](https://github.com/people-post/pp-specs/blob/main/contracts/relay/PROTOCOL.md)
+- Projects: [node-relay](../../../projects/node-relay/) (NR007's limits), [node-services](../../../projects/node-services/)

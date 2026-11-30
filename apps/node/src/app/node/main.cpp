@@ -33,6 +33,10 @@
 #include "domain/relay/RelayService.h"
 #include "domain/relay/RelaySettings.h"
 #endif
+#if defined(PP_NODE_HAS_MAILBOX)
+#include "domain/mailbox/MailboxService.h"
+#include "domain/mailbox/MailboxSettings.h"
+#endif
 
 #include <atomic>
 #include <chrono>
@@ -241,8 +245,8 @@ private:
 /**
  * The node services this build links (projects/node-relay NR001), but the ledger role (its slot above): each runs on
  * the node's mesh runtime and stops before the mesh. One member per service, under its own PP_NODE_HAS_<SERVICE>, which
- * its library defines: a binary built with the service starts it (cmake/PpNodeServices.cmake). Each gets its own
- * switch once it has settings (`node.<service>.…`; the relay's come with NR3).
+ * its library defines: a binary built with the service starts it (cmake/PpNodeServices.cmake). Each has its own
+ * settings (`node.<service>.…`). The relay role starts first, and the services it serves (the mailbox) after it.
  */
 class NodeServicesSlot {
 public:
@@ -271,6 +275,28 @@ public:
       started += " relay";
     }
 #endif
+#if defined(PP_NODE_HAS_MAILBOX)
+    std::vector<std::string> mailbox_unknown;
+    auto mailbox_settings = pbr::mailbox::MailboxSettings::Read(
+        boot.config.node.getObject("mailbox"), [](const char* name) -> const char* { return std::getenv(name); },
+        &mailbox_unknown);
+    if (!mailbox_settings) {
+      return mailbox_settings.error();
+    }
+    for (const std::string& key : mailbox_unknown) {
+      log.warning << "node.mailbox." << key << " is not a mailbox setting; ignored";
+    }
+    log.info << "mailbox: " << mailbox_settings->Describe() << (relay_.Started() ? "" : ", runs only on a relay");
+    pbr::mailbox::MailboxService::Options mailbox_options;
+    mailbox_options.work_dir = boot.profile_data_dir + "/mailbox";
+    mailbox_options.settings = *mailbox_settings;
+    if (auto ok = mailbox_.Start(relay_, std::move(mailbox_options)); !ok) {
+      return ok;
+    }
+    if (mailbox_.Started()) {
+      started += " mailbox";
+    }
+#endif
     (void)boot;
     log.info << "node services started:" << (started.empty() ? " none" : started);
     return {};
@@ -278,6 +304,11 @@ public:
 
   /** Why a service ended on its own; none while they run (or when this build has none). */
   std::optional<std::string> Failure() const {
+#if defined(PP_NODE_HAS_MAILBOX)
+    if (auto failed = mailbox_.Failure()) {
+      return "mailbox: " + *failed;
+    }
+#endif
 #if defined(PP_NODE_HAS_RELAY)
     if (auto failed = relay_.Failure()) {
       return "relay: " + *failed;
@@ -288,6 +319,9 @@ public:
 
   /** Before the mesh stops. */
   void Stop() {
+#if defined(PP_NODE_HAS_MAILBOX)
+    mailbox_.Stop();
+#endif
 #if defined(PP_NODE_HAS_RELAY)
     relay_.Stop();
 #endif
@@ -296,6 +330,9 @@ public:
 private:
 #if defined(PP_NODE_HAS_RELAY)
   pbr::relay::RelayService relay_;
+#endif
+#if defined(PP_NODE_HAS_MAILBOX)
+  pbr::mailbox::MailboxService mailbox_; // after relay_: destroyed before it
 #endif
 };
 

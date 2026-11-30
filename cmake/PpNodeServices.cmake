@@ -7,13 +7,16 @@
 
 # Every service a node can be built with, in the capability order. For each: its library, what it needs, and what
 # tells its code apart in a symbol listing (a mangled-name fragment).
-set(PP_NODE_KNOWN_SERVICES ledger relay)
+set(PP_NODE_KNOWN_SERVICES ledger relay mailbox)
 set(PP_NODE_SERVICE_LIB_ledger pp_domain_ledger) # the ledger role (capabilities/ledger), PP_NODE_HAS_LEDGER
 set(PP_NODE_SERVICE_NEEDS_ledger "")
 set(PP_NODE_SERVICE_SYMBOL_ledger "3pbr6ledger")
-set(PP_NODE_SERVICE_LIB_relay pp_domain_relay) # the message relay (capabilities/relay), PP_NODE_HAS_RELAY
+set(PP_NODE_SERVICE_LIB_relay pp_domain_relay) # the relay role (capabilities/relay), PP_NODE_HAS_RELAY
 set(PP_NODE_SERVICE_NEEDS_relay "")
 set(PP_NODE_SERVICE_SYMBOL_relay "3pbr5relay")
+set(PP_NODE_SERVICE_LIB_mailbox pp_domain_mailbox) # a service the relay serves (capabilities/mailbox), PP_NODE_HAS_MAILBOX
+set(PP_NODE_SERVICE_NEEDS_mailbox relay)
+set(PP_NODE_SERVICE_SYMBOL_mailbox "3pbr7mailbox")
 
 # The two sets we provide. The ledger is core, but only where it builds (PP_BROWSER_WITH_LEDGER; not on mobile).
 if(TARGET pp_domain_ledger)
@@ -21,7 +24,7 @@ if(TARGET pp_domain_ledger)
 else()
   set(PP_NODE_PRESET_node "")
 endif()
-set(PP_NODE_PRESET_plus ${PP_NODE_PRESET_node} relay)
+set(PP_NODE_PRESET_plus ${PP_NODE_PRESET_node} relay mailbox)
 
 set(PP_NODE_SERVICES "${PP_NODE_PRESET_node}" CACHE STRING
   "Services built into pp-node (;-list of ${PP_NODE_KNOWN_SERVICES}; default: the node preset)")
