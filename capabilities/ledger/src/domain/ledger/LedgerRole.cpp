@@ -55,9 +55,15 @@ Roe<void> LedgerRole::Start(mesh::MeshHost& mesh, Options options) {
   run.host =
       pp::network::HostedAmpRuntime::Host{&mesh.Amp()->Runtime(), [&mesh]() { return mesh.AmpListenMultiaddr(); }};
   // The mesh refuses opens for protocols nothing serves: advertise the ledger's only while bound.
-  run.onListening = [&mesh, impl = impl_.get()](const bool listening) {
+  run.onListening = [&mesh, impl = impl_.get(), advertise = options.advertise](const bool listening) {
     impl->listening = listening;
-    mesh.SetAppProtocols(listening ? pp::network::AmpLedgerServer::protocolIds() : std::vector<std::string>{});
+    std::vector<std::string> protocols =
+        listening ? pp::network::AmpLedgerServer::protocolIds() : std::vector<std::string>{};
+    if (advertise) {
+      advertise(std::move(protocols));
+    } else {
+      mesh.SetAppProtocols(std::move(protocols));
+    }
   };
   impl_->runner = std::make_unique<pp::RoleRunner>(std::move(run));
   impl_->thread = std::thread([impl = impl_.get()]() {

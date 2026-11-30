@@ -20,6 +20,12 @@ namespace pbr::relay {
 struct RelaySettings {
   /** `enabled` / PP_NODE_RELAY_ENABLED: this node is a relay. */
   bool enabled = false;
+  /**
+   * `certificate` / PP_NODE_RELAY_CERTIFICATE: the file holding the relay's certificate (version 2, the Amp binding;
+   * standard base64, pp-specs contracts/relay/CERTIFICATE_V2.md), made by the relay's operator set. Empty: none yet,
+   * so the relay cannot prove who it is (`relay_identity` answers `relay_identity_unavailable`).
+   */
+  std::string certificate;
 
   using Env = SettingsEnv;
 
@@ -29,7 +35,7 @@ struct RelaySettings {
    */
   static Roe<RelaySettings> Read(const Object* section, const Env& env, std::vector<std::string>* unknown = nullptr);
 
-  /** "on" / "off (node.relay.enabled)" (for the start log). */
+  /** "on, certificate <path>" / "on, no certificate" / "off (node.relay.enabled)" (for the start log). */
   std::string Describe() const;
 };
 

@@ -3,9 +3,11 @@
 #include "mesh/host/MeshHost.h"
 #include "common/Error.h"
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 #include "common/PbrCompat.h"
 #include "common/MeshAlias.h"
 
@@ -34,6 +36,11 @@ public:
     Role role = Role::Relay;
     /** pp-ledger's work directory (created when missing; its `config.json` is the operator's). */
     std::string work_dir;
+    /**
+     * Sets this role's protocols in the node's advertisement (the node combines them with the relay role's, since
+     * MeshHost::SetAppProtocols replaces the whole list). Empty: MeshHost::SetAppProtocols directly.
+     */
+    std::function<void(std::vector<std::string>)> advertise;
   };
 
   LedgerRole();

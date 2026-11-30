@@ -76,6 +76,22 @@ Roe<void> ReadServiceBool(const std::string& service, const Object* section, con
   return {};
 }
 
+Roe<void> ReadServiceString(const std::string& service, const Object* section, const SettingsEnv& env,
+                            const std::string& key, std::string& out) {
+  if (section && section->entries().contains(key)) {
+    const auto value = section->getString(key);
+    if (!value) {
+      return Error(ConfigName(service, key) + " must be text");
+    }
+    out = *value;
+  }
+  const std::string name = EnvName(service, key);
+  if (const char* text = env ? env(name.c_str()) : nullptr; text && *text) {
+    out = Trim(text);
+  }
+  return {};
+}
+
 Roe<void> ReadServiceInt(const std::string& service, const Object* section, const SettingsEnv& env,
                          const std::string& key, const int64_t min, const int64_t max, int64_t& out) {
   const std::string bounds = " (" + std::to_string(min) + " to " + std::to_string(max) + ")";
