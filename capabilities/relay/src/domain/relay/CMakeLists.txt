@@ -11,12 +11,14 @@ pp_browser_add_domain_library(pp_domain_relay
     RelayIdentity.cpp
     RelayOperator.cpp
     RelayOperatorCommand.cpp
+    RelaySignedCall.cpp
     RelayService.cpp
     RelaySettings.cpp
     ServiceSettings.cpp
   PUBLIC_LIBS
     pp_mesh
-    pp_lib_net_certificate)
+    pp_lib_net_certificate
+    pp_lib_net)
 # Whichever node build links the service starts it (apps/node/src/app/node/main.cpp), as PP_NODE_HAS_LEDGER does the ledger's.
 target_compile_definitions(pp_domain_relay PUBLIC PP_NODE_HAS_RELAY)
 

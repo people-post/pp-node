@@ -48,6 +48,13 @@ Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR00
   node: self-certify, then start with `node.relay.enabled`: "relay: certificate 1 of relay:… (served as
   relay_identity)".
 
+- **NR3, the signed-call check** (2026-11-30): `CheckSignedCall` in the relay role, in PROTOCOL.md's order and with
+  the HTTPS relay's answers (sign version, audience, fields and area, algorithms, the ±5 min window, the caller's key,
+  the signature over bytes built with the relay's PeerId, unknown critical entries); `RelaySignedCallSpec` holds the
+  layouts of register, revoke, send, poll_inbox (and watch), stream_history, ack_inbox, clear_inbox and the device
+  calls, from pp-cpp-core's builders. Every such case of pp-specs' `relay_sign_vectors.json` answers as the file says,
+  at relay a and at relay b. Nothing serves a signed call yet: registration uses it next.
+
 **Open, with defaults until decided:**
 - The node-wide budget from `mesh.capacity` (NR007): not a setting yet; NR3's second half, with the load level.
 - What `pp-node-plus` shares with `pp-node`: its config (`/etc/pp-node`), data dir, user and ports, so switching a
@@ -61,6 +68,6 @@ Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR00
 edition is built in this repository, where pp-node is; capability-repos' P4 moves pp-node into its own repo, pp-node (CR027, CR028), with the edition, once the
 mailbox works.
 
-**Next:** the rest of NR3: the signed-call check (against pp-specs' `relay_sign_vectors.json`), registration with
+**Next:** the rest of NR3: registration with
 admission by invite and the owner's revoke (the relay role), the mailbox's calls (send, poll, ack, clear, history,
 `watch`), `/metrics` and the load level, the node-wide budget, a periodic `Expire`. The store's schema 1 can change freely until pp-node-plus's first release (NR5).
