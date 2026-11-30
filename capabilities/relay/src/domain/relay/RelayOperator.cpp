@@ -1,6 +1,7 @@
 #include "domain/relay/RelayOperator.h"
 
 #include "domain/relay/RelayIdentity.h"
+#include "domain/relay/RelayInvite.h"
 
 #include "common/ValueJson.h"
 #include "foundation/crypto/CryptoUtil.h"
@@ -194,7 +195,7 @@ Object OperatorRequest(const RelayHostKeys& keys) {
 }
 
 Roe<std::string> SelfCertifyRelay(const OperatorKey& key, const RelayHostKeys& keys, const RelayCertificate* held,
-                                  const int64_t now_ms) {
+                                  const int64_t now_ms, const std::string& owner) {
   auto set = MakeOperatorSet(1, {key.typed_public_key});
   if (!set) {
     return set.error();
@@ -211,6 +212,13 @@ Roe<std::string> SelfCertifyRelay(const OperatorKey& key, const RelayHostKeys& k
   body.transport_key = keys.transport_typed;
   body.signing_key = keys.signing_typed;
   body.bindings = kRelayBindingAmp;
+  const std::string named = !owner.empty() ? owner : (held ? RelayOwner(*held).value_or("") : std::string());
+  if (!named.empty()) {
+    if (named.rfind("account:", 0) != 0) {
+      return Error("the owner is an Account ID (account:…), not " + named);
+    }
+    body.ext = OwnerExtArea(named);
+  }
   auto blob = SignRelayCertificate(body, {OperatorSigner{.signer_index = 0, .secret_key = key.pair.secret_key}});
   if (!blob) {
     return blob.error();

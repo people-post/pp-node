@@ -1,6 +1,7 @@
 #include "domain/relay/RelayOperatorCommand.h"
 
 #include "domain/relay/RelayIdentity.h"
+#include "domain/relay/RelayInvite.h"
 #include "domain/relay/RelayOperator.h"
 
 #include "common/ValueJson.h"
@@ -21,6 +22,7 @@ struct Args {
   std::vector<std::string> positional;
   std::optional<std::string> out;
   std::optional<std::string> operator_key;
+  std::optional<std::string> owner;
   bool new_relay_id = false;
   std::string error;
 };
@@ -40,6 +42,8 @@ Args Parse(const std::vector<std::string>& args) {
       parsed.out = value();
     } else if (a == "--operator-key") {
       parsed.operator_key = value();
+    } else if (a == "--owner") {
+      parsed.owner = value();
     } else if (a == "--new-relay-id") {
       parsed.new_relay_id = true;
     } else if (a.rfind("--", 0) == 0) {
@@ -78,6 +82,11 @@ void SayInstalled(const InstalledCertificate& installed, const std::string& rela
   out << "Installed certificate " << installed.certificate->body.sequence << " of relay "
       << installed.certificate->relay_id.ToString() << " as "
       << (fs::path(relay_dir) / kRelayCertificateFileName).string() << ".\n";
+  if (const auto owner = RelayOwner(*installed.certificate)) {
+    out << "Its owner is " << *owner << ": that account registers without an invite and invites the others.\n";
+  } else {
+    out << "It names no owner, so the relay admits no one (self-certify --owner account:…).\n";
+  }
   if (installed.new_relay_id) {
     out << "This relay has a new relay id: give contacts its new link (clients that pinned the old id refuse it).\n";
   }
@@ -163,7 +172,8 @@ int SelfCertify(const Args& args, const OperatorNode& node, std::ostream& out, s
         << ", not of this operator key's: --new-relay-id makes a new relay (contacts need its new link)\n";
     return 1;
   }
-  auto certificate = SelfCertifyRelay(*key, keys, other_relay ? nullptr : held.get(), Now(node));
+  auto certificate =
+      SelfCertifyRelay(*key, keys, other_relay ? nullptr : held.get(), Now(node), args.owner.value_or(""));
   if (!certificate) {
     err << certificate.error().message << "\n";
     return 1;
@@ -189,7 +199,7 @@ std::string OperatorUsage() {
          "  request [--out <file>]       this relay's public keys, for its operators to certify\n"
          "  install <file> [--new-relay-id]\n"
          "                               check a certificate and install it (served as relay_identity)\n"
-         "  self-certify --operator-key <file> [--new-relay-id]\n"
+         "  self-certify --operator-key <file> [--owner account:…] [--new-relay-id]\n"
          "                               one person, one key: sign the next certificate and install it\n"
          "                               (the key file is made the first time; keep it off the machine)\n"
          "The operator app (pp-ledger-apps) reads the request and writes the certificate the same way.\n";

@@ -1,4 +1,5 @@
 #include "domain/relay/RelayIdentity.h"
+#include "domain/relay/RelayInvite.h"
 #include "domain/relay/RelayOperator.h"
 #include "domain/relay/RelayOperatorCommand.h"
 
@@ -178,4 +179,16 @@ TEST_F(RelayOperatorTest, UsageErrorsAreExitTwo) {
   EXPECT_EQ(Run({"self-certify"}), 2);
   EXPECT_EQ(Run({"install"}), 2);
   EXPECT_EQ(Run({"request", "--out"}), 2);
+}
+
+// NR008: the certificate names the relay's owner, who registers without an invite; a later run keeps it.
+TEST_F(RelayOperatorTest, SelfCertifyNamesTheOwnerAndTheNextCertificateKeepsIt) {
+  const std::string key = (root_ / "keys" / "operator.json").string();
+  EXPECT_EQ(Run({"self-certify", "--operator-key", key, "--owner", "bob"}), 1) << "not an Account ID";
+  ASSERT_EQ(Run({"self-certify", "--operator-key", key, "--owner", "account:owner"}), 0) << err_.str();
+  EXPECT_NE(out_.str().find("Its owner is account:owner"), std::string::npos) << out_.str();
+  EXPECT_EQ(relay::RelayOwner(*Installed()), "account:owner");
+  ASSERT_EQ(Run({"self-certify", "--operator-key", key}), 0) << err_.str();
+  EXPECT_EQ(Installed()->body.sequence, 2u);
+  EXPECT_EQ(relay::RelayOwner(*Installed()), "account:owner") << "kept";
 }

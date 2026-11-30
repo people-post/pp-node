@@ -1,6 +1,7 @@
 #include "domain/relay/RelayService.h"
 
 #include "domain/relay/RelayIdentity.h"
+#include "domain/relay/RelayInvite.h"
 #include "domain/relay/RelayOperator.h"
 
 #include "common/Utilities.h"
@@ -42,6 +43,19 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
   calls_.Add("relay_identity", [certificate = certificate_](const std::string&, const Object&) {
     return RelayIdentityAnswer(certificate.get());
   });
+  owner_ = certificate_ ? RelayOwner(*certificate_) : std::nullopt;
+  auto store = RegistrationStore::Open(options.work_dir, options.clock);
+  if (!store) {
+    return store.error();
+  }
+  RelayRegistrations::Options registration_options;
+  registration_options.audience = deps->io.local_peer_id;
+  registration_options.relay_id = certificate_ ? certificate_->relay_id.ToString() : std::string();
+  registration_options.owner = owner_;
+  registration_options.clock = options.clock;
+  registrations_ = std::make_unique<RelayRegistrations>(std::shared_ptr<RegistrationStore>(std::move(*store)),
+                                                        std::move(registration_options));
+  registrations_->AddCalls(calls_);
   mesh_ = &mesh;
   options_ = std::move(options);
   started_ = true;
@@ -69,6 +83,8 @@ void RelayService::Stop() {
     endpoint_.Stop();
   }
   started_ = false;
+  registrations_.reset();
+  owner_.reset();
   certificate_.reset();
   calls_ = RelayCallRouter{};
   mesh_ = nullptr;

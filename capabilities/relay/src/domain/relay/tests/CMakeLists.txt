@@ -5,6 +5,7 @@ add_executable(pp_browser_domain_relay_test
   relay_endpoint_test.cpp
   relay_identity_test.cpp
   relay_operator_test.cpp
+  relay_registrations_test.cpp
   relay_service_test.cpp
   relay_settings_test.cpp
   relay_signed_call_test.cpp)

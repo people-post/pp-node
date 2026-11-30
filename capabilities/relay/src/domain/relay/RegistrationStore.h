@@ -1,0 +1,92 @@
+#pragma once
+
+#include "common/Error.h"
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include "common/PbrCompat.h"
+
+struct sqlite3;
+
+namespace pbr::relay {
+
+/** A pending registration: the challenge `register_start` gave, and the keys it was given for. */
+struct RegistrationChallenge {
+  std::string challenge;
+  std::string public_key;
+  std::string kem_public_key;
+  std::string nickname;
+  int64_t expires_at_ms = 0;
+};
+
+/** An account registered at this relay. */
+struct Registration {
+  std::string account_id;
+  /** The id `register` answered; `revoke` names it (a late revoke leaves a newer registration alone). */
+  std::string registration_id;
+  /** Typed signing key, base64: what the account's signed calls are checked with. */
+  std::string public_key;
+  std::string kem_public_key;
+  /** Its KEM binding v2 as received; empty without one. */
+  std::string kem_binding;
+  std::string nickname;
+  /** The account card as received (JSON); empty without one. */
+  std::string account_card;
+  int64_t registered_at_ms = 0;
+  int64_t expires_at_ms = 0;
+  /** The owner revoked its invite: it takes no new mail and is not renewed, its waiting mail stays (NR008). */
+  bool collect_only = false;
+};
+
+/**
+ * The relay role's store (projects/node-services SV007): `<profile dir>/relay/registrations.db` (0600, its folder
+ * 0700): challenges, registrations, and the owner's invite revocations. Its schema version is checked as the mailbox's
+ * (NR001: a newer one is refused, untouched). Thread-safe.
+ */
+class RegistrationStore {
+public:
+  static constexpr int kSchemaVersion = 1; // free to change until pp-node-plus's first release (NR5)
+  static constexpr const char* kFileName = "registrations.db";
+  using Clock = std::function<int64_t()>;
+
+  static Roe<std::unique_ptr<RegistrationStore>> Open(const std::string& dir, Clock clock = {});
+  ~RegistrationStore();
+  RegistrationStore(const RegistrationStore&) = delete;
+  RegistrationStore& operator=(const RegistrationStore&) = delete;
+
+  Roe<void> PutChallenge(const RegistrationChallenge& challenge);
+  /** Takes the challenge out (one use); none when unknown or past its time. */
+  Roe<std::optional<RegistrationChallenge>> TakeChallenge(const std::string& challenge);
+
+  /** Creates or replaces the account's registration. */
+  Roe<void> PutRegistration(const Registration& registration);
+  Roe<std::optional<Registration>> GetRegistration(const std::string& account_id);
+  /** Removes it when its id is `registration_id`; false when another (or none) is held. */
+  Roe<bool> DeleteRegistration(const std::string& account_id, const std::string& registration_id);
+  Roe<void> SetCollectOnly(const std::string& account_id);
+
+  /** The owner revoked `invitee`'s invite at `at_ms`: an invite issued before it no longer admits. */
+  Roe<void> PutRevocation(const std::string& invitee, int64_t at_ms);
+  /** When the owner last revoked `invitee` (0: never). */
+  Roe<int64_t> RevokedAt(const std::string& invitee);
+
+  /** Deletes challenges and registrations past their time; how many. */
+  Roe<int64_t> Expire();
+
+  const std::string& Path() const { return path_; }
+
+private:
+  RegistrationStore(sqlite3* db, std::string path, Clock clock);
+  int64_t Now() const;
+
+  mutable std::mutex mu_;
+  sqlite3* db_ = nullptr;
+  std::string path_;
+  Clock clock_;
+};
+
+} // namespace pbr::relay

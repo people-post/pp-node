@@ -129,6 +129,25 @@ const std::map<std::string, SignedCallSpec, std::less<>>& Specs() {
                          fields.descending = order == "desc";
                          return BuildMailboxStreamHistorySignBytes(audience, fields, *ts, ext);
                        }};
+    // The owner's revoke of an invite (NODE_RELAY_RECORDS.md § Revoke): account_id (the owner), invitee_account_id,
+    // u8 delete_mail, i64 timestamp.
+    specs["invite-revoke"] = SignedCallSpec{
+        .domain = "pp-browser:relay-invite-revoke",
+        .caller_key = "account_id",
+        .bytes = [](const Object& body, const std::string& audience, const pp::ExtArea& ext) {
+          const auto ts = Timestamp(body);
+          const auto delete_mail = body.getIf<int64_t>("delete_mail");
+          if (!ts || !delete_mail || (*delete_mail != 0 && *delete_mail != 1) ||
+              !Has(body, {"account_id", "invitee_account_id"})) {
+            return ByteVector{};
+          }
+          return BuildRelayCallBytes("pp-browser:relay-invite-revoke", audience, ext, [&](SignedBytesWriter& out) {
+            out.Utf8(Text(body, "account_id"))
+                .Utf8(Text(body, "invitee_account_id"))
+                .U8(static_cast<uint8_t>(*delete_mail))
+                .I64(*ts);
+          });
+        }};
     specs["device_register"] = Device("push_token", &BuildRelayApiDeviceRegisterSignBytes);
     specs["device_unregister"] = Device("binding_id", &BuildRelayApiDeviceUnregisterSignBytes);
     return specs;

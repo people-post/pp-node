@@ -61,10 +61,12 @@ Object OperatorRequest(const RelayHostKeys& keys);
 
 /**
  * The next certificate of a 1-of-1 relay, signed by `key`: version 2, the Amp binding, no origin, for `keys`, at
- * sequence 1, or one above `held` (which must be this key's relay: its founding set is `key` alone). Base64.
+ * sequence 1, or one above `held` (which must be this key's relay: its founding set is `key` alone). `owner` (an
+ * `account:…`) is named in its `owner` entry, the account that registers without an invite and signs invites; empty:
+ * `held`'s owner, if it names one. Base64.
  */
 Roe<std::string> SelfCertifyRelay(const OperatorKey& key, const RelayHostKeys& keys, const RelayCertificate* held,
-                                  int64_t now_ms);
+                                  int64_t now_ms, const std::string& owner = {});
 
 /** A certificate file's base64: its lines but `#` comment lines, whitespace dropped (today's `.cert` files). */
 std::string CertificateBase64FromFileText(const std::string& text);
