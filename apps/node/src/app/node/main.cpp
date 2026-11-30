@@ -284,7 +284,8 @@ public:
       started += " relay";
       if (const pbr::RelayCertificate* certificate = relay_.Certificate()) {
         log.info << "relay: certificate " << certificate->body.sequence << " of " << certificate->relay_id.ToString()
-                 << " (served as relay_identity)";
+                 << " (served as relay_identity); owner "
+                 << relay_.Owner().value_or("none, so it admits no one (pp-node operator self-certify --owner)");
       } else {
         log.warning << "relay: no certificate, so clients cannot pin it yet (pp-node operator --help)";
       }

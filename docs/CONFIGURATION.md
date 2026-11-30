@@ -75,12 +75,14 @@ With the node stopped and its PIN as for a start (`--pin` or `PP_BROWSER_PIN`; `
 pp-node-plus certifies its relay (projects/node-relay NR012):
 
 ```bash
-pp-node-plus operator self-certify --operator-key ~/relay-operator.json   # one person: make the key, sign, install
+pp-node-plus operator self-certify --operator-key ~/relay-operator.json --owner account:…
+                                                                           # one person: make the key, sign, install
 pp-node-plus operator request --out request.json                           # for the operator app, or another signer
 pp-node-plus operator install relay.cert                                    # what it signed
 ```
 
-`self-certify` makes the operator key the first time (refused inside the node's data folder; move it off the machine
+`--owner` names the relay's owner in its certificate: that account registers without an invite and signs the invites
+that admit everyone else (projects/node-relay NR008); a later run keeps it. `self-certify` makes the operator key the first time (refused inside the node's data folder; move it off the machine
 after), and each later run signs the next certificate with it, for a new host key or after `install` of another. The
 files are pp-specs [`contracts/relay/OPERATOR_FILES.md`](https://github.com/people-post/pp-specs/blob/main/contracts/relay/OPERATOR_FILES.md).
 

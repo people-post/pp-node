@@ -32,7 +32,7 @@ std::string OperatorUsage();
  *
  *   request [--out <file>]                      the request file (public keys only), to stdout or <file>
  *   install <file> [--new-relay-id]             check and install a certificate as <profile dir>/relay/relay.cert
- *   self-certify --operator-key <file> [--new-relay-id]
+ *   self-certify --operator-key <file> [--owner account:…] [--new-relay-id]
  *                                               one person, one key: the next certificate signed by <file>'s key
  *                                               (made the first time, outside the data folder), then installed
  *

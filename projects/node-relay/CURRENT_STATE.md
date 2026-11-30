@@ -55,6 +55,16 @@ Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR00
   calls, from pp-cpp-core's builders. Every such case of pp-specs' `relay_sign_vectors.json` answers as the file says,
   at relay a and at relay b. Nothing serves a signed call yet: registration uses it next.
 
+- **NR3, registration and invites** (2026-11-30): the relay role keeps who is registered in
+  `<profile dir>/relay/registrations.db` (`RegistrationStore`: challenges, registrations, the owner's revocations) and
+  serves `register_start` (a 5-minute challenge), `register` (the signed call; the owner, named by the certificate's
+  `owner` entry, without an invite; anyone else with an invite the owner signed, `invite_required` otherwise; 90 days,
+  no longer than the invite; KEM binding and account card checked), `revoke`, the owner's `invite-revoke`
+  (collect-only, or with `delete_mail` the mailbox's hook) and `account_card` (as the HTTPS relay's
+  `users/by-account`). Services check their callers with `Registrations()->Keys()` and ask `TakesMail`.
+  `pp-node operator self-certify --owner account:…` names the owner. Without a certificate, or one naming no owner,
+  nobody registers.
+
 **Open, with defaults until decided:**
 - The node-wide budget from `mesh.capacity` (NR007): not a setting yet; NR3's second half, with the load level.
 - What `pp-node-plus` shares with `pp-node`: its config (`/etc/pp-node`), data dir, user and ports, so switching a
@@ -68,6 +78,5 @@ Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR00
 edition is built in this repository, where pp-node is; capability-repos' P4 moves pp-node into its own repo, pp-node (CR027, CR028), with the edition, once the
 mailbox works.
 
-**Next:** the rest of NR3: registration with
-admission by invite and the owner's revoke (the relay role), the mailbox's calls (send, poll, ack, clear, history,
+**Next:** the rest of NR3: the mailbox's calls (send, poll, ack, clear, history,
 `watch`), `/metrics` and the load level, the node-wide budget, a periodic `Expire`. The store's schema 1 can change freely until pp-node-plus's first release (NR5).

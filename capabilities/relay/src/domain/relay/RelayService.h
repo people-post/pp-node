@@ -2,6 +2,7 @@
 
 #include "domain/relay/RelayCalls.h"
 #include "domain/relay/RelayEndpoint.h"
+#include "domain/relay/RelayRegistrations.h"
 #include "domain/relay/RelaySettings.h"
 #include "lib/net/certificate/RelayCertificate.h"
 #include "mesh/host/MeshHost.h"
@@ -26,8 +27,9 @@ namespace pbr::relay {
 /**
  * The relay role: with it on, this pp-node-plus is a relay, a serving endpoint of its owner that accounts register
  * with (pp-specs contracts/relay § Names). It serves the relay protocol over Amp (`/pp/rpc/relay/1.0.0`) and proves
- * who it is with its certificate (`relay_identity`); registration, invites and offers follow (NR3). The services it
- * serves (the mailbox, …) are capabilities of their own that add their calls while it starts.
+ * who it is with its certificate (`relay_identity`), and admits accounts: its owner (the certificate's `owner`) and
+ * whoever the owner invites (RelayRegistrations; NR008). The services it serves (the mailbox, …) are capabilities of
+ * their own that add their calls while it starts.
  *
  * Lifecycle, once the mesh is up: Start (prepares, adds the role's own calls), each service's Start (adds its calls to
  * Calls()), Serve (binds the endpoint and advertises the protocol). Stop, after the services, before MeshHost::Stop.
@@ -68,6 +70,11 @@ public:
   bool Serving() const { return endpoint_.Serving(); }
   /** The certificate read at Start; null when none is set. */
   const RelayCertificate* Certificate() const { return certificate_.get(); }
+  /** The relay's owner, from its certificate's `owner` entry; none when it names none. */
+  const std::optional<std::string>& Owner() const { return owner_; }
+  /** Who is registered here, for the services it serves (their callers' keys, who takes mail); null until Start. */
+  const RelayRegistrations* Registrations() const { return registrations_.get(); }
+  RelayRegistrations* Registrations() { return registrations_.get(); }
   /** Why the role ended on its own; none while it runs (or when it did not start). */
   std::optional<std::string> Failure() const;
 
@@ -80,6 +87,8 @@ private:
   RelayCallRouter calls_;
   RelayEndpoint endpoint_;
   std::shared_ptr<const RelayCertificate> certificate_;
+  std::optional<std::string> owner_;
+  std::unique_ptr<RelayRegistrations> registrations_;
 };
 
 } // namespace pbr::relay
