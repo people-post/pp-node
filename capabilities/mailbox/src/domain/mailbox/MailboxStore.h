@@ -14,7 +14,7 @@
 
 struct sqlite3;
 
-namespace pbr::relay {
+namespace pbr::mailbox {
 
 /** What the store holds per account (projects/node-relay NR007; the settings' values). */
 struct MailboxLimits {
@@ -40,13 +40,13 @@ struct MailRecord {
 };
 
 /**
- * The mailbox, the relay's store-and-forward part (projects/node-relay NR3): every account's mailbox in one SQLite file,
- * `<profile dir>/relay/mailbox.db` (0600, its folder 0700). Metadata (who sent to whom, streams, times) is plain, as in
+ * The mailbox, a relay's store-and-forward service (projects/node-relay NR3): every account's mailbox in one SQLite file,
+ * `<profile dir>/mailbox/mailbox.db` (0600, its folder 0700). Metadata (who sent to whom, streams, times) is plain, as in
  * the HTTPS relay's database; bodies are sealed end to end (Hongwei, 2026-11-27; the privacy statement says what an
  * operator's disk holds).
  *
  * NR001's data-folder rules: the file carries its schema version and a newer one is refused, untouched; opening it
- * expires what is past its time first, so a relay back after a build without it serves nothing stale.
+ * expires what is past its time first, so a mailbox back after a build without it serves nothing stale.
  *
  * It mirrors the HTTPS relay's semantics: retention as the sender's `ttl_s` and `urgent` shorten it; a live
  * (sender, stream, index key) is stored once; `clear` by creation time. Unlike it, a full mailbox takes nothing new
@@ -138,4 +138,4 @@ private:
   Clock clock_;
 };
 
-} // namespace pbr::relay
+} // namespace pbr::mailbox

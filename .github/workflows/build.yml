@@ -146,7 +146,7 @@ jobs:
           set -euo pipefail
           for edition in node plus; do
             image="pp-node:ci" services=ledger
-            [ "$edition" = plus ] && image="pp-node-plus:ci" services=ledger,relay
+            [ "$edition" = plus ] && image="pp-node-plus:ci" services=ledger,relay,mailbox
             docker rm -f pp-node-ci-smoke >/dev/null 2>&1 || true
             docker run -d --name pp-node-ci-smoke \
               -e PP_BROWSER_PIN=ci-smoke-pin \
@@ -164,12 +164,13 @@ jobs:
             docker rm -f pp-node-ci-smoke
           done
 
-      # Any set an operator builds (cmake/PpNodeServices.cmake): no service, and each alone with what it needs. The
-      # symbol checks hold each binary to exactly its set. Same tree: only main.cpp and the link rebuild.
+      # Any set an operator builds (cmake/PpNodeServices.cmake): no service, and each alone with what it needs (the
+      # mailbox needs the relay role). The symbol checks hold each binary to exactly its set. Same tree: only main.cpp
+      # and the link rebuild.
       - name: Each service alone, and none
         run: |
           set -euo pipefail
-          for set in "" ledger relay; do
+          for set in "" ledger relay "relay;mailbox"; do
             echo "::group::PP_NODE_SERVICES='$set'"
             cmake -B "$PP_NODE_BUILD_DIR" -DPP_NODE_SERVICES="$set" >/dev/null
             cmake --build "$PP_NODE_BUILD_DIR" --target pp-node -j "$(nproc)"

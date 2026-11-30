@@ -1,4 +1,4 @@
-# pp-node's own vendored code (third_party/): SQLite, the relay's store (capabilities/relay). Built only for what links
+# pp-node's own vendored code (third_party/): SQLite, the mailbox's store (capabilities/mailbox). Built only for what links
 # it (EXCLUDE_FROM_ALL): the default pp-node never does. An app that builds pp-node beside its own SQLite (pp-browser)
 # has one sqlite3 target: the first one added.
 include_guard(GLOBAL)

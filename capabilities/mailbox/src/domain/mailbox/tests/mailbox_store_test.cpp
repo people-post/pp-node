@@ -1,4 +1,4 @@
-#include "domain/relay/MailboxStore.h"
+#include "domain/mailbox/MailboxStore.h"
 
 #include <gtest/gtest.h>
 #include <sqlite3.h>
@@ -10,8 +10,8 @@
 #include "common/PbrCompat.h"
 
 using namespace pbr;
-using relay::MailboxStore;
-using relay::MailRecord;
+using mailbox::MailboxStore;
+using mailbox::MailRecord;
 
 namespace {
 
@@ -21,14 +21,14 @@ class MailboxStoreTest : public ::testing::Test {
 protected:
   void SetUp() override {
     dir_ = std::filesystem::temp_directory_path() /
-           ("pp-relay-store-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+           ("pp-mailbox-store-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
   }
   void TearDown() override {
     store_.reset();
     std::filesystem::remove_all(dir_);
   }
 
-  MailboxStore& Open(relay::MailboxLimits limits = {}) {
+  MailboxStore& Open(mailbox::MailboxLimits limits = {}) {
     store_.reset();
     auto opened = MailboxStore::Open(dir_.string(), limits, [this] { return now_; });
     EXPECT_TRUE(static_cast<bool>(opened)) << (opened ? "" : opened.error().message);
@@ -113,7 +113,7 @@ TEST_F(MailboxStoreTest, TheSendersTtlAndUrgentShortenRetentionNeverLengthen) {
 
 // NR007: past a limit the relay takes nothing new (busy); it never drops the oldest.
 TEST_F(MailboxStoreTest, AFullMailboxTakesNothingNew) {
-  relay::MailboxLimits limits;
+  mailbox::MailboxLimits limits;
   limits.max_records = 2;
   limits.max_bytes = 250;
   auto& store = Open(limits);
@@ -162,7 +162,7 @@ TEST_F(MailboxStoreTest, ClearAndDeleteKeepTheMailboxOrder) {
   EXPECT_EQ(put->seq, 3u) << "a device's cursor never points past a reused seq";
 }
 
-// NR001's data-folder rule 2: a relay back after a build without it serves nothing past its time.
+// NR001's data-folder rule 2: a mailbox back after a build without it serves nothing past its time.
 TEST_F(MailboxStoreTest, OpeningExpiresWhatIsDue) {
   {
     auto& store = Open();

@@ -19,10 +19,13 @@ Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR00
 - **One node per data folder** (#805, merged 2026-11-27): a node holds `<data dir>/pp-node.lock` for its life, so a
   second process on the folder exits (NR001's "never at once").
 - **NR3, first half (the protocol-free part):**
-  - The relay's settings: `node.relay.enabled` (off by default, Hongwei 2026-11-27), `retention_days` (7, at most 30),
-    `max_records` (1000) and `max_bytes` (16 MiB) per account, each with a `PP_NODE_RELAY_<KEY>` override
-    ([CONFIGURATION § pp-node services](../../docs/CONFIGURATION.md#pp-node-services-node)).
-  - Its store (`MailboxStore`, `<profile dir>/relay/mailbox.db`): put with dedup by (sender, stream, index key), poll by
+  - Split 2026-11-29 (node-services SV007): the relay role (`capabilities/relay/`, `node.relay.enabled`, off by
+    default, Hongwei 2026-11-27) and the mailbox, a service it serves (`capabilities/mailbox/`, `node.mailbox.*`:
+    `enabled` (on; runs only on a relay), `retention_days` (7, at most 30), `max_records` (1000), `max_bytes` (16 MiB)
+    per account, each with a `PP_NODE_MAILBOX_<KEY>` override;
+    [CONFIGURATION § pp-node services](../../docs/CONFIGURATION.md#pp-node-services-node)). `pp-node-plus` is
+    `ledger;relay;mailbox`; the mailbox needs the relay role.
+  - The mailbox's store (`MailboxStore`, `<profile dir>/mailbox/mailbox.db`): put with dedup by (sender, stream, index key), poll by
     cursor, stream history, clear, delete a mailbox, expiry, usage; full means `busy`, never dropping the oldest.
     Metadata is plain in a 0700 folder (Hongwei 2026-11-27).
   - NR001's data-folder rules 2 and 4: the store refuses a newer schema untouched and expires on open; an explicit ask

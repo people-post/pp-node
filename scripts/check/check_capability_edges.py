@@ -77,12 +77,13 @@ GROUPS: dict[str, list[str]] = {
     "calls": ["lib/calls", "lib/call_audio", "common/media", "domain/call_media", "feature/calls"],
     "broadcast": ["lib/broadcast", "feature/broadcast"],
     "node": ["domain/node"],
-    # The message relay, an add-on only pp-node-plus links (node-relay NR001).
+    # The relay role, an add-on only pp-node-plus links (node-services SV007), and the services it serves.
     "relay": ["domain/relay"],
+    "mailbox": ["domain/mailbox"],
     # pp-node's ledger role, a node service only pp-node links (CR027).
     "ledger": ["domain/ledger"],
     # pp-node, the headless app (CR017): an app, so it reads the product's base; it picks people, net and node, and
-    # pp-node-plus the add-ons (relay) too.
+    # pp-node-plus the add-ons (relay, mailbox) too.
     "node_app": ["app/node"],
     # The app: shell, GUI, composition — and AI, the shell's planner rather than a capability (CR007).
     "app": ["app", "gui", "feature/product", "feature/presenters", "feature/settings", "lib/ui", "lib/ai", "lib/storage", "lib/scan", "feature/ai", "common/ui"],
@@ -103,10 +104,11 @@ ALLOWED: dict[str, set[str]] = {
     "broadcast": {"base", "people", "net", "delivery", "pricing", "media", "calls"},
     "node": {"base", "people", "net"},
     "relay": {"base", "people", "net"},
+    "mailbox": {"base", "people", "net", "relay"},
     "ledger": {"base"},
     "product": {"base"},
     # pp-node-plus is built from the same sources; the default pp-node links no add-on (apps/node/).
-    "node_app": {"base", "product", "people", "net", "node", "relay", "ledger"},
+    "node_app": {"base", "product", "people", "net", "node", "relay", "mailbox", "ledger"},
     "app": set(GROUPS),
 }
 

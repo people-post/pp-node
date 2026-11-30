@@ -1,6 +1,6 @@
 # pp-node (people-post, pp-browser projects/capability-repos CR027, CR028): the headless mesh node — its two builds
 # (pp-node, pp-node-plus; projects/node-relay NR001), its add-on and ledger services (capabilities/relay,
-# capabilities/ledger), its packaging, tests and lab tools. The capabilities it builds on (base, product, people, net,
+# capabilities/mailbox, capabilities/ledger), its packaging, tests and lab tools. The capabilities it builds on (base, product, people, net,
 # node) are pp-cpp-core's, at the pin (cmake/PpPins.cmake). Linux and macOS:
 #
 #   cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -27,7 +27,7 @@ endif()
 
 set(PP_BROWSER_HEADLESS ON CACHE BOOL "Headless: pp-node draws nothing" FORCE)
 set(PP_APP_ROOT "${_pp_root}") # pp-node's relay certificates (config/relay-certs) and its commit
-set(PP_CAPABILITIES_DEFAULT "product;node;relay;ledger")
+set(PP_CAPABILITIES_DEFAULT "product;node;relay;mailbox;ledger")
 include(PpPins)
 include(PpCore) # pp-cpp-core: base, product, people, net, node and cmake/PpCapabilitiesRoot.cmake
 include(PpNodeCapabilities)

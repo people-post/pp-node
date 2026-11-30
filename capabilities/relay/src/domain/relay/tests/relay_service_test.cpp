@@ -19,7 +19,7 @@ std::filesystem::path FreshDir() {
 
 } // namespace
 
-// projects/node-relay NR3: off until its settings enable it (Hongwei, 2026-11-27).
+// projects/node-services SV007: the relay role is off until its settings enable it (Hongwei, 2026-11-27).
 TEST(RelayServiceTest, OffItStartsNothingAndMakesNoFolder) {
   mesh::MeshHost mesh{mesh::MeshExecutors{}, MetricsRegistry::Global()};
   relay::RelayService relay;
@@ -27,7 +27,6 @@ TEST(RelayServiceTest, OffItStartsNothingAndMakesNoFolder) {
   options.work_dir = (FreshDir() / "relay").string();
   ASSERT_TRUE(static_cast<bool>(relay.Start(mesh, options)));
   EXPECT_FALSE(relay.Started());
-  EXPECT_EQ(relay.Mailbox(), nullptr);
   EXPECT_FALSE(std::filesystem::exists(options.work_dir)) << "no folder, so no dormant data elsewhere";
 }
 

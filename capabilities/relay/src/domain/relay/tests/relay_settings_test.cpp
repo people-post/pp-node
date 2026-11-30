@@ -23,70 +23,39 @@ struct FakeEnv {
 
 } // namespace
 
-// projects/node-relay NR007: off until enabled (Hongwei, 2026-11-27), with the defaults below.
-TEST(RelaySettingsTest, OffWithTheDefaultsWhenNothingIsWritten) {
-  const auto s = relay::RelaySettings::Read(nullptr, {});
-  ASSERT_TRUE(static_cast<bool>(s)) << s.error().message;
-  EXPECT_FALSE(s->enabled);
-  EXPECT_EQ(s->retention_days, 7);
-  EXPECT_EQ(s->max_records, 1000);
-  EXPECT_EQ(s->max_bytes, 16 * 1024 * 1024);
-  EXPECT_EQ(s->Describe(), "off (node.relay.enabled)");
-}
+// projects/node-services SV007: the relay role is off until enabled (Hongwei, 2026-11-27).
+TEST(RelaySettingsTest, OffUntilEnabledAndTheEnvironmentWins) {
+  const auto none = relay::RelaySettings::Read(nullptr, {});
+  ASSERT_TRUE(static_cast<bool>(none)) << none.error().message;
+  EXPECT_FALSE(none->enabled);
+  EXPECT_EQ(none->Describe(), "off (node.relay.enabled)");
 
-TEST(RelaySettingsTest, TheFileSetsThemAndTheEnvironmentWins) {
   Object section;
   section.set("enabled", true);
-  section.set("retention_days", int64_t{14});
-  section.set("max_records", int64_t{500});
-  FakeEnv env;
-  env.vars["PP_NODE_RELAY_MAX_RECORDS"] = " 200 ";
-  env.vars["PP_NODE_RELAY_MAX_BYTES"] = "1048576";
-  const auto s = relay::RelaySettings::Read(&section, env.Lookup());
-  ASSERT_TRUE(static_cast<bool>(s)) << s.error().message;
-  EXPECT_TRUE(s->enabled);
-  EXPECT_EQ(s->retention_days, 14);
-  EXPECT_EQ(s->max_records, 200);
-  EXPECT_EQ(s->max_bytes, 1048576);
-  EXPECT_EQ(s->Describe(), "on, keeps 14 days, 200 records / 1 MiB per account");
+  EXPECT_TRUE(relay::RelaySettings::Read(&section, {})->enabled);
+  EXPECT_EQ(relay::RelaySettings::Read(&section, {})->Describe(), "on");
 
-  env.vars["PP_NODE_RELAY_ENABLED"] = "off";
+  FakeEnv env;
+  env.vars["PP_NODE_RELAY_ENABLED"] = " off ";
   EXPECT_FALSE(relay::RelaySettings::Read(&section, env.Lookup())->enabled);
 }
 
-TEST(RelaySettingsTest, AWrongValueIsAnErrorNamingItsKey) {
-  Object wrong_type;
-  wrong_type.set("retention_days", "seven");
-  auto s = relay::RelaySettings::Read(&wrong_type, {});
-  ASSERT_FALSE(static_cast<bool>(s));
-  EXPECT_NE(s.error().message.find("node.relay.retention_days"), std::string::npos);
-
-  Object too_long;
-  too_long.set("retention_days", int64_t{90});
-  s = relay::RelaySettings::Read(&too_long, {});
-  ASSERT_FALSE(static_cast<bool>(s));
-  EXPECT_NE(s.error().message.find("outside (1 to 30)"), std::string::npos);
-
-  FakeEnv env;
-  env.vars["PP_NODE_RELAY_MAX_BYTES"] = "lots";
-  s = relay::RelaySettings::Read(nullptr, env.Lookup());
-  ASSERT_FALSE(static_cast<bool>(s));
-  EXPECT_NE(s.error().message.find("PP_NODE_RELAY_MAX_BYTES"), std::string::npos);
-
-  env.vars["PP_NODE_RELAY_MAX_BYTES"] = "1024";
-  EXPECT_FALSE(static_cast<bool>(relay::RelaySettings::Read(nullptr, env.Lookup()))) << "below one large record";
-
+TEST(RelaySettingsTest, AWrongValueNamesItsKeyAndUnknownKeysAreNamed) {
   Object not_bool;
   not_bool.set("enabled", "yes");
-  EXPECT_FALSE(static_cast<bool>(relay::RelaySettings::Read(&not_bool, {})));
-}
+  auto s = relay::RelaySettings::Read(&not_bool, {});
+  ASSERT_FALSE(static_cast<bool>(s));
+  EXPECT_NE(s.error().message.find("node.relay.enabled"), std::string::npos);
 
-TEST(RelaySettingsTest, KeysItDoesNotKnowAreNamed) {
+  FakeEnv env;
+  env.vars["PP_NODE_RELAY_ENABLED"] = "maybe";
+  s = relay::RelaySettings::Read(nullptr, env.Lookup());
+  ASSERT_FALSE(static_cast<bool>(s));
+  EXPECT_NE(s.error().message.find("PP_NODE_RELAY_ENABLED"), std::string::npos);
+
   Object section;
-  section.set("retention_day", int64_t{30});
+  section.set("retention_days", int64_t{3});
   std::vector<std::string> unknown;
-  const auto s = relay::RelaySettings::Read(&section, {}, &unknown);
-  ASSERT_TRUE(static_cast<bool>(s));
-  EXPECT_EQ(s->retention_days, 7) << "the typo did not set it";
-  EXPECT_EQ(unknown, std::vector<std::string>{"retention_day"});
+  ASSERT_TRUE(static_cast<bool>(relay::RelaySettings::Read(&section, {}, &unknown)));
+  EXPECT_EQ(unknown, std::vector<std::string>{"retention_days"}) << "the mailbox's key, in the wrong section";
 }

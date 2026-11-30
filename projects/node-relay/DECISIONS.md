@@ -128,7 +128,8 @@ fallback only (they would rarely get mail, and a home group would gain nothing w
 **Status:** Accepted (Hongwei, 2026-11-27: configurable, with these defaults; off until enabled, and plain metadata in
 a private folder)  
 **Decision:** A node relay's mailbox limits are settings in the node's config, each with an environment override as
-the node's other settings have (`node.relay.retention_days`, `max_records`, `max_bytes`; `PP_NODE_RELAY_<KEY>`),
+the node's other settings have (`node.mailbox.retention_days`, `max_records`, `max_bytes`; `PP_NODE_MAILBOX_<KEY>`
+since the 2026-11-29 split, node-services SV007),
 defaulting to: records kept 7 days, at most 30 (a sender's shorter `ttl_s`, or `urgent`, sooner); at most 1,000
 records and 16 MiB per account; a node-wide budget from `mesh.capacity`. The relay is off until `node.relay.enabled`
 (a node never keeps mail for accounts unasked, whichever build it is). Its store keeps metadata (who sent to whom,
