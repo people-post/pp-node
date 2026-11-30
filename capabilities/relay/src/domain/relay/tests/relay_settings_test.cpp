@@ -33,7 +33,9 @@ TEST(RelaySettingsTest, OffUntilEnabledAndTheEnvironmentWins) {
   Object section;
   section.set("enabled", true);
   EXPECT_TRUE(relay::RelaySettings::Read(&section, {})->enabled);
-  EXPECT_EQ(relay::RelaySettings::Read(&section, {})->Describe(), "on");
+  EXPECT_EQ(relay::RelaySettings::Read(&section, {})->Describe(), "on, no certificate (node.relay.certificate)");
+  section.set("certificate", "/etc/pp-node/relay.cert");
+  EXPECT_EQ(relay::RelaySettings::Read(&section, {})->certificate, "/etc/pp-node/relay.cert");
 
   FakeEnv env;
   env.vars["PP_NODE_RELAY_ENABLED"] = " off ";

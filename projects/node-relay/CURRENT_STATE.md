@@ -33,6 +33,15 @@ Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR00
   - The config keeps the `node` section as written (`AppConfig::node`). SQLite is built in headless trees too, linked
     only by pp-node-plus.
 
+- **NR3, the endpoint** (2026-11-30): the relay role serves `/pp/rpc/relay/1.0.0` (`RelayEndpoint`: one call per
+  channel, the call on a worker, the answer through `InboundReply`) from a router the role and each service add their
+  calls to (`RelayCallRouter`; an op it does not serve, or a frame it cannot read, is `relay_upgrade_required`). The
+  role starts, the services add their calls, then it serves and advertises. `relay_identity` answers with the
+  relay's certificate (`node.relay.certificate`: version 2 with the Amp binding, of this node's key, checked at start;
+  none: `relay_identity_unavailable`). The ledger role and the relay advertise through one combiner
+  (`NodeAppProtocols`), since `MeshHost::SetAppProtocols` replaces the whole list. pp-cpp-core v0.3.0 (certificate v2,
+  grants, the mailbox's signed bytes), pp-specs v1.1.0.
+
 **Open, with defaults until decided:**
 - The node-wide budget from `mesh.capacity` (NR007): not a setting yet; NR3's second half, with the load level.
 - What `pp-node-plus` shares with `pp-node`: its config (`/etc/pp-node`), data dir, user and ports, so switching a
@@ -46,8 +55,7 @@ Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR00
 edition is built in this repository, where pp-node is; capability-repos' P4 moves pp-node into its own repo, pp-node (CR027, CR028), with the edition, once the
 mailbox works.
 
-**Next:** NR3's second half, once pp-specs #4 is accepted: the protocol on the store (registration, send, poll, ack,
-clear, `watch` over `/pp/rpc/relay/1.0.0`), certificate v2 and `relay-identity` over Amp, admission by invite with the
-owner's revoke, `/metrics` and the load level, the node-wide budget, a periodic `Expire`, and the server checks against
-pp-specs' vectors. It must combine the relay protocol with the ledger role's protocols in `MeshHost::SetAppProtocols`,
-which replaces the whole list. The store's schema 1 can change freely until pp-node-plus's first release (NR5).
+**Next:** the rest of NR3: the signed-call check (against pp-specs' `relay_sign_vectors.json`), registration with
+admission by invite and the owner's revoke (the relay role), the mailbox's calls (send, poll, ack, clear, history,
+`watch`), `/metrics` and the load level, the node-wide budget, a periodic `Expire`; and a way for an operator to make
+the relay's 1-of-1 certificate. The store's schema 1 can change freely until pp-node-plus's first release (NR5).

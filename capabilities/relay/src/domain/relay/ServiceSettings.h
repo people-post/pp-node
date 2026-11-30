@@ -23,6 +23,10 @@ using SettingsEnv = std::function<const char*(const char*)>;
 Roe<void> ReadServiceBool(const std::string& service, const Object* section, const SettingsEnv& env,
                           const std::string& key, bool& out);
 
+/** The same for text (any string in the file; the override as it is, trimmed). */
+Roe<void> ReadServiceString(const std::string& service, const Object* section, const SettingsEnv& env,
+                            const std::string& key, std::string& out);
+
 /** The same for a whole number, which must then lie in [min, max]. */
 Roe<void> ReadServiceInt(const std::string& service, const Object* section, const SettingsEnv& env,
                          const std::string& key, int64_t min, int64_t max, int64_t& out);

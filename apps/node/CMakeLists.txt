@@ -10,6 +10,7 @@ include(PpBrowserNoUiDeps)
 
 # The node app's sources but main: both editions link them (projects/node-relay NR001).
 add_library(pp_app_node STATIC
+  src/app/node/NodeAppProtocols.cpp
   src/app/node/NodeBootstrap.cpp
   src/app/node/NodeCompatFloor.cpp
   src/app/node/NodeConfigLoad.cpp
@@ -74,6 +75,8 @@ if(PP_BROWSER_BUILD_TESTS)
     src/app/node/tests/status_http_server_test.cpp
     src/app/node/tests/node_upgrade_notice_test.cpp
     src/app/node/tests/node_compat_floor_test.cpp
+    src/app/node/tests/node_app_protocols_test.cpp
+    src/app/node/NodeAppProtocols.cpp
     src/app/node/NodeCompatFloor.cpp
     src/app/node/NodeHeartbeat.cpp
     src/app/node/NodeUpgradeNotice.cpp

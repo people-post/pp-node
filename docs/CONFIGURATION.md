@@ -35,6 +35,7 @@
 | `PP_NODE_LOG_LEVEL` | log level | Or `--log-level`: `debug` \| `info` (default) \| `warning` \| `error`; `--debug` = `debug`. A server's log: unlike the desktop app's quiet default, startup, listen address, ledger role and shutdown show at `info` |
 | `PP_NODE_LEDGER_ROLE` | ledger role | Or `--ledger-role`: run a pp-ledger `relay` or `miner` on this node's mesh (one per node; a beacon runs standalone only). Unset: none |
 | `PP_NODE_RELAY_ENABLED` | `node.relay.enabled` | Same bool forms. The relay role of a build that has it (pp-node-plus): with it on, the node is a relay; default **off**. On in a build without it, the node refuses to start ([Node services](#pp-node-services-node)) |
+| `PP_NODE_RELAY_CERTIFICATE` | `node.relay.certificate` | The file holding the relay's certificate ([Node services](#pp-node-services-node)) |
 | `PP_NODE_MAILBOX_ENABLED` | `node.mailbox.enabled` | Same bool forms. The mailbox, a service the relay serves; default **on**, but it runs only while the relay role does |
 | `PP_NODE_MAILBOX_RETENTION_DAYS` / `_MAX_RECORDS` / `_MAX_BYTES` | `node.mailbox.*` | Whole numbers within their bounds ([Node services](#pp-node-services-node)); anything else fails the start, naming the key |
 | `PP_NODE_LEDGER_DIR` | ledger work directory | Or `--ledger-dir`; default `<profile data dir>/ledger`. pp-ledger's own `config.json`, keys and data — its schema, not this file's ([pp-ledger PLATFORM_INTEGRATION.md](https://github.com/people-post/pp-ledger/blob/main/docs/architecture/PLATFORM_INTEGRATION.md)) |
@@ -60,6 +61,7 @@ The settings of a node's optional services, one section each (`node.<service>`; 
 | Key | Default | Bounds | What |
 |-----|---------|--------|------|
 | `node.relay.enabled` | `false` | | The relay role (pp-node-plus): with it on, the node is a relay that accounts register with. Off until enabled: a node never serves accounts unasked (NR007) |
+| `node.relay.certificate` | none | a file | The relay's certificate: version 2 with the Amp binding (pp-specs [`contracts/relay/CERTIFICATE_V2.md`](https://github.com/people-post/pp-specs/blob/main/contracts/relay/CERTIFICATE_V2.md)), standard base64, made by the relay's operator set for this node's key. Checked at start: one that does not read, certifies another node's key or lacks the Amp binding fails the start, saying why. None: the relay answers `relay_identity` with `relay_identity_unavailable`, so clients cannot pin it yet |
 | `node.mailbox.enabled` | `true` | | The mailbox, a service the relay serves; it runs only while `node.relay.enabled` is on |
 | `node.mailbox.retention_days` | 7 | 1–30 | How long a record waits at most; a sender's `ttl_s`, or an urgent record (2 min), sooner |
 | `node.mailbox.max_records` | 1000 | 1–1,000,000 | Records waiting per account; past it the mailbox takes nothing new for that account (`busy`) |
