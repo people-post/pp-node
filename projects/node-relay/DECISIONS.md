@@ -235,3 +235,31 @@ horizon: the records should not have to change when they arrive. Proving ownersh
 another's relay, and a relay claiming an account.  
 **Alternatives:** The relay's operator set as the owner (an operator key doubling as an account; no place for an
 account's other services); org support designed now (no user yet; the three rules keep the door open at no cost).
+
+## NR012 — Certifying a relay from the shell: `pp-node operator`
+
+**Date:** 2026-11-30  
+**Status:** Accepted (Hongwei, 2026-11-30: operators need convenient ways beside the app, "which is for non technical
+users")  
+**Decision:** A pp-node-plus relay proves who it is with a version 2 certificate (pp-specs CERTIFICATE_V2.md) its
+operator set signs for its keys. Three commands, run with the node stopped and its PIN as for a start:
+- **`pp-node operator request [--out <file>]`**: the relay's public keys (the node's identity key as the transport key,
+  and the relay's signing key, made once in `<profile dir>/relay/signing.seed`, 0600), for whoever signs: the operator
+  app (pp-ledger-apps), or any tool that reads the file.
+- **`pp-node operator install <file> [--new-relay-id]`**: checks a certificate as the node does at start (version 2,
+  this node's key, the Amp binding), never below the one installed nor another at its sequence, another relay id only
+  when asked; then writes it, whole, as `<profile dir>/relay/relay.cert`, the default of `node.relay.certificate`.
+- **`pp-node operator self-certify --operator-key <file> [--new-relay-id]`**: one person, one key: the next
+  certificate of a 1-of-1 relay, signed by the key in `<file>` (made the first time, in pp-relay-apis'
+  `relay-operator.mjs` key format), then installed. The key file is refused inside the node's data folder, and the
+  command says to move it off the machine.
+
+The request, key and certificate files are pp-specs `contracts/relay/OPERATOR_FILES.md`, so the shell and the app
+interoperate.  
+**Rationale:** A person running their own relay on a Pi needs a certificate in one command; an org's holders need the
+app's ceremony; both must read the same files. The operator key stays apart from the node's own keys (one key per job,
+NR011), and certifying never needs the network.  
+**Alternatives rejected:** the app only (technical operators wait for it, and cannot script it); a self-signed relay
+with no operator key (a stolen node key could then move clients to a thief, which the operator set exists to stop);
+keeping the operator key in the data folder (a leaked node would leak its certifier).
+

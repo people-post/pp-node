@@ -18,7 +18,7 @@ std::string RelaySettings::Describe() const {
   if (!enabled) {
     return "off (node.relay.enabled)";
   }
-  return certificate.empty() ? "on, no certificate (node.relay.certificate)" : "on, certificate " + certificate;
+  return certificate.empty() ? "on" : "on, certificate " + certificate;
 }
 
 } // namespace pbr::relay

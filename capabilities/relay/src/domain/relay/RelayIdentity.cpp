@@ -1,12 +1,31 @@
 #include "domain/relay/RelayIdentity.h"
 
-#include <algorithm>
-#include <cctype>
+#include "domain/relay/RelayOperator.h"
+
 #include <fstream>
 #include <iterator>
 #include <sstream>
 
 namespace pbr::relay {
+
+Roe<std::shared_ptr<const RelayCertificate>> ReadRelayCertificateText(const std::string& text,
+                                                                      const std::string& local_peer_id,
+                                                                      const int64_t now_ms, const std::string& what) {
+  const RelayCertificateCheck check =
+      ReceiveRelayCertificateB64(CertificateBase64FromFileText(text), RelayId{}, now_ms, kRelayCertificateVersion2);
+  if (!check.accepted()) {
+    return Error("relay certificate " + what + ": " + std::string(RelayCertificateVerdictName(check.verdict)) + ": " +
+                 check.detail);
+  }
+  if (check.certificate->audience_peer_id != local_peer_id) {
+    return Error("relay certificate " + what + " certifies " + check.certificate->audience_peer_id +
+                 ", not this node (" + local_peer_id + "): it was made for another node's key");
+  }
+  if ((check.certificate->body.Bindings() & kRelayBindingAmp) == 0) {
+    return Error("relay certificate " + what + " does not declare the Amp binding (a version 2 certificate does)");
+  }
+  return std::make_shared<const RelayCertificate>(*check.certificate);
+}
 
 Roe<std::shared_ptr<const RelayCertificate>> LoadRelayCertificate(const std::string& path,
                                                                   const std::string& local_peer_id,
@@ -15,21 +34,8 @@ Roe<std::shared_ptr<const RelayCertificate>> LoadRelayCertificate(const std::str
   if (!in) {
     return Error("relay certificate: cannot read " + path);
   }
-  std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-  text.erase(std::remove_if(text.begin(), text.end(), [](unsigned char c) { return std::isspace(c); }), text.end());
-  const RelayCertificateCheck check = ReceiveRelayCertificateB64(text, RelayId{}, now_ms, kRelayCertificateVersion2);
-  if (!check.accepted()) {
-    return Error("relay certificate " + path + ": " + std::string(RelayCertificateVerdictName(check.verdict)) + ": " +
-                 check.detail);
-  }
-  if (check.certificate->audience_peer_id != local_peer_id) {
-    return Error("relay certificate " + path + " certifies " + check.certificate->audience_peer_id +
-                 ", not this node (" + local_peer_id + "): it was made for another node's key");
-  }
-  if ((check.certificate->body.Bindings() & kRelayBindingAmp) == 0) {
-    return Error("relay certificate " + path + " does not declare the Amp binding (a version 2 certificate does)");
-  }
-  return std::make_shared<const RelayCertificate>(*check.certificate);
+  const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  return ReadRelayCertificateText(text, local_peer_id, now_ms, path);
 }
 
 RelayAnswer RelayIdentityAnswer(const RelayCertificate* certificate) {

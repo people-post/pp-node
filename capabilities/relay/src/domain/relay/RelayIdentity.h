@@ -21,6 +21,11 @@ namespace pbr::relay {
 Roe<std::shared_ptr<const RelayCertificate>> LoadRelayCertificate(const std::string& path,
                                                                   const std::string& local_peer_id, int64_t now_ms);
 
+/** The same checks on a certificate file's text (its `#` lines skipped) or its base64; `what` names it in errors. */
+Roe<std::shared_ptr<const RelayCertificate>> ReadRelayCertificateText(const std::string& text,
+                                                                      const std::string& local_peer_id, int64_t now_ms,
+                                                                      const std::string& what);
+
 /**
  * `relay_identity` (PROTOCOL.md § Unsigned calls): `{schema_version: 2, relay_id, certificate_b64}`; with no
  * certificate, `relay_identity_unavailable`.

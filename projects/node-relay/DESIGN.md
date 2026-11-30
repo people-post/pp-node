@@ -134,6 +134,14 @@ no format change.
 Registration, invites, ownership and offers belong to the **relay role** (`capabilities/relay/`); the mailbox and
 later services are capabilities of their own that plug into it ([node-services SV007](../node-services/DECISIONS.md#sv007--the-relay-role-lives-in-capabilitiesrelay-each-service-in-a-folder-of-its-own)).
 
+### 8a. Its certificate: `pp-node operator` (NR012)
+
+The relay's certificate (version 2, the Amp binding, no `https://` origin) is signed by its operator set for the
+node's identity key and the relay's signing key. `pp-node operator request` prints those public keys; the operator app
+or `self-certify` (one person, a 1-of-1 set) signs; `pp-node operator install` puts the result in
+`<profile dir>/relay/relay.cert`, which the relay serves as `relay_identity`. The files are pp-specs
+`contracts/relay/OPERATOR_FILES.md`.
+
 ### 9. Phones: the push gateway (later)
 
 The app registers its APNs or FCM token with the org's **push gateway** and gets an opaque, revocable **wake token** per

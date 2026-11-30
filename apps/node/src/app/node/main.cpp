@@ -12,11 +12,14 @@
 
 #include "foundation/crypto/ProfileSecretsEngine.h"
 #include "foundation/crypto/SignedBytes.h"
+#include "foundation/crypto/TypedBlob.h"
 #include "foundation/platform/PlatformLogDefaults.h"
 #include "foundation/platform/DeploymentProfile.h"
 #include "common/runtime/AppRuntime.h"
 #include "common/Logger.h"
+#include "common/Utilities.h"
 #include "common/ValueJson.h"
+#include "crypto/PeerId.h"
 #include "mesh/dht/AmpDhtProtocol.h"
 #include "lib/net/HttpClient.h"
 #include "lib/net/OrgBackendClientsImpl.h"
@@ -31,6 +34,7 @@
 #include "domain/ledger/LedgerRole.h"
 #endif
 #if defined(PP_NODE_HAS_RELAY)
+#include "domain/relay/RelayOperatorCommand.h"
 #include "domain/relay/RelayService.h"
 #include "domain/relay/RelaySettings.h"
 #endif
@@ -118,6 +122,7 @@ void PrintUsage(const char* argv0) {
   std::cerr << "Usage: " << argv0 << " [options]\n"
             << "\n"
             << "Headless Brief mesh node (N011). Always Node.\n"
+            << "Certify its relay (pp-node-plus): " << argv0 << " operator --help\n"
             << "This build: " << kEdition << ", services: " << JoinNames(SplitNames(PP_NODE_SERVICE_NAMES))
             << " (projects/node-relay NR001)\n"
             << "Precedence: CLI flags → environment → config file → defaults.\n"
@@ -277,6 +282,12 @@ public:
     }
     if (relay_.Started()) {
       started += " relay";
+      if (const pbr::RelayCertificate* certificate = relay_.Certificate()) {
+        log.info << "relay: certificate " << certificate->body.sequence << " of " << certificate->relay_id.ToString()
+                 << " (served as relay_identity)";
+      } else {
+        log.warning << "relay: no certificate, so clients cannot pin it yet (pp-node operator --help)";
+      }
     }
 #endif
 #if defined(PP_NODE_HAS_MAILBOX)
@@ -553,9 +564,73 @@ pbr::StatusHttpSnapshot MakeSnapshot(pbr::NodeBootstrapResult& boot) {
   return snap;
 }
 
+/**
+ * `pp-node operator …` (projects/node-relay NR012): certify this relay from the shell. The node's own options
+ * (`--config`, `--profile`, `--pin`) open its profile as for a start, with the node stopped (the data folder's lock
+ * says so otherwise); the rest go to the command. Only a build with the relay role has it.
+ */
+int RunOperator(int argc, char** argv) {
+  std::vector<std::string> args;
+  std::string pin;
+  std::string profile_override = EnvOrEmpty("PP_NODE_PROFILE");
+  for (int i = 2; i < argc; ++i) {
+    if (std::strcmp(argv[i], "--pin") == 0 && i + 1 < argc) {
+      pin = argv[++i];
+    } else if (std::strcmp(argv[i], "--profile") == 0 && i + 1 < argc) {
+      profile_override = argv[++i];
+    } else if (std::strcmp(argv[i], "--config") == 0 && i + 1 < argc) {
+      ++i; // LoadNodeConfig reads --config from argv
+    } else if (std::strcmp(argv[i], "--help") == 0 || std::strcmp(argv[i], "-h") == 0) {
+#if defined(PP_NODE_HAS_RELAY)
+      std::cout << pbr::relay::OperatorUsage();
+#endif
+      return 0;
+    } else {
+      args.emplace_back(argv[i]);
+    }
+  }
+#if defined(PP_NODE_HAS_RELAY)
+  if (args.empty()) {
+    std::cerr << pbr::relay::OperatorUsage();
+    return 2;
+  }
+  pbr::NodeBootstrapOptions options;
+  options.argc = argc;
+  options.argv = argv;
+  options.pin = pin;
+  options.profile_override = profile_override;
+  auto opened = pbr::OpenPpNodeProfile(options);
+  if (!opened) {
+    std::cerr << "pp-node operator: " << opened.error().message << "\n";
+    return 1;
+  }
+  pbr::relay::OperatorNode node;
+  const auto public_key = opened->identity->GetDeviceMlDsaPublicKey();
+  auto typed = public_key ? pbr::TypedSigningPublicKey(*public_key) : pbr::Roe<pbr::ByteVector>(pbr::Error("no key"));
+  auto peer_id = public_key ? pp::PeerIdFromMlDsaPublicKey(*public_key) : pbr::Roe<std::string>(pbr::Error("no key"));
+  if (!typed || !peer_id) {
+    std::cerr << "pp-node operator: this node has no identity key yet\n";
+    return 1;
+  }
+  node.transport_typed = std::move(*typed);
+  node.peer_id = std::move(*peer_id);
+  node.relay_dir = opened->profile_data_dir + "/relay";
+  node.data_dir = opened->data_dir;
+  node.clock = [] { return pbr::util::NowUnixMs(); };
+  return pbr::relay::RunOperatorCommand(args, node, std::cout, std::cerr);
+#else
+  (void)args;
+  std::cerr << "pp-node operator: this build has no relay role (pp-node-plus has it)\n";
+  return 2;
+#endif
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
+  if (argc >= 2 && std::strcmp(argv[1], "operator") == 0) {
+    return RunOperator(argc, argv);
+  }
   bool debug_mode = false;
   std::string pin;
   // Env defaults; CLI overwrites below (CLI → env → file).
