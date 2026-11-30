@@ -4,6 +4,7 @@ include(PpBrowserDomain)
 # the service that opens it while the relay role runs; NR3 adds its calls. Headless.
 pp_browser_add_domain_library(pp_domain_mailbox
   SOURCES
+    MailboxCalls.cpp
     MailboxService.cpp
     MailboxSettings.cpp
     MailboxStore.cpp

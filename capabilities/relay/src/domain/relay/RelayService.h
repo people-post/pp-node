@@ -70,6 +70,8 @@ public:
   bool Serving() const { return endpoint_.Serving(); }
   /** The certificate read at Start; null when none is set. */
   const RelayCertificate* Certificate() const { return certificate_.get(); }
+  /** This relay's PeerId (its transport key's): the audience of every signed call. */
+  const std::string& Audience() const { return audience_; }
   /** The relay's owner, from its certificate's `owner` entry; none when it names none. */
   const std::optional<std::string>& Owner() const { return owner_; }
   /** Who is registered here, for the services it serves (their callers' keys, who takes mail); null until Start. */
@@ -88,6 +90,7 @@ private:
   RelayEndpoint endpoint_;
   std::shared_ptr<const RelayCertificate> certificate_;
   std::optional<std::string> owner_;
+  std::string audience_;
   std::unique_ptr<RelayRegistrations> registrations_;
 };
 

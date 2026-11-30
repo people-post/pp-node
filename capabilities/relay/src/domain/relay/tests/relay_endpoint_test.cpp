@@ -92,3 +92,26 @@ TEST_F(RelayEndpointTest, AfterStopNothingIsServed) {
   const auto replies = Ask(R"({"op":"whoami","body":{}})");
   EXPECT_TRUE(replies.frames.empty());
 }
+
+// AMP.md § watch: a held call's channel stays open; what the service sends on its stream later reaches the client.
+TEST_F(RelayEndpointTest, AHeldCallKeepsItsChannelAndItsFramesArrive) {
+  std::shared_ptr<relay::RelayStream> kept;
+  relay::RelayCallRouter router = Router();
+  router.AddHeld("hold", [&](const std::string&, const Object&, std::shared_ptr<relay::RelayStream> stream) {
+    Object frame;
+    frame.set("op", "mail");
+    stream->Send(frame);
+    kept = std::move(stream);
+    return std::optional<relay::RelayAnswer>{};
+  });
+  relay::RelayEndpoint endpoint;
+  mesh::MeshChatDeps deps = RelayDeps();
+  deps.io.post_after = h_->MakePostAfterB();
+  ASSERT_TRUE(static_cast<bool>(endpoint.Start(deps, std::move(router))));
+  const auto replies = Ask(R"({"op":"hold","body":{}})");
+  ASSERT_EQ(replies.frames.size(), 1u);
+  EXPECT_EQ(TryParseObject(replies.frames.front())->getString("op").value_or(""), "mail");
+  EXPECT_FALSE(replies.closed) << "the relay kept the channel";
+  ASSERT_NE(kept, nullptr);
+  kept.reset();
+}

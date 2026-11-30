@@ -1,6 +1,7 @@
 include(PpBrowserTesting)
 
 add_executable(pp_browser_domain_mailbox_test
+  mailbox_calls_test.cpp
   mailbox_service_test.cpp
   mailbox_settings_test.cpp
   mailbox_store_test.cpp)

@@ -16,7 +16,8 @@ namespace pbr::relay {
  * (from the router), then the channel closes. The frame arrives on the IO lane; the call runs on a worker, never on
  * the lane (no SQLite or signature check there), and its answer hops back through InboundReply.
  *
- * `watch`, the one exchange that stays open, comes with the mailbox's calls (NR3).
+ * A held call (`watch`, AMP.md) keeps its channel open instead: its handler keeps the RelayStream and sends on it
+ * later; the endpoint pings it every 30 s while it is open. A channel that sends no request within 8 s is closed.
  *
  * Start binds the handler before the protocol is advertised (the mesh refuses opens nothing serves); Stop removes it.
  * It serves a copy of the router taken at Start: a call still running on a worker after Stop uses only that copy, so
