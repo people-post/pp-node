@@ -1,9 +1,11 @@
 #include "domain/relay/RelayService.h"
 
 #include "domain/relay/RelayIdentity.h"
+#include "domain/relay/RelayOperator.h"
 
 #include "common/Utilities.h"
 
+#include <filesystem>
 #include <utility>
 
 namespace pbr::relay {
@@ -23,9 +25,15 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
   if (!mesh.Amp() || !deps) {
     return Error("relay: the mesh is not started");
   }
-  if (!options.settings.certificate.empty()) {
+  // The certificate set, else the one `pp-node operator install` put in the role's folder (NR012).
+  std::string certificate_path = options.settings.certificate;
+  if (const std::string installed = (std::filesystem::path(options.work_dir) / kRelayCertificateFileName).string();
+      certificate_path.empty() && std::filesystem::exists(installed)) {
+    certificate_path = installed;
+  }
+  if (!certificate_path.empty()) {
     const int64_t now = options.clock ? options.clock() : util::NowUnixMs();
-    auto certificate = LoadRelayCertificate(options.settings.certificate, deps->io.local_peer_id, now);
+    auto certificate = LoadRelayCertificate(certificate_path, deps->io.local_peer_id, now);
     if (!certificate) {
       return certificate.error();
     }

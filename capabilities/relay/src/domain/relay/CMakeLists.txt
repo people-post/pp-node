@@ -9,6 +9,8 @@ pp_browser_add_domain_library(pp_domain_relay
     RelayCalls.cpp
     RelayEndpoint.cpp
     RelayIdentity.cpp
+    RelayOperator.cpp
+    RelayOperatorCommand.cpp
     RelayService.cpp
     RelaySettings.cpp
     ServiceSettings.cpp

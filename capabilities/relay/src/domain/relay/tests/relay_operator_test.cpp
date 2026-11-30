@@ -1,0 +1,181 @@
+#include "domain/relay/RelayIdentity.h"
+#include "domain/relay/RelayOperator.h"
+#include "domain/relay/RelayOperatorCommand.h"
+
+#include "common/ValueJson.h"
+#include "foundation/crypto/CryptoUtil.h"
+#include "foundation/crypto/MlDsa.h"
+#include "foundation/crypto/TypedBlob.h"
+
+#include "crypto/PeerId.h"
+
+#include <gtest/gtest.h>
+#include <sodium.h>
+
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "common/PbrCompat.h"
+
+using namespace pbr;
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr int64_t kNow = 1796169600000; // 2026-12-02
+
+std::string ReadAll(const fs::path& path) {
+  std::ifstream in(path, std::ios::binary);
+  std::stringstream text;
+  text << in.rdbuf();
+  return text.str();
+}
+
+/** A node: its identity key from a seed, a data folder of its own, and the operator key's folder beside it. */
+class RelayOperatorTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    ASSERT_GE(sodium_init(), 0);
+    const auto pair = MlDsa::GenerateKeyPairFromSeed(ByteVector(pp::kMlDsa65SeedBytes, 0x51)).value();
+    node_.transport_typed = TypedSigningPublicKey(pair.public_key).value();
+    node_.peer_id = pp::PeerIdFromMlDsaPublicKey(pair.public_key).value();
+    node_.data_dir = (root_ / "data").string();
+    node_.relay_dir = (root_ / "data" / "profile" / "relay").string();
+    node_.clock = [] { return kNow; };
+    fs::create_directories(node_.relay_dir);
+    fs::create_directories(root_ / "keys");
+  }
+  void TearDown() override {
+    std::error_code ec;
+    fs::remove_all(root_, ec);
+  }
+  int Run(const std::vector<std::string>& args) {
+    out_.str("");
+    err_.str("");
+    return relay::RunOperatorCommand(args, node_, out_, err_);
+  }
+  std::shared_ptr<const RelayCertificate> Installed() {
+    auto read = relay::LoadRelayCertificate((fs::path(node_.relay_dir) / relay::kRelayCertificateFileName).string(),
+                                            node_.peer_id, kNow);
+    EXPECT_TRUE(read) << (read ? "" : read.error().message);
+    return read ? *read : nullptr;
+  }
+
+  fs::path root_ = fs::temp_directory_path() /
+                   ("pp-relay-operator-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  relay::OperatorNode node_;
+  std::ostringstream out_;
+  std::ostringstream err_;
+};
+
+} // namespace
+
+// projects/node-relay NR012: the request carries the node's public keys only, and the signing key stays the same.
+TEST_F(RelayOperatorTest, TheRequestNamesThisNodesPublicKeysAndKeepsItsSigningKey) {
+  ASSERT_EQ(Run({"request"}), 0) << err_.str();
+  const auto request = TryParseObject(out_.str());
+  ASSERT_TRUE(request.has_value()) << out_.str();
+  EXPECT_EQ(request->getString("kind").value_or(""), relay::kOperatorRequestKind);
+  EXPECT_EQ(request->getString("peer_id").value_or(""), node_.peer_id);
+  EXPECT_EQ(request->getString("transport_public_key_b64").value_or(""), Base64Encode(node_.transport_typed));
+  EXPECT_EQ(out_.str().find("seed"), std::string::npos) << "no secret in a request";
+  const std::string signing = request->getString("signing_public_key_b64").value_or("");
+  ASSERT_EQ(Run({"request"}), 0);
+  EXPECT_EQ(TryParseObject(out_.str())->getString("signing_public_key_b64").value_or(""), signing) << "made once";
+  EXPECT_EQ(fs::status(fs::path(node_.relay_dir) / relay::kRelaySigningSeedFileName).permissions() &
+                (fs::perms::group_all | fs::perms::others_all),
+            fs::perms::none)
+      << "0600";
+}
+
+TEST_F(RelayOperatorTest, SelfCertifyMakesTheKeyOnceAndEachRunIsTheNextSequence) {
+  const std::string key = (root_ / "keys" / "operator.json").string();
+  ASSERT_EQ(Run({"self-certify", "--operator-key", key}), 0) << err_.str();
+  EXPECT_NE(out_.str().find("Move it off this machine"), std::string::npos);
+  const auto first = Installed();
+  ASSERT_NE(first, nullptr);
+  EXPECT_EQ(first->body.sequence, 1u);
+  EXPECT_EQ(first->body.Bindings(), kRelayBindingAmp);
+  EXPECT_TRUE(first->body.origins.empty());
+  const auto key_file = TryParseObject(ReadAll(key));
+  ASSERT_TRUE(key_file.has_value());
+  EXPECT_EQ(key_file->getString("kind").value_or(""), relay::kOperatorKeyKind) << "relay-operator.mjs's format";
+
+  ASSERT_EQ(Run({"self-certify", "--operator-key", key}), 0) << err_.str();
+  EXPECT_EQ(out_.str().find("Move it off"), std::string::npos) << "the key is not new";
+  const auto second = Installed();
+  ASSERT_NE(second, nullptr);
+  EXPECT_EQ(second->body.sequence, 2u);
+  EXPECT_EQ(second->relay_id, first->relay_id) << "the same relay";
+}
+
+TEST_F(RelayOperatorTest, TheOperatorKeyNeverGoesInsideTheDataFolder) {
+  EXPECT_EQ(Run({"self-certify", "--operator-key", (fs::path(node_.data_dir) / "operator.json").string()}), 1);
+  EXPECT_NE(err_.str().find("must not be in the node's data folder"), std::string::npos) << err_.str();
+  EXPECT_FALSE(fs::exists(fs::path(node_.data_dir) / "operator.json"));
+}
+
+TEST_F(RelayOperatorTest, AnotherKeysRelayIsReplacedOnlyWhenAsked) {
+  ASSERT_EQ(Run({"self-certify", "--operator-key", (root_ / "keys" / "a.json").string()}), 0) << err_.str();
+  const auto a = Installed();
+  EXPECT_EQ(Run({"self-certify", "--operator-key", (root_ / "keys" / "b.json").string()}), 1);
+  EXPECT_NE(err_.str().find("--new-relay-id"), std::string::npos) << err_.str();
+  ASSERT_EQ(Run({"self-certify", "--operator-key", (root_ / "keys" / "b.json").string(), "--new-relay-id"}), 0)
+      << err_.str();
+  const auto b = Installed();
+  ASSERT_NE(b, nullptr);
+  EXPECT_NE(b->relay_id, a->relay_id);
+  EXPECT_EQ(b->body.sequence, 1u) << "a new relay starts at 1";
+  EXPECT_NE(out_.str().find("new relay id"), std::string::npos);
+}
+
+TEST_F(RelayOperatorTest, InstallTakesACertificateFileAndNeverALowerOne) {
+  const auto key = relay::CreateOperatorKeyFile((root_ / "keys" / "op.json").string());
+  ASSERT_TRUE(key);
+  auto signing = relay::LoadOrCreateRelaySigningKey(node_.relay_dir);
+  ASSERT_TRUE(signing);
+  const relay::RelayHostKeys keys{node_.transport_typed, *signing, node_.peer_id};
+  const std::string one = *relay::SelfCertifyRelay(*key, keys, nullptr, kNow);
+  // As a file the operator app writes: `#` lines, then the base64.
+  const fs::path file = root_ / "keys" / "relay.cert";
+  std::ofstream(file) << "# made elsewhere\n" << one << "\n";
+  ASSERT_EQ(Run({"install", file.string()}), 0) << err_.str();
+  const auto held = Installed();
+  ASSERT_NE(held, nullptr);
+  EXPECT_NE(ReadAll(fs::path(node_.relay_dir) / relay::kRelayCertificateFileName).find("# A pp-node-plus relay"),
+            std::string::npos)
+      << "says what it is";
+
+  const std::string two = *relay::SelfCertifyRelay(*key, keys, held.get(), kNow);
+  std::ofstream(file, std::ios::trunc) << two;
+  ASSERT_EQ(Run({"install", file.string()}), 0) << err_.str();
+  std::ofstream(file, std::ios::trunc) << one;
+  EXPECT_EQ(Run({"install", file.string()}), 1);
+  EXPECT_NE(err_.str().find("never lower"), std::string::npos) << err_.str();
+  EXPECT_EQ(Installed()->body.sequence, 2u);
+}
+
+TEST_F(RelayOperatorTest, ACertificateOfAnotherNodeIsRefused) {
+  const auto key = relay::CreateOperatorKeyFile((root_ / "keys" / "op.json").string());
+  const auto other = MlDsa::GenerateKeyPairFromSeed(ByteVector(pp::kMlDsa65SeedBytes, 0x52)).value();
+  const relay::RelayHostKeys keys{TypedSigningPublicKey(other.public_key).value(),
+                                  *relay::LoadOrCreateRelaySigningKey(node_.relay_dir),
+                                  pp::PeerIdFromMlDsaPublicKey(other.public_key).value()};
+  const fs::path file = root_ / "keys" / "other.cert";
+  std::ofstream(file) << *relay::SelfCertifyRelay(*key, keys, nullptr, kNow);
+  EXPECT_EQ(Run({"install", file.string()}), 1);
+  EXPECT_NE(err_.str().find("another node"), std::string::npos) << err_.str();
+  EXPECT_FALSE(fs::exists(fs::path(node_.relay_dir) / relay::kRelayCertificateFileName));
+}
+
+TEST_F(RelayOperatorTest, UsageErrorsAreExitTwo) {
+  EXPECT_EQ(Run({}), 2);
+  EXPECT_EQ(Run({"sign-everything"}), 2);
+  EXPECT_EQ(Run({"self-certify"}), 2);
+  EXPECT_EQ(Run({"install"}), 2);
+  EXPECT_EQ(Run({"request", "--out"}), 2);
+}

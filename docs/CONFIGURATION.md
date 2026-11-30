@@ -61,13 +61,28 @@ The settings of a node's optional services, one section each (`node.<service>`; 
 | Key | Default | Bounds | What |
 |-----|---------|--------|------|
 | `node.relay.enabled` | `false` | | The relay role (pp-node-plus): with it on, the node is a relay that accounts register with. Off until enabled: a node never serves accounts unasked (NR007) |
-| `node.relay.certificate` | none | a file | The relay's certificate: version 2 with the Amp binding (pp-specs [`contracts/relay/CERTIFICATE_V2.md`](https://github.com/people-post/pp-specs/blob/main/contracts/relay/CERTIFICATE_V2.md)), standard base64, made by the relay's operator set for this node's key. Checked at start: one that does not read, certifies another node's key or lacks the Amp binding fails the start, saying why. None: the relay answers `relay_identity` with `relay_identity_unavailable`, so clients cannot pin it yet |
+| `node.relay.certificate` | `<profile dir>/relay/relay.cert` when present | a file | The relay's certificate: version 2 with the Amp binding (pp-specs [`contracts/relay/CERTIFICATE_V2.md`](https://github.com/people-post/pp-specs/blob/main/contracts/relay/CERTIFICATE_V2.md)), standard base64, made by the relay's operator set for this node's key. Checked at start: one that does not read, certifies another node's key or lacks the Amp binding fails the start, saying why. None: the relay answers `relay_identity` with `relay_identity_unavailable`, so clients cannot pin it yet |
 | `node.mailbox.enabled` | `true` | | The mailbox, a service the relay serves; it runs only while `node.relay.enabled` is on |
 | `node.mailbox.retention_days` | 7 | 1–30 | How long a record waits at most; a sender's `ttl_s`, or an urgent record (2 min), sooner |
 | `node.mailbox.max_records` | 1000 | 1–1,000,000 | Records waiting per account; past it the mailbox takes nothing new for that account (`busy`) |
 | `node.mailbox.max_bytes` | 16 MiB | 256 KiB–64 GiB | Bytes waiting per account (the sealed records), the same way |
 
 A value of the wrong type or out of bounds fails the start, naming the key; a key a section does not know is logged and ignored. The mailbox's store is `<profile dir>/mailbox/mailbox.db` ([DATA_LAYOUT](https://github.com/people-post/pp-browser/blob/main/docs/contracts/DATA_LAYOUT.md)).
+
+### Certifying the relay (`pp-node operator`)
+
+With the node stopped and its PIN as for a start (`--pin` or `PP_BROWSER_PIN`; `--config`, `--profile` as usual), a
+pp-node-plus certifies its relay (projects/node-relay NR012):
+
+```bash
+pp-node-plus operator self-certify --operator-key ~/relay-operator.json   # one person: make the key, sign, install
+pp-node-plus operator request --out request.json                           # for the operator app, or another signer
+pp-node-plus operator install relay.cert                                    # what it signed
+```
+
+`self-certify` makes the operator key the first time (refused inside the node's data folder; move it off the machine
+after), and each later run signs the next certificate with it, for a new host key or after `install` of another. The
+files are pp-specs [`contracts/relay/OPERATOR_FILES.md`](https://github.com/people-post/pp-specs/blob/main/contracts/relay/OPERATOR_FILES.md).
 
 
 ## pp-node relay identity

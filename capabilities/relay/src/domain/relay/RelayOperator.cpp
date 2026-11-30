@@ -1,0 +1,297 @@
+#include "domain/relay/RelayOperator.h"
+
+#include "domain/relay/RelayIdentity.h"
+
+#include "common/ValueJson.h"
+#include "foundation/crypto/CryptoUtil.h"
+#include "foundation/crypto/MlDsa.h"
+#include "foundation/crypto/TypedBlob.h"
+
+#include <sodium.h>
+
+#include <cctype>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <sstream>
+#include <system_error>
+
+namespace pbr::relay {
+namespace {
+
+namespace fs = std::filesystem;
+
+Roe<std::string> ReadText(const std::string& path) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in) {
+    return Error("cannot read " + path);
+  }
+  return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+/** Writes `text` to `path` whole or not at all (a temporary file beside it, then renamed), with `perms`. */
+Roe<void> WriteWhole(const std::string& path, const std::string& text, const fs::perms perms) {
+  const fs::path target(path);
+  std::error_code ec;
+  if (target.has_parent_path()) {
+    fs::create_directories(target.parent_path(), ec);
+  }
+  const fs::path temporary = target.string() + ".tmp";
+  {
+    std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+    if (!out) {
+      return Error("cannot write " + temporary.string());
+    }
+    out << text;
+    if (!out.flush()) {
+      return Error("cannot write " + temporary.string());
+    }
+  }
+  fs::permissions(temporary, perms, fs::perm_options::replace, ec);
+  if (ec) {
+    return Error("cannot set the permissions of " + temporary.string() + ": " + ec.message());
+  }
+  fs::rename(temporary, target, ec);
+  if (ec) {
+    return Error("cannot move " + temporary.string() + " to " + path + ": " + ec.message());
+  }
+  return {};
+}
+
+constexpr fs::perms kPrivate = fs::perms::owner_read | fs::perms::owner_write;
+constexpr fs::perms kPublic = kPrivate | fs::perms::group_read | fs::perms::others_read;
+
+/** The relay role's folder, made private (0700, DATA_LAYOUT) when this makes it. */
+Roe<void> EnsureRelayDir(const std::string& relay_dir) {
+  std::error_code ec;
+  if (fs::exists(relay_dir, ec)) {
+    return {};
+  }
+  fs::create_directories(relay_dir, ec);
+  if (ec) {
+    return Error("cannot create " + relay_dir + ": " + ec.message());
+  }
+  fs::permissions(relay_dir, fs::perms::owner_all, fs::perm_options::replace, ec);
+  return {};
+}
+
+Roe<OperatorKey> KeyFromSeed(ByteVector seed) {
+  if (seed.size() != pp::kMlDsa65SeedBytes) {
+    return Error("an operator key's seed is 32 bytes");
+  }
+  auto pair = MlDsa::GenerateKeyPairFromSeed(seed);
+  if (!pair) {
+    return pair.error();
+  }
+  auto typed = TypedSigningPublicKey(pair->public_key);
+  if (!typed) {
+    return typed.error();
+  }
+  return OperatorKey{.seed = std::move(seed), .pair = std::move(*pair), .typed_public_key = std::move(*typed)};
+}
+
+ByteVector FreshSeed() {
+  ByteVector seed(pp::kMlDsa65SeedBytes);
+  randombytes_buf(seed.data(), seed.size());
+  return seed;
+}
+
+} // namespace
+
+Roe<OperatorKey> ReadOperatorKeyFile(const std::string& path) {
+  auto text = ReadText(path);
+  if (!text) {
+    return Error("operator key: " + text.error().message);
+  }
+  const auto file = TryParseObject(*text);
+  if (!file || file->getString("kind").value_or("") != kOperatorKeyKind) {
+    return Error("operator key: " + path + " is not a " + kOperatorKeyKind + " file");
+  }
+  if (file->getIf<int64_t>("version").value_or(0) != 1) {
+    return Error("operator key: " + path + " is a version this build does not read");
+  }
+  auto seed = Base64Decode(file->getString("seed_b64").value_or(""));
+  if (!seed) {
+    return Error("operator key: " + path + " has no seed");
+  }
+  auto key = KeyFromSeed(std::move(*seed));
+  if (!key) {
+    return Error("operator key: " + path + ": " + key.error().message);
+  }
+  if (const auto listed = file->getString("public_key_b64"); listed && *listed != Base64Encode(key->typed_public_key)) {
+    return Error("operator key: " + path + "'s public key is not its seed's");
+  }
+  return key;
+}
+
+Roe<OperatorKey> CreateOperatorKeyFile(const std::string& path) {
+  std::error_code ec;
+  if (fs::exists(path, ec)) {
+    return Error("operator key: " + path + " exists (read it, or choose another path)");
+  }
+  auto key = KeyFromSeed(FreshSeed());
+  if (!key) {
+    return key.error();
+  }
+  Object file;
+  file.set("kind", kOperatorKeyKind);
+  file.set("version", int64_t{1});
+  file.set("note", "A relay operator key: keep this file offline and private. Its seed signs relay certificates.");
+  file.set("seed_b64", Base64Encode(key->seed));
+  file.set("public_key_b64", Base64Encode(key->typed_public_key));
+  if (auto written = WriteWhole(path, DumpJson(file, 2) + "\n", kPrivate); !written) {
+    return Error("operator key: " + written.error().message);
+  }
+  return key;
+}
+
+Roe<ByteVector> LoadOrCreateRelaySigningKey(const std::string& relay_dir) {
+  if (auto made = EnsureRelayDir(relay_dir); !made) {
+    return Error("relay signing key: " + made.error().message);
+  }
+  const std::string path = (fs::path(relay_dir) / kRelaySigningSeedFileName).string();
+  std::error_code ec;
+  ByteVector seed;
+  if (fs::exists(path, ec)) {
+    auto text = ReadText(path);
+    if (!text) {
+      return Error("relay signing key: " + text.error().message);
+    }
+    std::string b64;
+    for (const char c : *text) {
+      if (!std::isspace(static_cast<unsigned char>(c))) {
+        b64 += c;
+      }
+    }
+    auto decoded = Base64Decode(b64);
+    if (!decoded) {
+      return Error("relay signing key: " + path + " is not a base64 seed");
+    }
+    seed = std::move(*decoded);
+  } else {
+    seed = FreshSeed();
+    if (auto written = WriteWhole(path, Base64Encode(seed) + "\n", kPrivate); !written) {
+      return Error("relay signing key: " + written.error().message);
+    }
+  }
+  auto key = KeyFromSeed(std::move(seed));
+  if (!key) {
+    return Error("relay signing key: " + path + ": " + key.error().message);
+  }
+  return key->typed_public_key;
+}
+
+Object OperatorRequest(const RelayHostKeys& keys) {
+  Object request;
+  request.set("kind", kOperatorRequestKind);
+  request.set("version", int64_t{1});
+  request.set("note", "A pp-node-plus relay's public keys, for its operators to certify (no secret in this file).");
+  request.set("peer_id", keys.peer_id);
+  request.set("transport_public_key_b64", Base64Encode(keys.transport_typed));
+  request.set("signing_public_key_b64", Base64Encode(keys.signing_typed));
+  request.set("bindings", Object::array({Value(std::string("amp"))}));
+  return request;
+}
+
+Roe<std::string> SelfCertifyRelay(const OperatorKey& key, const RelayHostKeys& keys, const RelayCertificate* held,
+                                  const int64_t now_ms) {
+  auto set = MakeOperatorSet(1, {key.typed_public_key});
+  if (!set) {
+    return set.error();
+  }
+  if (held && held->relay_id != set->Id()) {
+    return Error("the certificate installed is of relay " + held->relay_id.ToString() +
+                 ", not of this operator key's (" + set->Id().ToString() + ")");
+  }
+  RelayCertificateBody body;
+  body.version = kRelayCertificateVersion2;
+  body.founding = std::move(*set);
+  body.sequence = held ? held->body.sequence + 1 : 1;
+  body.issued_at = now_ms;
+  body.transport_key = keys.transport_typed;
+  body.signing_key = keys.signing_typed;
+  body.bindings = kRelayBindingAmp;
+  auto blob = SignRelayCertificate(body, {OperatorSigner{.signer_index = 0, .secret_key = key.pair.secret_key}});
+  if (!blob) {
+    return blob.error();
+  }
+  return Base64Encode(*blob);
+}
+
+std::string CertificateBase64FromFileText(const std::string& text) {
+  std::istringstream lines(text);
+  std::string line;
+  std::string b64;
+  while (std::getline(lines, line)) {
+    size_t first = 0;
+    while (first < line.size() && std::isspace(static_cast<unsigned char>(line[first]))) {
+      ++first;
+    }
+    if (first < line.size() && line[first] == '#') {
+      continue;
+    }
+    for (const char c : line) {
+      if (!std::isspace(static_cast<unsigned char>(c))) {
+        b64 += c;
+      }
+    }
+  }
+  return b64;
+}
+
+std::string CertificateFileText(const RelayCertificate& certificate) {
+  std::string text;
+  text += "# A pp-node-plus relay's certificate " + std::to_string(certificate.body.sequence) + " (version " +
+          std::to_string(certificate.body.version) + ", the Amp binding), for relay id\n";
+  text += "#   " + certificate.relay_id.ToString() + "\n";
+  text += "# certifying the node " + certificate.audience_peer_id + ".\n";
+  text += "# Public: a certificate, not a key (pp-specs contracts/relay/OPERATOR_FILES.md).\n";
+  text += certificate.ToBase64() + "\n";
+  return text;
+}
+
+Roe<InstalledCertificate> InstallRelayCertificate(const std::string& text, const std::string& relay_dir,
+                                                  const std::string& peer_id, const int64_t now_ms,
+                                                  const bool allow_new_relay_id) {
+  if (auto made = EnsureRelayDir(relay_dir); !made) {
+    return made.error();
+  }
+  const std::string path = (fs::path(relay_dir) / kRelayCertificateFileName).string();
+  auto offered = ReadRelayCertificateText(text, peer_id, now_ms, "the certificate offered");
+  if (!offered) {
+    return offered.error();
+  }
+  InstalledCertificate installed{.certificate = std::move(*offered)};
+  std::error_code ec;
+  if (fs::exists(path, ec)) {
+    if (auto held = LoadRelayCertificate(path, peer_id, now_ms)) {
+      if ((*held)->relay_id != installed.certificate->relay_id) {
+        if (!allow_new_relay_id) {
+          return Error("the certificate installed is of relay " + (*held)->relay_id.ToString() + ", this one of " +
+                       installed.certificate->relay_id.ToString() +
+                       ": clients that pinned the old id would refuse the new one (--new-relay-id replaces it)");
+        }
+        installed.new_relay_id = true;
+      } else {
+        switch (CompareRelayCertificates(held->get(), *installed.certificate)) {
+          case RelayCertificateOffer::Adopted:
+            break;
+          case RelayCertificateOffer::Same:
+            return installed; // nothing to change
+          case RelayCertificateOffer::Lower:
+            return Error("the certificate installed is at sequence " + std::to_string((*held)->body.sequence) +
+                         ", this one at " + std::to_string(installed.certificate->body.sequence) + ": never lower");
+          case RelayCertificateOffer::Conflict:
+            return Error("another certificate is installed at sequence " + std::to_string((*held)->body.sequence) +
+                         ": operators never sign two");
+        }
+      }
+    }
+  }
+  if (auto written = WriteWhole(path, CertificateFileText(*installed.certificate), kPublic); !written) {
+    return written.error();
+  }
+  return installed;
+}
+
+} // namespace pbr::relay

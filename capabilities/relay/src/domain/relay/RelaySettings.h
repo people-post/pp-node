@@ -22,8 +22,9 @@ struct RelaySettings {
   bool enabled = false;
   /**
    * `certificate` / PP_NODE_RELAY_CERTIFICATE: the file holding the relay's certificate (version 2, the Amp binding;
-   * standard base64, pp-specs contracts/relay/CERTIFICATE_V2.md), made by the relay's operator set. Empty: none yet,
-   * so the relay cannot prove who it is (`relay_identity` answers `relay_identity_unavailable`).
+   * standard base64, pp-specs contracts/relay/CERTIFICATE_V2.md), made by the relay's operator set. Empty: the one
+   * `pp-node operator install` put in `<profile dir>/relay/relay.cert`, if any; else none yet, so the relay cannot
+   * prove who it is (`relay_identity` answers `relay_identity_unavailable`).
    */
   std::string certificate;
 
@@ -35,7 +36,7 @@ struct RelaySettings {
    */
   static Roe<RelaySettings> Read(const Object* section, const Env& env, std::vector<std::string>* unknown = nullptr);
 
-  /** "on, certificate <path>" / "on, no certificate" / "off (node.relay.enabled)" (for the start log). */
+  /** "on, certificate <path>" / "on" / "off (node.relay.enabled)" (for the start log). */
   std::string Describe() const;
 };
 

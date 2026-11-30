@@ -42,6 +42,12 @@ Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR00
   (`NodeAppProtocols`), since `MeshHost::SetAppProtocols` replaces the whole list. pp-cpp-core v0.3.0 (certificate v2,
   grants, the mailbox's signed bytes), pp-specs v1.1.0.
 
+- **NR012, `pp-node operator`** (2026-11-30): `request` (the relay's public keys; its signing key made once, 0600),
+  `install` (checked as at start, never lower, whole; `<profile dir>/relay/relay.cert`, the default certificate) and
+  `self-certify` (a 1-of-1 operator key outside the data folder, the next certificate). Tried end to end on a fresh
+  node: self-certify, then start with `node.relay.enabled`: "relay: certificate 1 of relay:… (served as
+  relay_identity)".
+
 **Open, with defaults until decided:**
 - The node-wide budget from `mesh.capacity` (NR007): not a setting yet; NR3's second half, with the load level.
 - What `pp-node-plus` shares with `pp-node`: its config (`/etc/pp-node`), data dir, user and ports, so switching a
@@ -57,5 +63,4 @@ mailbox works.
 
 **Next:** the rest of NR3: the signed-call check (against pp-specs' `relay_sign_vectors.json`), registration with
 admission by invite and the owner's revoke (the relay role), the mailbox's calls (send, poll, ack, clear, history,
-`watch`), `/metrics` and the load level, the node-wide budget, a periodic `Expire`; and a way for an operator to make
-the relay's 1-of-1 certificate. The store's schema 1 can change freely until pp-node-plus's first release (NR5).
+`watch`), `/metrics` and the load level, the node-wide budget, a periodic `Expire`. The store's schema 1 can change freely until pp-node-plus's first release (NR5).

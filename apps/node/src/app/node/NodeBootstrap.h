@@ -43,7 +43,14 @@ struct NodeBootstrapResult {
   std::unique_ptr<mesh::MeshHost> mesh;
 };
 
-/** Headless node bootstrap: config + PIN unlock + Amp mesh + dial-back (N011). */
+/**
+ * The node's profile, opened and unlocked but not run: config, the data root's lock, the profile, the PIN unlock and
+ * the identity (no mesh, no runtime). What `pp-node operator …` needs: the node's keys, with the node stopped (the lock
+ * says so when it is not).
+ */
+Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options);
+
+/** Headless node bootstrap: OpenPpNodeProfile, then the Amp mesh and dial-back (N011). */
 Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options);
 
 } // namespace pbr

@@ -38,9 +38,7 @@ constexpr char kDataLockFileName[] = "pp-node.lock";
 
 } // namespace
 
-Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options) {
-  auto log = logging::getLogger("pp-node");
-
+Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options) {
   // Only a file named for it (--config / PP_BROWSER_CONFIG): never the desktop app's of the same user.
   auto config = LoadNodeConfig(options.argc, options.argv);
   if (!config) {
@@ -137,6 +135,29 @@ Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options) {
     return loaded.error();
   }
 
+  NodeBootstrapResult result;
+  result.data_lock = std::move(*data_lock);
+  result.config = std::move(*config);
+  result.data_dir = AppPaths::DataDir();
+  result.profile_data_dir = profile_data_dir;
+  result.profile_id = registry->ActiveProfileId();
+  result.config_path = NodeConfigPath(options.argc, options.argv);
+  result.secrets = std::move(secrets);
+  result.identity = std::move(identity);
+  return result;
+}
+
+Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options) {
+  auto log = logging::getLogger("pp-node");
+  auto opened = OpenPpNodeProfile(options);
+  if (!opened) {
+    return opened.error();
+  }
+  NodeBootstrapResult result = std::move(*opened);
+  const NodeConfig* config = &result.config;
+  IdentityStore* identity = result.identity.get();
+  ProfileSecretsEngine* secrets = result.secrets.get();
+
   AppRuntimeConfig runtime = AppRuntimeConfig{};
   runtime.name_thread = os::SetCurrentThreadName;
   AppRuntime::Initialize(runtime);
@@ -161,14 +182,14 @@ Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options) {
   if (auto started = mesh->Start(mesh_cfg); !started) {
     log.error << "mesh start failed: " << (mesh->LastError().empty() ? started.error().message : mesh->LastError());
     AppRuntime::Shutdown();
-    secrets->UnregisterDekConsumer(identity.get());
+    secrets->UnregisterDekConsumer(identity);
     return started.error();
   }
   if (mesh_cfg.mesh_enabled) {
     if (!mesh->Amp()) {
       log.error << "amp stack failed: " << mesh->AmpLastError();
       AppRuntime::Shutdown();
-      secrets->UnregisterDekConsumer(identity.get());
+      secrets->UnregisterDekConsumer(identity);
       return Error(mesh->AmpLastError().empty() ? "amp stack failed" : mesh->AmpLastError());
     }
     log.info << "amp stack listen=" << mesh->AmpListenMultiaddr();
@@ -178,15 +199,6 @@ Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options) {
     log.warning << "mesh disabled (mesh_enabled=false); peer mesh underlay off";
   }
 
-  NodeBootstrapResult result;
-  result.data_lock = std::move(*data_lock);
-  result.config = std::move(*config);
-  result.data_dir = AppPaths::DataDir();
-  result.profile_data_dir = profile_data_dir;
-  result.profile_id = registry->ActiveProfileId();
-  result.config_path = NodeConfigPath(options.argc, options.argv);
-  result.secrets = std::move(secrets);
-  result.identity = std::move(identity);
   result.mesh = std::move(mesh);
 
   std::string peer_id;
