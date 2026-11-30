@@ -49,7 +49,8 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
     return store.error();
   }
   RelayRegistrations::Options registration_options;
-  registration_options.audience = deps->io.local_peer_id;
+  audience_ = deps->io.local_peer_id;
+  registration_options.audience = audience_;
   registration_options.relay_id = certificate_ ? certificate_->relay_id.ToString() : std::string();
   registration_options.owner = owner_;
   registration_options.clock = options.clock;
@@ -85,6 +86,7 @@ void RelayService::Stop() {
   started_ = false;
   registrations_.reset();
   owner_.reset();
+  audience_.clear();
   certificate_.reset();
   calls_ = RelayCallRouter{};
   mesh_ = nullptr;

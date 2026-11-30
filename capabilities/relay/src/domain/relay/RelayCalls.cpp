@@ -77,8 +77,28 @@ void RelayCallRouter::Add(const std::string& op, RelayCallHandler handler) {
   handlers_[op] = std::move(handler);
 }
 
+void RelayCallRouter::AddHeld(const std::string& op, RelayHeldHandler handler) {
+  held_[op] = std::move(handler);
+}
+
 void RelayCallRouter::Remove(const std::string& op) {
   handlers_.erase(op);
+  held_.erase(op);
+}
+
+std::optional<RelayAnswer> RelayCallRouter::RouteMaybeHeld(
+    const std::string& peer_id, const std::vector<uint8_t>& frame,
+    const std::function<std::shared_ptr<RelayStream>()>& open_stream) const {
+  if (!held_.empty()) {
+    const auto request = TryParseObject(std::string(frame.begin(), frame.end()));
+    const std::string op = request ? request->getString("op").value_or("") : std::string();
+    if (const auto it = held_.find(op); it != held_.end()) {
+      static const Object kNoBody;
+      const Object* body = request->getObject("body");
+      return it->second(peer_id, body ? *body : kNoBody, open_stream());
+    }
+  }
+  return Route(peer_id, frame);
 }
 
 RelayAnswer RelayCallRouter::Route(const std::string& peer_id, const std::vector<uint8_t>& frame) const {

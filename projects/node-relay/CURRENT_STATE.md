@@ -65,6 +65,16 @@ Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR00
   `pp-node operator self-certify --owner account:…` names the owner. Without a certificate, or one naming no owner,
   nobody registers.
 
+- **NR3, the mailbox's calls** (2026-11-30): `MailboxCalls` answers as the HTTPS relay's messenger: `send` (a sender
+  registered here, or its own key, else `sender_key_required`; the recipient taking mail, else
+  `recipient_not_registered` before any signature work; a contact by its grant, `grant_expired` / `invalid_grant`; a
+  stranger pays the card's floor, `payment_required`, or fits 10 per pair and 30 per recipient each hour,
+  `stranger_quota_exceeded`; a record of at most 128 KiB; a full mailbox `busy`; a duplicate succeeds), `poll_inbox`
+  (the HTTPS relay's `c1:<seq>` cursors, at most 100 records, bodies cut past 32 KiB so a page fits one Amp message),
+  `ack_inbox` (soft), `clear_inbox`, `stream_history` (its cursor), and the held `watch` (`{op: "mail"}` on new mail,
+  `{op: "ping"}` every 30 s). The endpoint holds a held call's channel open (no read timeout; a channel with no request
+  in 8 s is closed). The owner's `invite-revoke` with `delete_mail` deletes the invitee's mail.
+
 **Open, with defaults until decided:**
 - The node-wide budget from `mesh.capacity` (NR007): not a setting yet; NR3's second half, with the load level.
 - What `pp-node-plus` shares with `pp-node`: its config (`/etc/pp-node`), data dir, user and ports, so switching a
@@ -78,5 +88,4 @@ Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR00
 edition is built in this repository, where pp-node is; capability-repos' P4 moves pp-node into its own repo, pp-node (CR027, CR028), with the edition, once the
 mailbox works.
 
-**Next:** the rest of NR3: the mailbox's calls (send, poll, ack, clear, history,
-`watch`), `/metrics` and the load level, the node-wide budget, a periodic `Expire`. The store's schema 1 can change freely until pp-node-plus's first release (NR5).
+**Next:** the rest of NR3: `/metrics` and the load level (a `mailbox` level in pp-cpp-mesh), the node-wide budget, a periodic `Expire`. The store's schema 1 can change freely until pp-node-plus's first release (NR5).

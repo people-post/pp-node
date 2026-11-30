@@ -1,5 +1,6 @@
 #pragma once
 
+#include "domain/mailbox/MailboxCalls.h"
 #include "domain/mailbox/MailboxSettings.h"
 #include "domain/mailbox/MailboxStore.h"
 #include "domain/relay/RelayService.h"
@@ -18,8 +19,9 @@ namespace pbr::mailbox {
 
 /**
  * The mailbox, a relay's store-and-forward service: it holds each registered account's mail until its devices fetch
- * it. It runs only while the relay role does and its settings enable it; then it opens its store (MailboxStore). NR3
- * plugs its calls (`send`, `poll_inbox`, `ack_inbox`, `clear_inbox`, `stream_history`, `watch`) into the role.
+ * it. It runs only while the relay role does and its settings enable it; then it opens its store (MailboxStore), adds
+ * its calls (MailboxCalls: `send`, `poll_inbox`, `ack_inbox`, `clear_inbox`, `stream_history`, `watch`) to the role's
+ * before it serves, and deletes an invitee's mail when the owner's revoke asks it to.
  *
  * Lifecycle: Start after the relay role; Stop before it.
  */
@@ -49,13 +51,16 @@ public:
   bool Started() const { return started_; }
   /** The open store while started; null otherwise. */
   MailboxStore* Store() const { return store_.get(); }
+  /** Its calls while started; null otherwise. */
+  const MailboxCalls* Calls() const { return calls_.get(); }
   /** Why the service ended on its own; none while it runs (or when it did not start). */
   std::optional<std::string> Failure() const;
 
 private:
   bool started_ = false;
   Options options_;
-  std::unique_ptr<MailboxStore> store_;
+  std::shared_ptr<MailboxStore> store_;
+  std::unique_ptr<MailboxCalls> calls_;
 };
 
 } // namespace pbr::mailbox
