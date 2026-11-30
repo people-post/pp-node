@@ -55,6 +55,13 @@ RelayAnswer RelayRefusal(const std::string& code, const std::string& detail) {
   return answer;
 }
 
+RelayAnswer RelayError(const int status, const std::string& detail) {
+  RelayAnswer answer;
+  answer.status = status;
+  answer.body.set("error", detail);
+  return answer;
+}
+
 std::vector<uint8_t> EncodeRelayAnswer(const RelayAnswer& answer) {
   Object frame;
   frame.set("status", int64_t{answer.status});

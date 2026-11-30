@@ -24,6 +24,12 @@ struct RelayAnswer {
 /** A refusal of PROTOCOL.md § Refusals: its status from the table, `{error: detail}` as its body. */
 RelayAnswer RelayRefusal(const std::string& code, const std::string& detail = {});
 
+/**
+ * A refusal with a status and no code, as the HTTPS relay answers a malformed call (400), a stale timestamp or a
+ * signature that does not verify (401): `{error: detail}`.
+ */
+RelayAnswer RelayError(int status, const std::string& detail);
+
 /** The answer frame: `{status, code?, body}` (AMP.md § Frames). */
 std::vector<uint8_t> EncodeRelayAnswer(const RelayAnswer& answer);
 
