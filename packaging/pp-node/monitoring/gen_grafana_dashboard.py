@@ -103,9 +103,10 @@ def table(title, expr, w=12, h=8, desc="", rename=None):
 def node_table(title, columns, w=24, h=14, desc=""):
     """One row per node, a column per query.
 
-    `columns`: (key, expr, header, overrides). `expr` gives one number per `host_name`; each query is tagged with
-    `col=<key>` and carries the node's environment and version (joined from pp_build_info), and Grafana's "join by
-    labels" makes the rows. A query that runs on several data sources (Mixed) lands in the same column.
+    `columns`: (key, expr, header, overrides). `expr` gives one number per node (`host_name` and
+    `deployment_environment`); each query is tagged with `col=<key>` and carries the node's version (joined from
+    pp_build_info), and Grafana's "join by labels" makes the rows. A query that runs on several data sources (Mixed)
+    lands in the same column.
     """
     info = f"max by (host_name, deployment_environment, version) (pp_build_info{{{SEL}}})"
     rename = {"host_name": "Node", "deployment_environment": "Environment", "version": "Version"}
@@ -127,7 +128,7 @@ def node_table(title, columns, w=24, h=14, desc=""):
         ],
         "targets": [{"datasource": DS, "refId": key, "instant": True, "range": False, "format": "time_series",
                      "legendFormat": "",
-                     "expr": f'label_replace(({expr}) * on (host_name) group_left (deployment_environment, version) '
+                     "expr": f'label_replace(({expr}) * on (host_name, deployment_environment) group_left (version) '
                              f'{info}, "col", "{key}", "", "")'}
                     for key, expr, _header, _field in columns],
     })
@@ -143,11 +144,12 @@ SERVING = {"1": ("✓", "green"), "0": ("–", "text")}
 REACH = {"0": ("unknown", "text"), "1": ("checking", "blue"), "2": ("reachable", "green"),
          "3": ("outbound only", "yellow"), "4": ("blocked", "red")}
 REACH_CODE = " or ".join(
-    f'(max by (host_name) (pp_reachability_status{{{SEL},status="{st}"}} == 1) * 0 + {n})'
+    f'(max by (host_name, deployment_environment) (pp_reachability_status{{{SEL},status="{st}"}} == 1) * 0 + {n})'
     for n, st in enumerate(["unknown", "checking", "reachable", "outbound_only", "blocked"]))
 
 
-H = "{{host_name}}"
+# A node is its host name in its environment: two environments may reuse a host name, and their series stay apart.
+H = "{{host_name}} | {{deployment_environment}}"
 
 row("Fleet")
 stat("Nodes up", f"count(max by (host_name, deployment_environment) (pp_build_info{{{SEL}}})) or vector(0)",
@@ -166,22 +168,22 @@ table("Node versions", f"count by (version, deployment_environment) (pp_build_in
       desc="How many nodes run each version, per environment.",
       rename={"deployment_environment": "Environment", "version": "Version", "Value": "Nodes"})
 ts("Machine CPU",
-   [(f'1 - avg by (host_name) (rate(system_cpu_time_seconds_total{{{SEL},state="idle"}}[$__rate_interval])) '
-     f"/ avg by (host_name) (system_cpu_logical_count{{{SEL}}})", H)],
+   [(f'1 - avg by (host_name, deployment_environment) (rate(system_cpu_time_seconds_total{{{SEL},state="idle"}}[$__rate_interval])) '
+     f"/ avg by (host_name, deployment_environment) (system_cpu_logical_count{{{SEL}}})", H)],
    unit="percentunit", w=12, desc="Whole machine (hostmetrics): the share of CPU time not idle.")
 end_row(8)
 
 row("Nodes")
 cell = {"id": "custom.cellOptions", "value": {"type": "color-text"}}
 node_table("Nodes", [
-    ("uptime", f"max by (host_name) (pp_process_uptime_seconds{{{SEL}}})", "Uptime",
+    ("uptime", f"max by (host_name, deployment_environment) (pp_process_uptime_seconds{{{SEL}}})", "Uptime",
      [{"id": "unit", "value": "dtdurations"}]),
     ("reach", REACH_CODE, "Reachability", [{"id": "mappings", "value": mapping(REACH)}, cell]),
-    ("circuit_relay", f'max by (host_name) (pp_node_capability{{{SEL},service="circuit_relay"}})', "Circuit relay",
+    ("circuit_relay", f'max by (host_name, deployment_environment) (pp_node_capability{{{SEL},service="circuit_relay"}})', "Circuit relay",
      [{"id": "mappings", "value": mapping(SERVING)}, cell, {"id": "custom.align", "value": "center"}]),
-    ("media_relay", f'max by (host_name) (pp_node_capability{{{SEL},service="media_relay"}})', "Media relay",
+    ("media_relay", f'max by (host_name, deployment_environment) (pp_node_capability{{{SEL},service="media_relay"}})', "Media relay",
      [{"id": "mappings", "value": mapping(SERVING)}, cell, {"id": "custom.align", "value": "center"}]),
-    ("dht", f'max by (host_name) (pp_node_capability{{{SEL},service="dht"}})', "DHT",
+    ("dht", f'max by (host_name, deployment_environment) (pp_node_capability{{{SEL},service="dht"}})', "DHT",
      [{"id": "mappings", "value": mapping(SERVING)}, cell, {"id": "custom.align", "value": "center"}]),
 ], desc="One row per node: its environment and version (pp_build_info), uptime, reachability verdict "
         "(pp_reachability_status) and the services it is serving (pp_node_capability). Sort or filter by any "
@@ -196,7 +198,7 @@ ts("Threads / open fds", [(f"pp_process_threads{{{SEL}}}", H + " threads"),
                           (f"pp_process_open_fds{{{SEL}}}", H + " fds")])
 end_row(8)
 ts("Machine memory used", [(f'system_memory_usage_bytes{{{SEL},state="used"}}', H + " used"),
-                           (f"sum by (host_name) (system_memory_usage_bytes{{{SEL}}})", H + " total")],
+                           (f"sum by (host_name, deployment_environment) (system_memory_usage_bytes{{{SEL}}})", H + " total")],
    unit="bytes", w=12,
    desc="Whole machine (hostmetrics). 'used' excludes page cache; 'total' is all states summed = installed RAM.")
 ts("Container memory", [(f'container_memory_usage_total_bytes{{{SEL},container_name="pp-node"}}', H)],
@@ -206,7 +208,7 @@ end_row(8)
 ts("Machine memory used (share)", [(f'system_memory_utilization_ratio{{{SEL},state="used"}}', H)],
    unit="percentunit", w=12, desc="Whole machine (hostmetrics): used memory as a share of installed RAM.")
 ts("Container CPU (cores)",
-   [(f"sum by (host_name, container_name) (rate(container_cpu_usage_nanoseconds_total{{{SEL}}}[$__rate_interval])) / 1e9",
+   [(f"sum by (host_name, deployment_environment, container_name) (rate(container_cpu_usage_nanoseconds_total{{{SEL}}}[$__rate_interval])) / 1e9",
      H + " {{container_name}}")],
    unit="suffix: cores", w=12, desc="docker_stats: CPU per container on the node, in cores.")
 end_row(8)
@@ -214,26 +216,26 @@ end_row(8)
 row("Mesh")
 ts("Links", [(f"pp_link_active{{{SEL}}}", H)])
 ts("Open channels by protocol",
-   [(f"sum by (host_name, protocol) (pp_amp_channels_open{{{SEL}}})", H + " {{protocol}}")], stack=True)
+   [(f"sum by (host_name, deployment_environment, protocol) (pp_amp_channels_open{{{SEL}}})", H + " {{protocol}}")], stack=True)
 ts("Link connects / drops",
-   [(f"sum by (host_name, path) (rate(pp_link_connects_total{{{SEL}}}[$__rate_interval]))",
+   [(f"sum by (host_name, deployment_environment, path) (rate(pp_link_connects_total{{{SEL}}}[$__rate_interval]))",
      H + " connect {{path}}"),
-    (f"sum by (host_name, reason) (rate(pp_link_drops_total{{{SEL}}}[$__rate_interval]))",
+    (f"sum by (host_name, deployment_environment, reason) (rate(pp_link_drops_total{{{SEL}}}[$__rate_interval]))",
      H + " drop {{reason}}")], unit="ops")
 end_row(8)
 
 row("Traffic")
-ts("Amp bytes", [(f"sum by (host_name, direction) (rate(pp_amp_bytes_total{{{SEL}}}[$__rate_interval]))",
+ts("Amp bytes", [(f"sum by (host_name, deployment_environment, direction) (rate(pp_amp_bytes_total{{{SEL}}}[$__rate_interval]))",
                   H + " {{direction}}")], unit="Bps")
 ts("Reliable packets: retransmitted / lost",
-   [(f'sum by (host_name, event) (rate(pp_amp_reliable_packets_total{{{SEL},event=~"retransmitted|lost"}}[$__rate_interval]))',
+   [(f'sum by (host_name, deployment_environment, event) (rate(pp_amp_reliable_packets_total{{{SEL},event=~"retransmitted|lost"}}[$__rate_interval]))',
      H + " {{event}}"),
-    (f"sum by (host_name) (rate(pp_amp_datagrams_rejected_total{{{SEL}}}[$__rate_interval]))",
+    (f"sum by (host_name, deployment_environment) (rate(pp_amp_datagrams_rejected_total{{{SEL}}}[$__rate_interval]))",
      H + " rejected datagrams")], unit="pps")
 ts("RTT p50 / p95",
-   [(f"histogram_quantile(0.5, sum by (host_name, le) (rate(pp_amp_rtt_seconds_bucket{{{SEL}}}[$__rate_interval])))",
+   [(f"histogram_quantile(0.5, sum by (host_name, deployment_environment, le) (rate(pp_amp_rtt_seconds_bucket{{{SEL}}}[$__rate_interval])))",
      H + " p50"),
-    (f"histogram_quantile(0.95, sum by (host_name, le) (rate(pp_amp_rtt_seconds_bucket{{{SEL}}}[$__rate_interval])))",
+    (f"histogram_quantile(0.95, sum by (host_name, deployment_environment, le) (rate(pp_amp_rtt_seconds_bucket{{{SEL}}}[$__rate_interval])))",
      H + " p95")], unit="s")
 end_row(8)
 
@@ -241,30 +243,30 @@ row("Relays")
 ts("Media relay", [(f"pp_media_relay_sessions{{{SEL}}}", H + " sessions"),
                    (f"pp_media_relay_participants{{{SEL}}}", H + " participants")])
 ts("Media relay frames",
-   [(f"sum by (host_name, direction) (rate(pp_media_relay_frames_total{{{SEL}}}[$__rate_interval]))",
+   [(f"sum by (host_name, deployment_environment, direction) (rate(pp_media_relay_frames_total{{{SEL}}}[$__rate_interval]))",
      H + " {{direction}}"),
-    (f"sum by (host_name, reason) (rate(pp_media_relay_dropped_frames_total{{{SEL}}}[$__rate_interval]))",
+    (f"sum by (host_name, deployment_environment, reason) (rate(pp_media_relay_dropped_frames_total{{{SEL}}}[$__rate_interval]))",
      H + " dropped {{reason}}")], unit="ops")
-ts("Circuit relay", [(f"sum by (host_name, state) (pp_circuit_relay_tunnels{{{SEL}}})", H + " tunnels {{state}}"),
+ts("Circuit relay", [(f"sum by (host_name, deployment_environment, state) (pp_circuit_relay_tunnels{{{SEL}}})", H + " tunnels {{state}}"),
                      (f"pp_circuit_relay_reservations{{{SEL}}}", H + " reservations")])
 end_row(8)
 ts("Relay bytes",
-   [(f"sum by (host_name) (rate(pp_media_relay_bytes_total{{{SEL}}}[$__rate_interval]))", H + " media"),
+   [(f"sum by (host_name, deployment_environment) (rate(pp_media_relay_bytes_total{{{SEL}}}[$__rate_interval]))", H + " media"),
     (f"rate(pp_circuit_relay_bytes_total{{{SEL}}}[$__rate_interval])", H + " circuit")], unit="Bps", w=12)
 ts("Relay requests",
-   [(f"sum by (host_name, result) (rate(pp_media_relay_quotes_total{{{SEL}}}[$__rate_interval]))",
+   [(f"sum by (host_name, deployment_environment, result) (rate(pp_media_relay_quotes_total{{{SEL}}}[$__rate_interval]))",
      H + " quote {{result}}"),
-    (f"sum by (host_name, op, result) (rate(pp_circuit_relay_requests_total{{{SEL}}}[$__rate_interval]))",
+    (f"sum by (host_name, deployment_environment, op, result) (rate(pp_circuit_relay_requests_total{{{SEL}}}[$__rate_interval]))",
      H + " circuit {{op}} {{result}}")], unit="ops", w=12)
 end_row(8)
 
 row("Runtime")
 ts("Owner-thread queue depth", [(f"pp_runtime_queue_depth{{{SEL}}}", H + " {{owner}}")])
 ts("Task wait p95",
-   [(f"histogram_quantile(0.95, sum by (host_name, owner, le) (rate(pp_runtime_task_wait_seconds_bucket{{{SEL}}}[$__rate_interval])))",
+   [(f"histogram_quantile(0.95, sum by (host_name, deployment_environment, owner, le) (rate(pp_runtime_task_wait_seconds_bucket{{{SEL}}}[$__rate_interval])))",
      H + " {{owner}}")], unit="s")
 ts("DHT", [(f"pp_dht_records{{{SEL}}}", H + " records"),
-           (f"sum by (host_name) (rate(pp_dht_inbound_requests_total{{{SEL}}}[$__rate_interval]))", H + " requests/s")])
+           (f"sum by (host_name, deployment_environment) (rate(pp_dht_inbound_requests_total{{{SEL}}}[$__rate_interval]))", H + " requests/s")])
 end_row(8)
 
 
