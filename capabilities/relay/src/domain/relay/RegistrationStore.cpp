@@ -31,7 +31,8 @@ CREATE TABLE IF NOT EXISTS registrations (
   registered_at_ms INTEGER NOT NULL,
   expires_at_ms INTEGER NOT NULL,
   collect_only INTEGER NOT NULL,
-  admitted_at_ms INTEGER NOT NULL DEFAULT 0
+  admitted_at_ms INTEGER NOT NULL DEFAULT 0,
+  admitted_until_ms INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS revocations (
   invitee TEXT PRIMARY KEY,
@@ -46,9 +47,10 @@ CREATE TABLE IF NOT EXISTS receipt_revokes (
 );
 )sql";
 
-/** Schema 1 to 2: what admitted a registration, and the provider receipt revokes held. */
+/** Schema 1 to 2: what admitted a registration (when, and until when), and the provider receipt revokes held. */
 constexpr const char* kSchema1To2 = R"sql(
 ALTER TABLE registrations ADD COLUMN admitted_at_ms INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE registrations ADD COLUMN admitted_until_ms INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE IF NOT EXISTS receipt_revokes (
   provider TEXT NOT NULL,
   account_id TEXT NOT NULL,
@@ -60,7 +62,7 @@ CREATE TABLE IF NOT EXISTS receipt_revokes (
 
 constexpr const char* kRegistrationColumns =
     "account_id, registration_id, public_key, kem_public_key, kem_binding, nickname, account_card, registered_at_ms, "
-    "expires_at_ms, collect_only, admitted_at_ms";
+    "expires_at_ms, collect_only, admitted_at_ms, admitted_until_ms";
 
 class Stmt {
 public:
@@ -121,6 +123,7 @@ Registration ReadRegistration(const Stmt& s) {
   r.expires_at_ms = s.ColInt(8);
   r.collect_only = s.ColInt(9) != 0;
   r.admitted_at_ms = s.ColInt(10);
+  r.admitted_until_ms = s.ColInt(11);
   return r;
 }
 
@@ -241,7 +244,7 @@ Roe<std::optional<RegistrationChallenge>> RegistrationStore::TakeChallenge(const
 Roe<void> RegistrationStore::PutRegistration(const Registration& r) {
   const std::lock_guard<std::mutex> lock(mu_);
   const std::string sql = std::string("INSERT OR REPLACE INTO registrations (") + kRegistrationColumns +
-                          ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                          ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
   Stmt s(db_, sql.c_str());
   if (!s.ok() || s.Text(1, r.account_id)
                          .Text(2, r.registration_id)
@@ -254,6 +257,7 @@ Roe<void> RegistrationStore::PutRegistration(const Registration& r) {
                          .Int(9, r.expires_at_ms)
                          .Int(10, r.collect_only ? 1 : 0)
                          .Int(11, r.admitted_at_ms)
+                         .Int(12, r.admitted_until_ms)
                          .Step() != SQLITE_DONE) {
     return DbError(db_, "cannot store a registration");
   }
@@ -288,6 +292,19 @@ Roe<void> RegistrationStore::SetCollectOnly(const std::string& account_id) {
   Stmt s(db_, "UPDATE registrations SET collect_only = 1 WHERE account_id = ?");
   if (!s.ok() || s.Text(1, account_id).Step() != SQLITE_DONE) {
     return DbError(db_, "cannot mark a registration collect-only");
+  }
+  return {};
+}
+
+Roe<void> RegistrationStore::ExtendRegistration(const std::string& account_id, const std::string& registration_id,
+                                                const int64_t expires_at_ms) {
+  const std::lock_guard<std::mutex> lock(mu_);
+  Stmt s(
+      db_,
+      "UPDATE registrations SET expires_at_ms = ? WHERE account_id = ? AND registration_id = ? AND expires_at_ms < ?");
+  if (!s.ok() || s.Int(1, expires_at_ms).Text(2, account_id).Text(3, registration_id).Int(4, expires_at_ms).Step() !=
+                     SQLITE_DONE) {
+    return DbError(db_, "cannot extend a registration");
   }
   return {};
 }

@@ -148,7 +148,8 @@ struct RelayRegistrations::State {
   }
 
   /**
-   * A receipt for `account`, issued now for 7 days and never past `until` (its registration's end), as JSON; none
+   * A receipt for `account`, issued now for 7 days and never past `until` (its registration's, or its admission's,
+   * end), as JSON; none
    * when this relay cannot sign for its owner, or what it signed would not verify (its certificate certifies another
    * signing key): the registration then answers without one, as before receipts.
    */
@@ -211,10 +212,14 @@ struct RelayRegistrations::State {
     return answer;
   }
 
-  /** What admitted an account: until when, and when what admitted it was issued. */
+  /**
+   * What admitted an account: until when, when what admitted it was issued, and the end of that (an invite's; 0 for
+   * the owner and a receipt, which renewals keep).
+   */
   struct Admission {
     int64_t expires_at = 0;
     int64_t admitted_at = 0;
+    int64_t admitted_until = 0;
   };
 
   /**
@@ -291,7 +296,8 @@ struct RelayRegistrations::State {
                                                      : RelayRefusal("invite_required", invite.error().message);
     }
     return Admission{.expires_at = std::min(now + kRegistrationLifetimeMs, invite->expires_at),
-                     .admitted_at = invite->issued_at};
+                     .admitted_at = invite->issued_at,
+                     .admitted_until = invite->expires_at};
   }
 
   RelayAnswer Register(const std::string& peer_id, const Object& body) const {
@@ -366,6 +372,7 @@ struct RelayRegistrations::State {
     registration.account_card = !card_text.empty() ? card_text : (*held ? (*held)->account_card : std::string());
     registration.registered_at_ms = *held ? (*held)->registered_at_ms : now;
     registration.admitted_at_ms = admission.admitted_at;
+    registration.admitted_until_ms = admission.admitted_until;
     registration.expires_at_ms = expires_at;
     registration.collect_only = false; // admitted again: by the owner, or a fresh invite after any revoke
     if (auto stored = store->PutRegistration(registration); !stored) {
@@ -390,7 +397,8 @@ struct RelayRegistrations::State {
 
   /**
    * `receipt` (`relay-receipt`, PROVIDER_RECEIPT.md § Calls): a fresh receipt for a registered account the owner still
-   * admits; `receipt_revoked` once the owner revoked it (its invite, or a receipt revoke held for it).
+   * admits, and its registration kept to the receipt's end (never past an invite that admitted it);
+   * `receipt_revoked` once the owner revoked it (its invite, or a receipt revoke held for it).
    */
   RelayAnswer Renew(const Object& body, const CallerKey& keys) const {
     const int64_t now = Now();
@@ -407,11 +415,20 @@ struct RelayRegistrations::State {
     if (!owner && (registration->collect_only || RevokedSince(account_id, registration->admitted_at_ms))) {
       return RelayRefusal("receipt_revoked", "this relay's owner revoked the account");
     }
-    auto receipt = IssueReceipt(account_id, registration->expires_at_ms, now);
+    // A renewal keeps the registration its receipt carries (Hongwei, 2026-12-01): a full receipt, and the registration
+    // to its end, never past an invite that admitted it.
+    const int64_t until =
+        registration->admitted_until_ms != 0 ? registration->admitted_until_ms : now + kRegistrationLifetimeMs;
+    auto receipt = IssueReceipt(account_id, until, now);
     if (!receipt) {
       return RelayError(503,
                         "this relay issues no receipts for its owner now (no signing key, or the owner's card "
                         "does not list it in owned_relays)");
+    }
+    if (const auto ends = receipt->getIf<int64_t>("expires_at")) {
+      if (auto extended = store->ExtendRegistration(account_id, registration->registration_id, *ends); !extended) {
+        return RelayError(500, extended.error().message);
+      }
     }
     RelayAnswer answer;
     answer.body.set("receipt", std::move(*receipt));

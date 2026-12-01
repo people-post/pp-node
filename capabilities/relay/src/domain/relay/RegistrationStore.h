@@ -43,6 +43,11 @@ struct Registration {
    * revoke at or after it ends the admission (pp-specs PROVIDER_RECEIPT.md § Revoke); 0 for a schema 1 registration.
    */
   int64_t admitted_at_ms = 0;
+  /**
+   * The end of what admitted it: its invite's `expires_at`; 0 for the owner and for a provider receipt, whose renewals
+   * at the registrar keep the registration (RelayRegistrations' `receipt`).
+   */
+  int64_t admitted_until_ms = 0;
   int64_t expires_at_ms = 0;
   /** The owner revoked its invite: it takes no new mail and is not renewed, its waiting mail stays (NR008). */
   bool collect_only = false;
@@ -84,6 +89,9 @@ public:
   /** Removes it when its id is `registration_id`; false when another (or none) is held. */
   Roe<bool> DeleteRegistration(const std::string& account_id, const std::string& registration_id);
   Roe<void> SetCollectOnly(const std::string& account_id);
+  /** Moves the registration `registration_id` of the account to end at `expires_at_ms` when that is later. */
+  Roe<void> ExtendRegistration(const std::string& account_id, const std::string& registration_id,
+                               int64_t expires_at_ms);
 
   /** The owner revoked `invitee`'s invite at `at_ms`: an invite issued before it no longer admits. */
   Roe<void> PutRevocation(const std::string& invitee, int64_t at_ms);

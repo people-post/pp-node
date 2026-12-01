@@ -80,10 +80,20 @@ TEST_F(RegistrationStoreTest, SchemaOneMovesToTwoKeepingItsRegistrations) {
   EXPECT_EQ((*held)->registration_id, "r1");
   EXPECT_EQ((*held)->admitted_at_ms, 0) << "unknown: any revoke ends it";
 
+  EXPECT_EQ((*held)->admitted_until_ms, 0);
+
   relay::Registration again = **held;
   again.admitted_at_ms = kNow;
+  again.admitted_until_ms = kNow + 90 * kDay;
   ASSERT_TRUE(store->PutRegistration(again));
   EXPECT_EQ((*store->GetRegistration("account:a"))->admitted_at_ms, kNow);
+  EXPECT_EQ((*store->GetRegistration("account:a"))->admitted_until_ms, kNow + 90 * kDay);
+  ASSERT_TRUE(store->ExtendRegistration("account:a", "another", kNow + 100 * kDay));
+  EXPECT_EQ((*store->GetRegistration("account:a"))->expires_at_ms, again.expires_at_ms) << "another registration's";
+  ASSERT_TRUE(store->ExtendRegistration("account:a", "r1", kNow));
+  EXPECT_EQ((*store->GetRegistration("account:a"))->expires_at_ms, again.expires_at_ms) << "never earlier";
+  ASSERT_TRUE(store->ExtendRegistration("account:a", "r1", kNow + 100 * kDay));
+  EXPECT_EQ((*store->GetRegistration("account:a"))->expires_at_ms, kNow + 100 * kDay);
   ASSERT_TRUE(store->PutReceiptRevoke({.provider = "account:p", .account_id = "account:a", .revoked_at_ms = kNow}));
   EXPECT_EQ(store->ReceiptRevokes()->size(), 1u);
 }

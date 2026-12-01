@@ -469,3 +469,36 @@ TEST_F(RelayReceiptsTest, AnInviteRevokeHereRefusesAnEarlierReceipt) {
   EXPECT_TRUE(registrations_->ReceiptRevokes().empty()) << "this relay cannot sign one";
   EXPECT_EQ(Register(friend_, WithReceipt(before)).code, "receipt_revoked");
 }
+
+// Hongwei, 2026-12-01: renewing a receipt also keeps the registration it admitted, so the app does not register again
+// after each renewal; a registration a receipt admitted ends when its newest receipt does.
+TEST_F(RelayReceiptsTest, RenewingAReceiptKeepsTheRegistrationItAdmitted) {
+  ASSERT_EQ(RegisterOwner().status, 200);
+  ASSERT_EQ(Register(friend_, WithReceipt(ProviderSigned(friend_, kNow))).status, 200);
+  ASSERT_EQ(registrations_->Find(friend_.id)->expires_at_ms, kNow + 7 * kDay);
+
+  now_ = kNow + 5 * kDay;
+  const auto renewed = Renew(friend_);
+  ASSERT_EQ(renewed.status, 200) << renewed.body.getString("error").value_or("");
+  EXPECT_EQ(Received(renewed).expires_at, now_ + 7 * kDay) << "a full receipt, not cut at the old one's end";
+
+  now_ = kNow + 7 * kDay + 1;
+  ASSERT_TRUE(registrations_->Find(friend_.id).has_value()) << "still registered past the old receipt";
+  EXPECT_TRUE(registrations_->TakesMail(friend_.id));
+  EXPECT_TRUE(std::holds_alternative<std::string>(registrations_->Keys()(friend_.id, Object{})));
+
+  now_ = kNow + 12 * kDay;
+  EXPECT_FALSE(registrations_->Find(friend_.id).has_value()) << "not renewed again: it ends with the renewed receipt";
+  EXPECT_EQ(Renew(friend_).code, "registration_expired");
+}
+
+// An invite's end still caps what a renewal keeps.
+TEST_F(RelayReceiptsTest, ARenewalNeverOutlivesTheInviteThatAdmitted) {
+  ASSERT_EQ(RegisterOwner().status, 200);
+  ASSERT_EQ(Register(friend_, WithInvite(friend_, kNow, 10 * kDay)).status, 200);
+  now_ = kNow + 6 * kDay;
+  const auto renewed = Renew(friend_);
+  ASSERT_EQ(renewed.status, 200);
+  EXPECT_EQ(Received(renewed).expires_at, kNow + 10 * kDay);
+  EXPECT_EQ(registrations_->Find(friend_.id)->expires_at_ms, kNow + 10 * kDay);
+}
