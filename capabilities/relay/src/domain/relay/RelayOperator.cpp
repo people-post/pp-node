@@ -1,7 +1,6 @@
 #include "domain/relay/RelayOperator.h"
 
 #include "domain/relay/RelayIdentity.h"
-#include "domain/relay/RelayInvite.h"
 
 #include "common/ValueJson.h"
 #include "foundation/crypto/CryptoUtil.h"
@@ -251,12 +250,16 @@ Roe<std::string> SelfCertifyRelay(const OperatorKey& key, const RelayHostKeys& k
   body.transport_key = keys.transport_typed;
   body.signing_key = keys.signing_typed;
   body.bindings = kRelayBindingAmp;
-  const std::string named = !owner.empty() ? owner : (held ? RelayOwner(*held).value_or("") : std::string());
+  const std::string named = !owner.empty() ? owner : (held ? RelayCertificateOwner(*held).value_or("") : std::string());
   if (!named.empty()) {
     if (named.rfind("account:", 0) != 0) {
       return Error("the owner is an Account ID (account:…), not " + named);
     }
-    body.ext = OwnerExtArea(named);
+    auto ext = WithRelayOwner({}, named);
+    if (!ext) {
+      return ext.error();
+    }
+    body.ext = std::move(ext.value());
   }
   auto blob = SignRelayCertificate(body, {OperatorSigner{.signer_index = 0, .secret_key = key.pair.secret_key}});
   if (!blob) {

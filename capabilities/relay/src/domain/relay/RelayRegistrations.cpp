@@ -1,14 +1,14 @@
 #include "domain/relay/RelayRegistrations.h"
 
-#include "domain/relay/RelayInvite.h"
-
 #include "common/Iso8601.h"
 #include "common/Utilities.h"
 #include "common/ValueJson.h"
 #include "foundation/crypto/CryptoUtil.h"
 #include "foundation/crypto/KemKeyBinding.h"
+#include "foundation/crypto/RelayId.h"
 #include "foundation/crypto/TypedBlob.h"
 #include "foundation/error/AppError.h"
+#include "lib/net/certificate/NodeRelayRecords.h"
 #include "lib/net/certificate/ProviderReceipt.h"
 #include "lib/net/certificate/RelayOwnership.h"
 #include "lib/people/AccountCard.h"
@@ -269,9 +269,10 @@ struct RelayRegistrations::State {
       }
       return RelayRefusal("invite_required", "an invite from this relay's owner is needed");
     }
-    auto invite = InviteFromJson(*invite_json);
-    if (!invite) {
-      return RelayRefusal("invite_required", invite.error().message);
+    // Steps 1–3 (its version, fields and signature algorithm): each refused as `invite_required`, as pp-node did before
+    // pp-cpp-core's codec.
+    if (auto read = RelayInviteFromJson(*invite_json); !read) {
+      return RelayRefusal("invite_required", read.error().message);
     }
     const auto owner = Holding(*options.owner);
     if (!owner) {
@@ -281,9 +282,17 @@ struct RelayRegistrations::State {
     if (!revoked_at) {
       return RelayError(500, revoked_at.error().message);
     }
-    if (auto refused =
-            CheckInvite(*invite, options.relay_id, *options.owner, account_id, owner->public_key, *revoked_at, now)) {
-      return *refused;
+    const auto relay_id = RelayId::Parse(options.relay_id);
+    if (!relay_id) {
+      return RelayRefusal("invite_required", "this relay's id does not parse");
+    }
+    // NODE_RELAY_RECORDS.md § Invite (NR008): the owner's key, this relay, the invitee, 90 days, now, not revoked; an
+    // unknown critical entry is "update needed".
+    auto invite =
+        ReceiveRelayInvite(*invite_json, *relay_id, *options.owner, account_id, owner->public_key, *revoked_at, now);
+    if (!invite) {
+      return AppError::IsNewerFormat(invite.error()) ? RelayRefusal("relay_upgrade_required", invite.error().message)
+                                                     : RelayRefusal("invite_required", invite.error().message);
     }
     return Admission{.expires_at = std::min(now + kRegistrationLifetimeMs, invite->expires_at),
                      .admitted_at = invite->issued_at};

@@ -4,7 +4,6 @@
 // answers as before (the contract's transition, option C).
 
 #include "domain/relay/RegistrationStore.h"
-#include "domain/relay/RelayInvite.h"
 #include "domain/relay/RelayRegistrations.h"
 
 #include "common/ValueJson.h"
@@ -15,6 +14,7 @@
 #include "foundation/crypto/TypedBlob.h"
 #include "lib/net/RegistrationSignPayload.h"
 #include "lib/net/RelaySignBytes.h"
+#include "lib/net/certificate/NodeRelayRecords.h"
 #include "lib/net/certificate/ProviderReceipt.h"
 #include "lib/net/certificate/RelayCertificate.h"
 #include "lib/net/certificate/RelayOwnership.h"
@@ -172,14 +172,13 @@ protected:
     return Register(owner_, extra);
   }
   Object WithInvite(const Account& invitee, const int64_t issued_at, const int64_t lasts = 90 * kDay) {
-    relay::RelayInvite invite;
-    invite.relay_id = relay_id_.ToString();
-    invite.provider = owner_.id;
-    invite.invitee_account_id = invitee.id;
-    invite.issued_at = issued_at;
-    invite.expires_at = issued_at + lasts;
+    RelayInvite invite{.relay_id = relay_id_,
+                       .provider = owner_.id,
+                       .invitee_account_id = invitee.id,
+                       .issued_at = issued_at,
+                       .expires_at = issued_at + lasts};
     Object extra;
-    extra.set("invite", relay::InviteToJson(relay::SignInvite(invite, owner_.signing.secret_key).value()));
+    extra.set("invite", RelayInviteToJson(SignRelayInvite(invite, RawSigner(owner_.signing.secret_key)).value()));
     return extra;
   }
   relay::RelayAnswer Renew(const Account& account) {

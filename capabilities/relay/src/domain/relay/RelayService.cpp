@@ -1,7 +1,6 @@
 #include "domain/relay/RelayService.h"
 
 #include "domain/relay/RelayIdentity.h"
-#include "domain/relay/RelayInvite.h"
 #include "domain/relay/RelayOperator.h"
 
 #include "common/Utilities.h"
@@ -43,7 +42,7 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
   calls_.Add("relay_identity", [certificate = certificate_](const std::string&, const Object&) {
     return RelayIdentityAnswer(certificate.get());
   });
-  owner_ = certificate_ ? RelayOwner(*certificate_) : std::nullopt;
+  owner_ = certificate_ ? RelayCertificateOwner(*certificate_) : std::nullopt;
   auto store = RegistrationStore::Open(options.work_dir, options.clock);
   if (!store) {
     return store.error();

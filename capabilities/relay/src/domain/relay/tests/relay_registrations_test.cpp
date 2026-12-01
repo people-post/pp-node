@@ -2,7 +2,6 @@
 // by its certificate, without an invite; every other account with one the owner signed; the owner's revoke leaves the
 // invitee collect-only until a newer invite.
 
-#include "domain/relay/RelayInvite.h"
 #include "domain/relay/RelayRegistrations.h"
 
 #include "common/ValueJson.h"
@@ -13,7 +12,9 @@
 #include "foundation/crypto/TypedBlob.h"
 #include "lib/net/RegistrationSignPayload.h"
 #include "lib/net/RelaySignBytes.h"
+#include "lib/net/certificate/NodeRelayRecords.h"
 #include "lib/net/certificate/RelayCertificate.h"
+#include "lib/net/certificate/RelayOwnership.h"
 
 #include <gtest/gtest.h>
 #include <sodium.h>
@@ -89,7 +90,7 @@ protected:
     return router_.Route("QmCaller", {text.begin(), text.end()});
   }
   /** register_start, then register signed by `account`, with `invite` when given. */
-  relay::RelayAnswer Register(const Account& account, const std::optional<relay::RelayInvite>& invite = {}) {
+  relay::RelayAnswer Register(const Account& account, const std::optional<RelayInvite>& invite = {}) {
     Object start;
     start.set("public_key", account.public_key);
     start.set("kem_public_key_b64", account.kem);
@@ -103,20 +104,25 @@ protected:
     body.set("kem_public_key_b64", account.kem);
     body.set("nickname", "n");
     if (invite) {
-      body.set("invite", relay::InviteToJson(*invite));
+      body.set("invite", RelayInviteToJson(*invite));
     }
     Envelope(body, now_,
              account.Sign(BuildRegistrationSignBytes(kAudience, challenge, account.public_key, account.kem, now_)));
     return Call("register", body);
   }
-  relay::RelayInvite Invite(const Account& invitee, const int64_t issued_at, const int64_t lasts = 90 * kDay) {
-    relay::RelayInvite invite;
-    invite.relay_id = relay_id_;
+  RelayInvite Invite(const Account& invitee, const int64_t issued_at, const int64_t lasts = 90 * kDay) {
+    RelayInvite invite;
+    invite.relay_id = RelayId::Parse(relay_id_).value();
     invite.provider = owner_.id;
     invite.invitee_account_id = invitee.id;
     invite.issued_at = issued_at;
     invite.expires_at = issued_at + lasts;
-    return relay::SignInvite(invite, owner_.signing.secret_key).value();
+    const ByteVector secret = owner_.signing.secret_key;
+    return SignRelayInvite(invite,
+                           [secret](const ByteVector& bytes) -> Roe<std::string> {
+                             return Base64Encode(SignTyped(secret, bytes).value());
+                           })
+        .value();
   }
   relay::RelayAnswer RevokeInvite(const Account& by, const Account& invitee, const int64_t delete_mail) {
     Object body;
@@ -265,9 +271,56 @@ TEST_F(RelayRegistrationsTest, WithoutAnOwnerOrACertificateNobodyRegisters) {
   EXPECT_EQ(Call("register_start", start).code, "relay_identity_unavailable");
 }
 
+// projects/node-relay NR011: the invite moved onto pp-cpp-core's codec (NODE_RELAY_RECORDS.md § Invite) with the same
+// bytes, so an invite the owner's app signed for pp-node's own encoding (#13) still admits. The hex is what that
+// encoding signed for this relay (operator 0x41), owner 0x01 and invitee 0x02, issued kNow for 90 days: with an empty
+// area, and with one unknown non-critical entry (0x0042, ca fe).
+TEST_F(RelayRegistrationsTest, AnInviteSignedBeforeCoresCodecStillAdmits) {
+  constexpr char kEmptyArea[] =
+      "70702d62726f777365723a72656c61792d696e7669746500011ed3b60aa26fcba655a95fa8dc0aa57da5f0fbe5caf9d152e1"
+      "9a90760cccf9a900000000000000336163636f756e743a6a42767446385a6f6b7153454364475570396a2d6b596466794453"
+      "63566844702d77345277425f5838383800000000000000336163636f756e743a45735565534477467967766678447a4e5832"
+      "304c716177546e612d4465534c723375725755724379776838000001a2340d0c00000001a4038964000000000000000000";
+  constexpr char kOneEntry[] =
+      "70702d62726f777365723a72656c61792d696e7669746500011ed3b60aa26fcba655a95fa8dc0aa57da5f0fbe5caf9d152e1"
+      "9a90760cccf9a900000000000000336163636f756e743a6a42767446385a6f6b7153454364475570396a2d6b596466794453"
+      "63566844702d77345277425f5838383800000000000000336163636f756e743a45735565534477467967766678447a4e5832"
+      "304c716177546e612d4465534c723375725755724379776838000001a2340d0c00000001a403896400000000000000000800"
+      "4200000002cafe";
+  ASSERT_EQ(relay_id_, "relay:HtO2CqJvy6ZVqV-o3AqlfaXw--XK-dFS4ZqQdgzM-ak");
+  RelayInvite invite = Invite(friend_, kNow);
+  EXPECT_EQ(BytesToHex(RelayInviteSignedBytes(invite)), kEmptyArea);
+  invite.ext = pp::ExtArea::FromEntries({pp::ExtArea::Entry{.type = 0x0042, .value = {0xca, 0xfe}}}).value();
+  EXPECT_EQ(BytesToHex(RelayInviteSignedBytes(invite)), kOneEntry);
+
+  // The JSON as pp-node's InviteToJson wrote it, signed over those bytes.
+  Object old;
+  old.set("invite_version", int64_t{1});
+  old.set("relay_id", relay_id_);
+  old.set("provider", owner_.id);
+  old.set("invitee_account_id", friend_.id);
+  old.set("issued_at", kNow);
+  old.set("expires_at", kNow + 90 * kDay);
+  old.set("signature", owner_.Sign(HexToBytes(kEmptyArea).value()));
+  ASSERT_EQ(Register(owner_).status, 200);
+  Object start;
+  start.set("public_key", friend_.public_key);
+  start.set("kem_public_key_b64", friend_.kem);
+  const std::string challenge = Call("register_start", start).body.getString("challenge").value_or("");
+  Object body;
+  body.set("challenge", challenge);
+  body.set("public_key", friend_.public_key);
+  body.set("kem_public_key_b64", friend_.kem);
+  body.set("invite", old);
+  Envelope(body, now_,
+           friend_.Sign(BuildRegistrationSignBytes(kAudience, challenge, friend_.public_key, friend_.kem, now_)));
+  const auto answer = Call("register", body);
+  EXPECT_EQ(answer.status, 200) << answer.body.getString("error").value_or("");
+}
+
 TEST(RelayOwnerTest, TheOwnerEntryReadsBack) {
   RelayCertificate certificate;
-  certificate.body.ext = relay::OwnerExtArea("account:abc");
-  EXPECT_EQ(relay::RelayOwner(certificate), "account:abc");
-  EXPECT_FALSE(relay::RelayOwner(RelayCertificate{}).has_value());
+  certificate.body.ext = WithRelayOwner({}, "account:abc").value();
+  EXPECT_EQ(RelayCertificateOwner(certificate), "account:abc");
+  EXPECT_FALSE(RelayCertificateOwner(RelayCertificate{}).has_value());
 }

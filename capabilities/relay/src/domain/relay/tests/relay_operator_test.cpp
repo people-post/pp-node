@@ -1,5 +1,4 @@
 #include "domain/relay/RelayIdentity.h"
-#include "domain/relay/RelayInvite.h"
 #include "domain/relay/RelayOperator.h"
 #include "domain/relay/RelayOperatorCommand.h"
 
@@ -7,6 +6,7 @@
 #include "foundation/crypto/CryptoUtil.h"
 #include "foundation/crypto/MlDsa.h"
 #include "foundation/crypto/TypedBlob.h"
+#include "lib/net/certificate/RelayOwnership.h"
 
 #include "crypto/PeerId.h"
 
@@ -187,10 +187,10 @@ TEST_F(RelayOperatorTest, SelfCertifyNamesTheOwnerAndTheNextCertificateKeepsIt) 
   EXPECT_EQ(Run({"self-certify", "--operator-key", key, "--owner", "bob"}), 1) << "not an Account ID";
   ASSERT_EQ(Run({"self-certify", "--operator-key", key, "--owner", "account:owner"}), 0) << err_.str();
   EXPECT_NE(out_.str().find("Its owner is account:owner"), std::string::npos) << out_.str();
-  EXPECT_EQ(relay::RelayOwner(*Installed()), "account:owner");
+  EXPECT_EQ(RelayCertificateOwner(*Installed()), "account:owner");
   ASSERT_EQ(Run({"self-certify", "--operator-key", key}), 0) << err_.str();
   EXPECT_EQ(Installed()->body.sequence, 2u);
-  EXPECT_EQ(relay::RelayOwner(*Installed()), "account:owner") << "kept";
+  EXPECT_EQ(RelayCertificateOwner(*Installed()), "account:owner") << "kept";
 }
 
 // pp-specs PROVIDER_RECEIPT.md § Who signs: the relay signs its owner's receipts with the signing key its certificate
