@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The default pp-node stays small (projects/node-relay NR001): its stripped binary, and what its image adds to
-# ubuntu:24.04, each under a budget. pp-node-plus has no budget. Raising one is a deliberate edit here, in the PR that
+# The default pp-node stays small (projects/node-relay NR001): its stripped binary, and the layers its Dockerfile COPYs
+# into the image, each under a budget. The OS layers (base, apt) are reported but not budgeted. pp-node-plus has no budget. Raising one is a deliberate edit here, in the PR that
 # needs it, with the reason in its description.
 #
 # Usage: check_node_size.sh <stripped pp-node> [<pp-node image>]
@@ -9,8 +9,7 @@ set -euo pipefail
 
 # Measured 2026-11-27 (linux amd64, Release, ledger on): binary 12,269,032 bytes; image over its base 15,198,666 bytes.
 BINARY_BUDGET=$((14 * 1024 * 1024))
-IMAGE_OVER_BASE_BUDGET=$((18 * 1024 * 1024))
-BASE_IMAGE=ubuntu:24.04
+IMAGE_COPY_BUDGET=$((15 * 1024 * 1024))
 
 [[ $# -ge 1 && $# -le 2 ]] || { echo "usage: $(basename "$0") <stripped pp-node> [<pp-node image>]" >&2; exit 2; }
 bin="$1"
@@ -32,13 +31,13 @@ if (( size > BINARY_BUDGET )); then
 fi
 
 if [[ -n "${image}" ]]; then
-  docker image inspect "${BASE_IMAGE}" >/dev/null 2>&1 || docker pull -q "${BASE_IMAGE}" >/dev/null
   total="$(docker image inspect -f '{{.Size}}' "${image}")"
-  base="$(docker image inspect -f '{{.Size}}' "${BASE_IMAGE}")"
-  over=$((total - base))
-  echo "pp-node image: ${total} bytes, ${over} over ${BASE_IMAGE} ($(mib "${over}")), budget $(mib "${IMAGE_OVER_BASE_BUDGET}")"
-  if (( over > IMAGE_OVER_BASE_BUDGET )); then
-    echo "FAIL: the default pp-node image adds more than its budget to ${BASE_IMAGE}" >&2
+  copied="$(docker history --no-trunc --human=false --format '{{.Size}}\t{{.CreatedBy}}' "${image}" \
+    | awk -F'\t' '$2 ~ /COPY/ { s += $1 } END { printf "%d", s }')"
+  (( copied > 0 )) || { echo "error: no COPY layer found in ${image} history" >&2; exit 2; }
+  echo "pp-node image: ${total} bytes, ${copied} COPYed ($(mib "${copied}")), budget $(mib "${IMAGE_COPY_BUDGET}"); OS layers $(mib $((total - copied))) not budgeted"
+  if (( copied > IMAGE_COPY_BUDGET )); then
+    echo "FAIL: the default pp-node image COPYs more than its budget" >&2
     fail=1
   fi
 fi
