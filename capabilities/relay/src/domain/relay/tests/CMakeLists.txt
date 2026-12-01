@@ -8,7 +8,8 @@ add_executable(pp_browser_domain_relay_test
   relay_registrations_test.cpp
   relay_service_test.cpp
   relay_settings_test.cpp
-  relay_signed_call_test.cpp)
+  relay_signed_call_test.cpp
+  relay_upkeep_test.cpp)
 target_link_libraries(pp_browser_domain_relay_test PRIVATE
   pp_domain_relay
   pp_mesh_testing

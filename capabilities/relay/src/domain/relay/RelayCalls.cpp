@@ -1,6 +1,7 @@
 #include "domain/relay/RelayCalls.h"
 
 #include "common/ValueJson.h"
+#include "common/metrics/MetricsRegistry.h"
 
 #include <string_view>
 #include <utility>
@@ -43,6 +44,14 @@ int StatusOf(const std::string_view code) {
     }
   }
   return 400;
+}
+
+/** Counts one answered call by its op (one this relay serves, else "unknown") and whether it was accepted. */
+void CountCall(const std::string& op, const RelayAnswer& answer) {
+  MetricsRegistry::Global()
+      .Counter("pp_relay_calls_total", "Relay protocol calls answered, by call and outcome",
+               {{"op", op}, {"outcome", answer.status >= 200 && answer.status < 300 ? "ok" : "refused"}})
+      .Inc();
 }
 
 } // namespace
@@ -95,7 +104,9 @@ std::optional<RelayAnswer> RelayCallRouter::RouteMaybeHeld(
     if (const auto it = held_.find(op); it != held_.end()) {
       static const Object kNoBody;
       const Object* body = request->getObject("body");
-      return it->second(peer_id, body ? *body : kNoBody, open_stream());
+      auto answer = it->second(peer_id, body ? *body : kNoBody, open_stream());
+      CountCall(op, answer ? *answer : RelayAnswer{});
+      return answer;
     }
   }
   return Route(peer_id, frame);
@@ -104,19 +115,27 @@ std::optional<RelayAnswer> RelayCallRouter::RouteMaybeHeld(
 RelayAnswer RelayCallRouter::Route(const std::string& peer_id, const std::vector<uint8_t>& frame) const {
   const auto request = TryParseObject(std::string(frame.begin(), frame.end()));
   if (!request) {
-    return RelayRefusal("relay_upgrade_required", "the request is not a JSON object");
+    RelayAnswer answer = RelayRefusal("relay_upgrade_required", "the request is not a JSON object");
+    CountCall("unknown", answer);
+    return answer;
   }
   const auto op = request->getString("op");
   if (!op || op->empty()) {
-    return RelayRefusal("relay_upgrade_required", "the request names no op");
+    RelayAnswer answer = RelayRefusal("relay_upgrade_required", "the request names no op");
+    CountCall("unknown", answer);
+    return answer;
   }
   const auto it = handlers_.find(*op);
   if (it == handlers_.end()) {
-    return RelayRefusal("relay_upgrade_required", "this relay does not serve " + *op);
+    RelayAnswer answer = RelayRefusal("relay_upgrade_required", "this relay does not serve " + *op);
+    CountCall("unknown", answer);
+    return answer;
   }
   static const Object kNoBody;
   const Object* body = request->getObject("body");
-  return it->second(peer_id, body ? *body : kNoBody);
+  RelayAnswer answer = it->second(peer_id, body ? *body : kNoBody);
+  CountCall(*op, answer);
+  return answer;
 }
 
 } // namespace pbr::relay

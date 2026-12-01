@@ -1,12 +1,14 @@
 #pragma once
 
 #include "domain/relay/RelayCalls.h"
+#include "domain/relay/Periodic.h"
 #include "domain/relay/RelayEndpoint.h"
 #include "domain/relay/RelayRegistrations.h"
 #include "domain/relay/RelaySettings.h"
 #include "lib/net/certificate/RelayCertificate.h"
 #include "mesh/host/MeshHost.h"
 #include "common/Error.h"
+#include "common/metrics/MetricsRegistry.h"
 
 #include <cstdint>
 #include <functional>
@@ -92,6 +94,9 @@ private:
   std::optional<std::string> owner_;
   std::string audience_;
   std::unique_ptr<RelayRegistrations> registrations_;
+  std::shared_ptr<RegistrationStore> registration_store_;
+  Periodic upkeep_;
+  ScopedMetricsCollector metrics_;
 };
 
 } // namespace pbr::relay

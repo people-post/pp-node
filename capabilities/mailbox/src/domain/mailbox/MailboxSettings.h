@@ -27,7 +27,11 @@ struct MailboxSettings {
   int64_t max_records = 1000;
   /** `max_bytes` / PP_NODE_MAILBOX_MAX_BYTES: bytes waiting per account (the sealed records' sizes). */
   int64_t max_bytes = 16 * 1024 * 1024;
+  /** `max_total_bytes` / PP_NODE_MAILBOX_MAX_TOTAL_BYTES: bytes waiting in every mailbox together (the node's budget). */
+  int64_t max_total_bytes = int64_t{1024} * 1024 * 1024;
 
+  static constexpr int64_t kMinTotalBytes = 1024 * 1024;
+  static constexpr int64_t kMaxTotalBytesCap = int64_t{1024} * 1024 * 1024 * 1024;
   static constexpr int64_t kMaxRetentionDays = 30; // the HTTPS relay's longest
   static constexpr int64_t kMaxRecordsCap = 1'000'000;
   static constexpr int64_t kMinBytes = 256 * 1024; // one sealed record of the largest size (128 KiB) and room
@@ -41,7 +45,7 @@ struct MailboxSettings {
    */
   static Roe<MailboxSettings> Read(const Object* section, const Env& env, std::vector<std::string>* unknown = nullptr);
 
-  /** "on, keeps 7 days, 1000 records / 16 MiB per account" (for the start log). */
+  /** "on, keeps 7 days, 1000 records / 16 MiB per account, 1024 MiB in all" (for the start log). */
   std::string Describe() const;
 };
 

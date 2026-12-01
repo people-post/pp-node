@@ -131,7 +131,8 @@ a private folder)
 the node's other settings have (`node.mailbox.retention_days`, `max_records`, `max_bytes`; `PP_NODE_MAILBOX_<KEY>`
 since the 2026-11-29 split, node-services SV007),
 defaulting to: records kept 7 days, at most 30 (a sender's shorter `ttl_s`, or `urgent`, sooner); at most 1,000
-records and 16 MiB per account; a node-wide budget from `mesh.capacity`. The relay is off until `node.relay.enabled`
+records and 16 MiB per account; a node-wide budget from `mesh.capacity` (*as built, 2026-12-01: a setting of its own,
+`node.mailbox.max_total_bytes`, 1 GiB by default, since `mesh.capacity` counts links and calls, not storage*). The relay is off until `node.relay.enabled`
 (a node never keeps mail for accounts unasked, whichever build it is). Its store keeps metadata (who sent to whom,
 streams, times) plain, as the HTTPS relay's database does, in a folder only the node's user can read; bodies are
 sealed end to end, and the privacy statement says what an operator's disk holds. Past a limit the relay answers `busy`,
