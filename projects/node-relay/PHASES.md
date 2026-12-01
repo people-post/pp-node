@@ -10,7 +10,7 @@ Ordering only; status lives in [CURRENT_STATE.md](CURRENT_STATE.md). Design: [DE
       add-on (empty); CI checks that the default `pp-node` links no add-on, and the default image's size
 - [ ] **NR3** The mailbox on `pp-node-plus`: registration, send, poll, ack, clear and `watch` over `/pp/rpc/relay/1.0.0`;
       certificate v2 and `relay-identity` over Amp; admission by invite, the owner's revoke and the collect-only
-      period (NR008); a small store with NR007's limits, each a setting,
+      period (NR008); the owner's registrar: provider receipts and their revoke (PROVIDER_RECEIPT.md); a small store with NR007's limits, each a setting,
       reported in `relay-identity`;
       `/metrics` and the load level; the relay protocol's server checks against pp-specs' vectors
 - [ ] **NR4** The app: the Amp binding (a client per relay, `watch` while connected); `amp_relays` and `delivery` in our card;

@@ -1,7 +1,7 @@
 #include "domain/relay/RelayOperatorCommand.h"
 
 #include "domain/relay/RelayIdentity.h"
-#include "domain/relay/RelayInvite.h"
+#include "lib/net/certificate/RelayOwnership.h"
 #include "domain/relay/RelayOperator.h"
 
 #include "common/ValueJson.h"
@@ -82,7 +82,7 @@ void SayInstalled(const InstalledCertificate& installed, const std::string& rela
   out << "Installed certificate " << installed.certificate->body.sequence << " of relay "
       << installed.certificate->relay_id.ToString() << " as "
       << (fs::path(relay_dir) / kRelayCertificateFileName).string() << ".\n";
-  if (const auto owner = RelayOwner(*installed.certificate)) {
+  if (const auto owner = RelayCertificateOwner(*installed.certificate)) {
     out << "Its owner is " << *owner << ": that account registers without an invite and invites the others.\n";
   } else {
     out << "It names no owner, so the relay admits no one (self-certify --owner account:…).\n";

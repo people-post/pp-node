@@ -1,7 +1,6 @@
 #include "domain/relay/RelayOperator.h"
 
 #include "domain/relay/RelayIdentity.h"
-#include "domain/relay/RelayInvite.h"
 
 #include "common/ValueJson.h"
 #include "foundation/crypto/CryptoUtil.h"
@@ -14,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <sstream>
 #include <system_error>
 
@@ -146,40 +146,78 @@ Roe<OperatorKey> CreateOperatorKeyFile(const std::string& path) {
   return key;
 }
 
+namespace {
+
+/** `<relay_dir>/signing.seed`'s key: none when the file is missing. */
+Roe<std::optional<OperatorKey>> ReadSigningSeed(const std::string& path) {
+  std::error_code ec;
+  if (!fs::exists(path, ec)) {
+    return std::optional<OperatorKey>{};
+  }
+  auto text = ReadText(path);
+  if (!text) {
+    return Error("relay signing key: " + text.error().message);
+  }
+  std::string b64;
+  for (const char c : *text) {
+    if (!std::isspace(static_cast<unsigned char>(c))) {
+      b64 += c;
+    }
+  }
+  auto decoded = Base64Decode(b64);
+  if (!decoded) {
+    return Error("relay signing key: " + path + " is not a base64 seed");
+  }
+  auto key = KeyFromSeed(std::move(*decoded));
+  if (!key) {
+    return Error("relay signing key: " + path + ": " + key.error().message);
+  }
+  return std::optional<OperatorKey>{std::move(*key)};
+}
+
+} // namespace
+
 Roe<ByteVector> LoadOrCreateRelaySigningKey(const std::string& relay_dir) {
   if (auto made = EnsureRelayDir(relay_dir); !made) {
     return Error("relay signing key: " + made.error().message);
   }
   const std::string path = (fs::path(relay_dir) / kRelaySigningSeedFileName).string();
-  std::error_code ec;
-  ByteVector seed;
-  if (fs::exists(path, ec)) {
-    auto text = ReadText(path);
-    if (!text) {
-      return Error("relay signing key: " + text.error().message);
-    }
-    std::string b64;
-    for (const char c : *text) {
-      if (!std::isspace(static_cast<unsigned char>(c))) {
-        b64 += c;
-      }
-    }
-    auto decoded = Base64Decode(b64);
-    if (!decoded) {
-      return Error("relay signing key: " + path + " is not a base64 seed");
-    }
-    seed = std::move(*decoded);
-  } else {
-    seed = FreshSeed();
-    if (auto written = WriteWhole(path, Base64Encode(seed) + "\n", kPrivate); !written) {
-      return Error("relay signing key: " + written.error().message);
-    }
+  auto held = ReadSigningSeed(path);
+  if (!held) {
+    return held.error();
   }
-  auto key = KeyFromSeed(std::move(seed));
+  if (*held) {
+    return (*held)->typed_public_key;
+  }
+  auto key = KeyFromSeed(FreshSeed());
   if (!key) {
-    return Error("relay signing key: " + path + ": " + key.error().message);
+    return Error("relay signing key: " + key.error().message);
+  }
+  if (auto written = WriteWhole(path, Base64Encode(key->seed) + "\n", kPrivate); !written) {
+    return Error("relay signing key: " + written.error().message);
   }
   return key->typed_public_key;
+}
+
+Roe<std::optional<OperatorKey>> ReadRelaySigningKey(const std::string& relay_dir) {
+  return ReadSigningSeed((fs::path(relay_dir) / kRelaySigningSeedFileName).string());
+}
+
+Roe<ProviderBytesSigner> RelayReceiptSigner(const std::string& relay_dir, const RelayCertificate& certificate) {
+  auto key = ReadRelaySigningKey(relay_dir);
+  if (!key) {
+    return key.error();
+  }
+  if (!*key || (*key)->typed_public_key != certificate.body.signing_key) {
+    return ProviderBytesSigner{};
+  }
+  return ProviderBytesSigner([secret = (*key)->pair.secret_key](const ByteVector& bytes) -> Roe<std::string> {
+    auto signature = MlDsa::Sign(secret, bytes);
+    if (!signature) {
+      return signature.error();
+    }
+    return Base64Encode(*signature);
+  });
 }
 
 Object OperatorRequest(const RelayHostKeys& keys) {
@@ -212,12 +250,16 @@ Roe<std::string> SelfCertifyRelay(const OperatorKey& key, const RelayHostKeys& k
   body.transport_key = keys.transport_typed;
   body.signing_key = keys.signing_typed;
   body.bindings = kRelayBindingAmp;
-  const std::string named = !owner.empty() ? owner : (held ? RelayOwner(*held).value_or("") : std::string());
+  const std::string named = !owner.empty() ? owner : (held ? RelayCertificateOwner(*held).value_or("") : std::string());
   if (!named.empty()) {
     if (named.rfind("account:", 0) != 0) {
       return Error("the owner is an Account ID (account:…), not " + named);
     }
-    body.ext = OwnerExtArea(named);
+    auto ext = WithRelayOwner({}, named);
+    if (!ext) {
+      return ext.error();
+    }
+    body.ext = std::move(ext.value());
   }
   auto blob = SignRelayCertificate(body, {OperatorSigner{.signer_index = 0, .secret_key = key.pair.secret_key}});
   if (!blob) {

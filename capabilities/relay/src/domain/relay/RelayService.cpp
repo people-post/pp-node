@@ -1,7 +1,6 @@
 #include "domain/relay/RelayService.h"
 
 #include "domain/relay/RelayIdentity.h"
-#include "domain/relay/RelayInvite.h"
 #include "domain/relay/RelayOperator.h"
 
 #include "common/Utilities.h"
@@ -43,7 +42,7 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
   calls_.Add("relay_identity", [certificate = certificate_](const std::string&, const Object&) {
     return RelayIdentityAnswer(certificate.get());
   });
-  owner_ = certificate_ ? RelayOwner(*certificate_) : std::nullopt;
+  owner_ = certificate_ ? RelayCertificateOwner(*certificate_) : std::nullopt;
   auto store = RegistrationStore::Open(options.work_dir, options.clock);
   if (!store) {
     return store.error();
@@ -54,9 +53,21 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
   registration_options.relay_id = certificate_ ? certificate_->relay_id.ToString() : std::string();
   registration_options.owner = owner_;
   registration_options.clock = options.clock;
+  registration_options.certificate = certificate_;
+  // The relay signs its owner's receipts with the signing key its certificate certifies (PROVIDER_RECEIPT.md § Who
+  // signs); another key, or none, signs nothing.
+  if (certificate_) {
+    auto sign = RelayReceiptSigner(options.work_dir, *certificate_);
+    if (!sign) {
+      return sign.error();
+    }
+    signs_receipts_ = static_cast<bool>(*sign);
+    registration_options.sign = std::move(*sign);
+  }
   registration_store_ = std::shared_ptr<RegistrationStore>(std::move(*store));
   registrations_ = std::make_unique<RelayRegistrations>(registration_store_, std::move(registration_options));
-  // Upkeep: challenges and registrations past their time go every few minutes, not only at the next start.
+  // Upkeep: challenges, registrations and receipt revokes past their time go every few minutes, not only at the next
+  // start.
   upkeep_.Start(std::chrono::minutes(10), [store = registration_store_]() { (void)store->Expire(); });
   metrics_ = ScopedMetricsCollector(MetricsRegistry::Global(), [store = registration_store_](MetricsRegistry& r) {
     if (const auto count = store->CountRegistrations()) {
@@ -93,6 +104,7 @@ void RelayService::Stop() {
   started_ = false;
   metrics_.Reset();
   upkeep_.Stop();
+  signs_receipts_ = false;
   registrations_.reset();
   registration_store_.reset();
   owner_.reset();

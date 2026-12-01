@@ -39,7 +39,10 @@ namespace pbr::relay {
 class RelayService {
 public:
   struct Options {
-    /** The role's own directory (registrations, invites): `<profile dir>/relay`. Nothing is written there yet. */
+    /**
+     * The role's own directory: `<profile dir>/relay` (its registrations, its certificate and signing key as `pp-node
+     * operator` puts them there).
+     */
     std::string work_dir;
     RelaySettings settings;
     /**
@@ -79,6 +82,11 @@ public:
   /** Who is registered here, for the services it serves (their callers' keys, who takes mail); null until Start. */
   const RelayRegistrations* Registrations() const { return registrations_.get(); }
   RelayRegistrations* Registrations() { return registrations_.get(); }
+  /**
+   * It holds the signing key its certificate certifies (`<work_dir>/signing.seed`), so it can sign its owner's
+   * provider receipts (pp-specs PROVIDER_RECEIPT.md); it issues them once the owner's card lists it in `owned_relays`.
+   */
+  bool SignsReceipts() const { return signs_receipts_; }
   /** Why the role ended on its own; none while it runs (or when it did not start). */
   std::optional<std::string> Failure() const;
 
@@ -86,6 +94,7 @@ private:
   void Advertise(std::vector<std::string> protocols);
 
   bool started_ = false;
+  bool signs_receipts_ = false;
   mesh::MeshHost* mesh_ = nullptr;
   Options options_;
   RelayCallRouter calls_;
