@@ -96,7 +96,8 @@ files are pp-specs [`contracts/relay/OPERATOR_FILES.md`](https://github.com/peop
 **Provider receipts.** The relay's signing key (`<profile dir>/relay/signing.seed`, made by `request` or
 `self-certify`) signs its owner's provider receipts (pp-specs [`contracts/relay/PROVIDER_RECEIPT.md`](https://github.com/people-post/pp-specs/blob/main/contracts/relay/PROVIDER_RECEIPT.md)) when the certificate certifies it and the
 owner's account card, registered at the relay, lists the relay in `owned_relays`; the start log says whether it can.
-Otherwise registration answers without a receipt, as before. Nothing to configure.
+Otherwise registration answers without a receipt, as before, and a renewal `registrar_unavailable`. Nothing to
+configure.
 
 
 ## pp-node relay identity

@@ -85,10 +85,13 @@ Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR00
 - **Provider receipts: the relay as its owner's registrar** (2026-12-01; pp-specs PROVIDER_RECEIPT.md, node-services
   NS016, the VPN preparation's step 3): pp-cpp-core v0.4.0, pp-specs v1.2.0. With a signing key its certificate
   certifies (`signing.seed`) and its owner's card listing it in `owned_relays`, `register` also answers a receipt
-  (7 days, every service, never past the registration), `receipt` renews it (`receipt_revoked` once revoked), and the
+  (7 days, every service, never past the registration), `receipt` renews it and keeps the registration to the new
+  receipt's end, never past an invite that admitted it (Hongwei 2026-12-01: the app does not register again after a
+  renewal; `receipt_revoked` once revoked; `registrar_unavailable`, 503, while the relay cannot sign), and the
   owner's `invite-revoke` also issues the receipt revoke (answered as `receipt_revoke`, kept 30 days). As a service of
   its owner, `register` takes a receipt in place of an invite (the contract's codes), and `receipt-revoke` takes the
-  owner's revokes from anyone, ending the account as an invite-revoke does. Without ownership both ways every call
+  owner's revokes from anyone (the body is the record itself), ending the account as an invite-revoke does, invite-
+  admitted registrations too (collect-only, mail kept; Hongwei 2026-12-01). Without ownership both ways every call
   answers as before (the transition, option C). Invites use core's NR011 codec (the same bytes), and one from a newer
   app answers `relay_upgrade_required`. `registrations.db` is schema 2 (from 1 in place).
 
