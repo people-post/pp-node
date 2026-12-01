@@ -286,6 +286,7 @@ TEST_F(RelayReceiptsTest, WithoutOwnershipBothWaysRegistrationAnswersAsBefore) {
   ASSERT_EQ(not_listed.status, 200);
   EXPECT_EQ(not_listed.body.getObject("receipt"), nullptr) << "the owner's card does not list the relay";
   const auto renewed = Renew(owner_);
+  EXPECT_EQ(renewed.code, "registrar_unavailable") << "temporary: the owner's card may list the relay later";
   EXPECT_EQ(renewed.status, 503);
   EXPECT_EQ(renewed.body.getObject("receipt"), nullptr);
 
@@ -296,6 +297,9 @@ TEST_F(RelayReceiptsTest, WithoutOwnershipBothWaysRegistrationAnswersAsBefore) {
   const auto invited = Register(friend_, WithInvite(friend_, kNow));
   ASSERT_EQ(invited.status, 200) << "invites admit as before";
   EXPECT_EQ(invited.body.getObject("receipt"), nullptr);
+  const auto no_key = Renew(friend_);
+  EXPECT_EQ(no_key.code, "registrar_unavailable");
+  EXPECT_EQ(no_key.status, 503);
 }
 
 TEST_F(RelayReceiptsTest, ARenewIsAFreshReceiptForAnAccountStillAdmitted) {

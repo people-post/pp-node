@@ -42,6 +42,8 @@ int StatusOf(const std::string_view code) {
       {"invalid_receipt", 401},
       {"receipt_revoked", 403},
       {"invalid_revoke", 400},
+      // The registrar cannot sign for its provider now (Hongwei, 2026-12-01): temporary, as relay_identity_unavailable.
+      {"registrar_unavailable", 503},
       {"busy", 503},
   };
   for (const Row& row : kTable) {

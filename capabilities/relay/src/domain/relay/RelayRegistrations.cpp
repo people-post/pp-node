@@ -398,7 +398,8 @@ struct RelayRegistrations::State {
   /**
    * `receipt` (`relay-receipt`, PROVIDER_RECEIPT.md § Calls): a fresh receipt for a registered account the owner still
    * admits, and its registration kept to the receipt's end (never past an invite that admitted it);
-   * `receipt_revoked` once the owner revoked it (its invite, or a receipt revoke held for it).
+   * `receipt_revoked` once the owner revoked it (its invite, or a receipt revoke held for it); `registrar_unavailable`
+   * while this relay cannot sign for its owner (no signing key its certificate certifies, or no ownership both ways).
    */
   RelayAnswer Renew(const Object& body, const CallerKey& keys) const {
     const int64_t now = Now();
@@ -421,9 +422,9 @@ struct RelayRegistrations::State {
         registration->admitted_until_ms != 0 ? registration->admitted_until_ms : now + kRegistrationLifetimeMs;
     auto receipt = IssueReceipt(account_id, until, now);
     if (!receipt) {
-      return RelayError(503,
-                        "this relay issues no receipts for its owner now (no signing key, or the owner's card "
-                        "does not list it in owned_relays)");
+      return RelayRefusal("registrar_unavailable",
+                          "this relay issues no receipts for its owner now (no signing key, or the owner's card "
+                          "does not list it in owned_relays)");
     }
     if (const auto ends = receipt->getIf<int64_t>("expires_at")) {
       if (auto extended = store->ExtendRegistration(account_id, registration->registration_id, *ends); !extended) {
