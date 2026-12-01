@@ -1,6 +1,6 @@
 # Node relay — current state
 
-**As of:** 2026-11-27
+**As of:** 2026-12-01
 
 Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR001 on 2026-11-25; the rest on
 2026-11-27, admission and ownership over several rounds). On 2026-11-27 NR001 became two tiers: `pp-node-relay` is
@@ -82,6 +82,16 @@ Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR00
   `pp_mailbox_accounts`, `pp_mailbox_watches`. **NR3 is done but for the mailbox's load level**, which needs a
   `mailbox` service in pp-cpp-mesh's `ServiceLoad` (pp-node pins pp-cpp-mesh v10.2.0): it comes with that pin's move.
 
+- **Provider receipts: the relay as its owner's registrar** (2026-12-01; pp-specs PROVIDER_RECEIPT.md, node-services
+  NS016, the VPN preparation's step 3): pp-cpp-core v0.4.0, pp-specs v1.2.0. With a signing key its certificate
+  certifies (`signing.seed`) and its owner's card listing it in `owned_relays`, `register` also answers a receipt
+  (7 days, every service, never past the registration), `receipt` renews it (`receipt_revoked` once revoked), and the
+  owner's `invite-revoke` also issues the receipt revoke (answered as `receipt_revoke`, kept 30 days). As a service of
+  its owner, `register` takes a receipt in place of an invite (the contract's codes), and `receipt-revoke` takes the
+  owner's revokes from anyone, ending the account as an invite-revoke does. Without ownership both ways every call
+  answers as before (the transition, option C). Invites use core's NR011 codec (the same bytes), and one from a newer
+  app answers `relay_upgrade_required`. `registrations.db` is schema 2 (from 1 in place).
+
 **Open, with defaults until decided:**
 - The node-wide budget from `mesh.capacity` (NR007): not a setting yet; NR3's second half, with the load level.
 - What `pp-node-plus` shares with `pp-node`: its config (`/etc/pp-node`), data dir, user and ports, so switching a
@@ -95,4 +105,4 @@ Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR00
 edition is built in this repository, where pp-node is; capability-repos' P4 moves pp-node into its own repo, pp-node (CR027, CR028), with the edition, once the
 mailbox works.
 
-**Next:** NR4, the app: the Amp binding, adding a node relay, invites; and the mailbox's load level with pp-cpp-mesh's next pin. The store's schema 1 can change freely until pp-node-plus's first release (NR5).
+**Next:** NR4, the app: the Amp binding, adding a node relay, invites; and the mailbox's load level with pp-cpp-mesh's next pin. The relay's store's schema (2) can change freely until pp-node-plus's first release (NR5).
