@@ -1,7 +1,7 @@
 name: release
 
-# pp-node releases (docs/RELEASE.md; pp-browser release-compatibility DESIGN § Branches and tags). Since the move out
-# of pp-browser (capability-repos CR027, Hongwei 2026-11-28) the tags are plain vX.Y.Z, continuing pp-browser's
+# pp-node releases (docs/RELEASE.md; pp-dude release-compatibility DESIGN § Branches and tags). Since the move out
+# of pp-dude (capability-repos CR027, Hongwei 2026-11-28) the tags are plain vX.Y.Z, continuing pp-dude's
 # pp-node/v10 line, and the release branches release/X.Y:
 #
 # - vX.Y.Z-rc.<n> on release/X.Y: a release candidate. Built once, with its final version X.Y.Z; image
@@ -10,7 +10,7 @@ name: release
 #   X.Y.Z / vX.Y.Z (and, for the newest release, latest) tags and the GitHub release gets its tarball.
 # - Run workflow (by hand) on a commit on main: an internal build, image X.Y.Z-dev.<sha> (X.Y.Z: PP_BROWSER_VERSION in CMakeLists.txt); tagged
 #   node-internal/<YYYY-MM-DD>.<n> after it passes. Not a release.
-# - vX.Y.Z-dev.<n> on main: a pin for pp-browser between releases. Not a release: this workflow never runs on it.
+# - vX.Y.Z-dev.<n> on main: a pin for pp-dude between releases. Not a release: this workflow never runs on it.
 # The guard refuses every other tag, tags whose commit is not on release/X.Y, and internal builds off main.
 
 on:
@@ -339,7 +339,7 @@ jobs:
             ```
 
             Ubuntu 24.04 glibc. L0 HTTP smoke ran in CI. L1/L2: [IMAGE_SMOKE.md](https://github.com/${{ github.repository }}/blob/main/packaging/pp-node/IMAGE_SMOKE.md).
-            The apps ship separately, from [pp-browser](https://github.com/people-post/pp-browser) ([RELEASE.md](https://github.com/people-post/pp-browser/blob/main/docs/ops/RELEASE.md)).
+            The apps ship separately, from [pp-dude](https://github.com/people-post/pp-dude) ([RELEASE.md](https://github.com/people-post/pp-dude/blob/main/docs/ops/RELEASE.md)).
 
   # An internal build passed: tag its commit node-internal/<UTC date>.<n>, n the next free that day
   # (DESIGN § Builds, tags and deploys). Never moves a tag: creating a ref that exists fails, and n moves on.
@@ -452,7 +452,7 @@ jobs:
               echo "| $(basename "$f") | \`$(sha256sum "$f" | cut -d' ' -f1)\` |"
             done
             echo ""
-            echo "App installers ship separately, from pp-browser ([RELEASE.md](${GITHUB_SERVER_URL}/people-post/pp-browser/blob/main/docs/ops/RELEASE.md))."
+            echo "App installers ship separately, from pp-dude ([RELEASE.md](${GITHUB_SERVER_URL}/people-post/pp-dude/blob/main/docs/ops/RELEASE.md))."
           } > notes.md
           gh release create "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "pp-node ${VERSION}" --notes-file notes.md --generate-notes --latest="${LATEST}"

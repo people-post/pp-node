@@ -2,8 +2,8 @@
 
 The headless node of the [People Post](https://github.com/people-post) mesh: seeds, parking, circuits and media relay,
 the DHT, a pp-ledger role when asked, and — in **pp-node-plus** — the add-on services (the message relay first).
-It left [pp-browser](https://github.com/people-post/pp-browser) with its history
-([capability-repos CR027, CR028](https://github.com/people-post/pp-browser/blob/main/projects/capability-repos/DECISIONS.md)).
+It left [pp-dude](https://github.com/people-post/pp-dude) with its history
+([capability-repos CR027, CR028](https://github.com/people-post/pp-dude/blob/main/projects/capability-repos/DECISIONS.md)).
 
 | Path | What |
 |------|------|

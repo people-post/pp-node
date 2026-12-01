@@ -4,7 +4,7 @@
 
 ## `pp-node` deploy overlays
 
-**`pp-node`** reads the config file schema of pp-browser's [CONFIGURATION.md](https://github.com/people-post/pp-browser/blob/main/docs/ops/CONFIGURATION.md) (`mesh`, `backend`, `registration`, `capabilities`, …); this page is the node's own part (the shared `mesh.*` keys, `mesh.capacity` and the rest, are there). It applies deploy env, then CLI, over the file:
+**`pp-node`** reads the config file schema of pp-browser's [CONFIGURATION.md](https://github.com/people-post/pp-dude/blob/main/docs/ops/CONFIGURATION.md) (`mesh`, `backend`, `registration`, `capabilities`, …); this page is the node's own part (the shared `mesh.*` keys, `mesh.capacity` and the rest, are there). It applies deploy env, then CLI, over the file:
 
 **CLI flags → environment → config file → defaults**
 
@@ -19,7 +19,7 @@
 | `PP_NODE_CAP_MEDIA_RELAY` | `capabilities.media_relay` | Same bool forms |
 | `PP_NODE_CAP_DHT` | `capabilities.dht` | Same bool forms (Node DHT participation; default off) |
 | `PP_NODE_DHT_K` | `dht.k_bucket_size` | 1–20 (default 20). Labs only: a small k makes lookups walk |
-| `PP_NODE_CAPACITY_LINKS` / `_RESERVATIONS` / `_BRIDGES` / `_GROUP_CALLS` | `mesh.capacity.*` | A positive count ([Node capacity](https://github.com/people-post/pp-browser/blob/main/docs/ops/CONFIGURATION.md#node-capacity-meshcapacity)); anything else keeps the config's |
+| `PP_NODE_CAPACITY_LINKS` / `_RESERVATIONS` / `_BRIDGES` / `_GROUP_CALLS` | `mesh.capacity.*` | A positive count ([Node capacity](https://github.com/people-post/pp-dude/blob/main/docs/ops/CONFIGURATION.md#node-capacity-meshcapacity)); anything else keeps the config's |
 | `PP_NODE_LAB_DHT_FIND` | — | `1`: status HTTP serves `GET /dht/find?peer_id=…` (starts a lookup). Labs only — leave unset on a reachable status port |
 | `PP_NODE_CAP_LEDGER_GATEWAY` | `capabilities.ledger_gateway` | Same bool forms (N029 Phase C prep; default off; no chain runtime yet) |
 | `PP_NODE_ADVERTISE_MULTIADDRS` | `mesh.advertise_multiaddrs` | Comma-separated **public** multiaddrs for directory publish (never `0.0.0.0`) |
@@ -29,7 +29,7 @@
 | `PP_NODE_REGISTRATION_RELAY_ID` | `registration.relay_id` | The relay id that relay proves, `relay:…` ([pp-node relay identity](#pp-node-relay-identity)); default the compiled `PP_RELAY_ID_PROD` with the compiled registration URL. Required for any other registration URL outside developer builds; the build's placeholder `pending` and a value not of the form are refused in every build |
 | `PP_NODE_RELAY_CONTENT_SHA256` | `relay.content_sha256` | Same bool forms; send `x-amz-content-sha256` on relay POST/PUT (default off) |
 | `PP_NODE_IDENTITY_SEED` | deterministic identity | ≥32-byte hex master seed; HKDF `pp-node-identity-v1` → device ML-DSA + account ML-DSA + account ML-KEM. Empty volume mints stably; existing `identity.enc` **fail-closed** on mismatch |
-| `PP_NODE_PROFILE` | profile label | Or `--profile`. The node profile with that label, else a new one ([DATA_LAYOUT § Per-backend profiles](https://github.com/people-post/pp-browser/blob/main/docs/contracts/DATA_LAYOUT.md#per-backend-profiles)); a profile of the old layout keeps its old id as its label |
+| `PP_NODE_PROFILE` | profile label | Or `--profile`. The node profile with that label, else a new one ([DATA_LAYOUT § Per-backend profiles](https://github.com/people-post/pp-dude/blob/main/docs/contracts/DATA_LAYOUT.md#per-backend-profiles)); a profile of the old layout keeps its old id as its label |
 | `PP_NODE_STATUS_ADDR` | status HTTP bind | Default `127.0.0.1:18518`; empty disables. Set `0.0.0.0:18518` (or a host IP) to expose for console/probes — ADDR alone is enough |
 | `PP_NODE_STATUS_TOKEN` | status Bearer token | Optional; when set, required for `/healthz`, `/status` and `/metrics` |
 | `PP_NODE_LOG_LEVEL` | log level | Or `--log-level`: `debug` \| `info` (default) \| `warning` \| `error`; `--debug` = `debug`. A server's log: unlike the desktop app's quiet default, startup, listen address, ledger role and shutdown show at `info` |
@@ -46,7 +46,7 @@
 curl -sS -X POST -H 'Content-Type: application/json' -d '{"state":"draining"}' http://127.0.0.1:18518/control/state
 ```
 
-States only advance `active` → `draining` → `retiring`; `draining` → `active` is allowed, `retiring` is final (409). Contract: [MESH_DIRECTORY.md](https://github.com/people-post/pp-browser/blob/main/projects/p2p-mesh/MESH_DIRECTORY.md#heartbeat).
+States only advance `active` → `draining` → `retiring`; `draining` → `active` is allowed, `retiring` is final (409). Contract: [MESH_DIRECTORY.md](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/MESH_DIRECTORY.md#heartbeat).
 
 
 ## pp-node services (`node`)
@@ -67,7 +67,7 @@ The settings of a node's optional services, one section each (`node.<service>`; 
 | `node.mailbox.max_records` | 1000 | 1–1,000,000 | Records waiting per account; past it the mailbox takes nothing new for that account (`busy`) |
 | `node.mailbox.max_bytes` | 16 MiB | 256 KiB–64 GiB | Bytes waiting per account (the sealed records), the same way |
 
-A value of the wrong type or out of bounds fails the start, naming the key; a key a section does not know is logged and ignored. The mailbox's store is `<profile dir>/mailbox/mailbox.db` ([DATA_LAYOUT](https://github.com/people-post/pp-browser/blob/main/docs/contracts/DATA_LAYOUT.md)).
+A value of the wrong type or out of bounds fails the start, naming the key; a key a section does not know is logged and ignored. The mailbox's store is `<profile dir>/mailbox/mailbox.db` ([DATA_LAYOUT](https://github.com/people-post/pp-dude/blob/main/docs/contracts/DATA_LAYOUT.md)).
 
 ### Certifying the relay (`pp-node operator`)
 
@@ -95,8 +95,8 @@ backend). On a custom backend (`backend.env: "custom"`) the file's `registration
 Either way `PP_NODE_REGISTRATION_BASE_URL` / `PP_NODE_REGISTRATION_RELAY_ID` win, applied after the file.
 
 The relay a node registers at (`registration.base_url`; registration, heartbeat) is addressed by its origin **and its
-relay id** (release-compatibility [SIGNED_FORMATS § 3](https://github.com/people-post/pp-browser/blob/main/projects/release-compatibility/SIGNED_FORMATS.md#3-the-relay-operator-set-and-certificate),
-[SERVICE_ENDPOINTS § Pins](https://github.com/people-post/pp-browser/blob/main/docs/contracts/SERVICE_ENDPOINTS.md#pins)): `registration.relay_id`
+relay id** (release-compatibility [SIGNED_FORMATS § 3](https://github.com/people-post/pp-dude/blob/main/projects/release-compatibility/SIGNED_FORMATS.md#3-the-relay-operator-set-and-certificate),
+[SERVICE_ENDPOINTS § Pins](https://github.com/people-post/pp-dude/blob/main/docs/contracts/SERVICE_ENDPOINTS.md#pins)): `registration.relay_id`
 (`PP_NODE_REGISTRATION_RELAY_ID`, `relay:…`). Every signed call names the PeerId of the transport key that relay's
 certificate names; the node keeps the highest certificate it sees (the build's, `client-compat`'s, the relay's
 `relay-identity`). With the compiled prod registration URL and no `relay_id`, the compiled `PP_RELAY_ID_PROD` is used,
@@ -119,8 +119,8 @@ the relay's `client-compat` at start and once a day: below its `min_node_version
 is below the relay's min_node_version Y: …`) and stops registering and sending heartbeats there, while the mesh keeps
 running; a relay that cannot be read sets no floor.
 
-**Draining the node itself** ([N033](https://github.com/people-post/pp-browser/blob/main/projects/p2p-mesh/DECISIONS.md#n033--nodes-say-how-busy-they-are-per-service-clients-act-on-the-level)): on a loopback status bind the same `POST /control/state` works with or without the heartbeat. `draining` (or `retiring`) makes every service take nothing new and say `draining` in its replies: phones park elsewhere, new calls go to other nodes, and what the node already serves goes on until it stops. `active` lifts it (unless the heartbeat has reached `retiring`). Use it before a planned restart.
+**Draining the node itself** ([N033](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/DECISIONS.md#n033--nodes-say-how-busy-they-are-per-service-clients-act-on-the-level)): on a loopback status bind the same `POST /control/state` works with or without the heartbeat. `draining` (or `retiring`) makes every service take nothing new and say `draining` in its replies: phones park elsewhere, new calls go to other nodes, and what the node already serves goes on until it stops. `active` lifts it (unless the heartbeat has reached `retiring`). Use it before a planned restart.
 
 JSON remains the durable seed profile (caps, budgets, pricing). Env is for secrets and per-instance overrides (Compose/Kubernetes). Implementation: `apps/node/src/app/node/NodeEnvOverlay.*`.
 
-**Initiation floor (P001):** top-level `initiation_floor` (integer `pp_credit` minor units, default `0`) seeds `LocalIdentity.initiation_floor` when the identity value is still `0`. No Me UI yet — set in `config.json` for testing. It is published in the account card (version 3, [ACCOUNT_CARD.md](https://github.com/people-post/pp-browser/blob/main/docs/contracts/ACCOUNT_CARD.md#account-card)), which the relay takes at registration and reads strangers' price from; a sibling device's newer card sets it too.
+**Initiation floor (P001):** top-level `initiation_floor` (integer `pp_credit` minor units, default `0`) seeds `LocalIdentity.initiation_floor` when the identity value is still `0`. No Me UI yet — set in `config.json` for testing. It is published in the account card (version 3, [ACCOUNT_CARD.md](https://github.com/people-post/pp-dude/blob/main/docs/contracts/ACCOUNT_CARD.md#account-card)), which the relay takes at registration and reads strangers' price from; a sibling device's newer card sets it too.
