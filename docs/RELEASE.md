@@ -2,10 +2,10 @@
 
 <!-- Moved from pp-browser's docs/ops with pp-node (capability-repos CR028), 2026-11-28; earlier history is pp-browser's. -->
 
-pp-node releases from this repo, apart from pp-browser's app ([release-compatibility RC016](https://github.com/people-post/pp-browser/blob/main/projects/release-compatibility/DECISIONS.md#rc016--app-pp-node-and-relay-each-have-their-own-version)).
+pp-node releases from this repo, apart from pp-browser's app ([release-compatibility RC016](https://github.com/people-post/pp-dude/blob/main/projects/release-compatibility/DECISIONS.md#rc016--app-pp-node-and-relay-each-have-their-own-version)).
 The line continues pp-browser's `pp-node/v10` tags (the last there is `pp-node/v10.0.x` on its `release/node-10.0`,
 which keeps its own workflow for a 10.0.x fix); the first here is v10.1.0. The design behind it:
-[release-compatibility DESIGN § Branches and tags](https://github.com/people-post/pp-browser/blob/main/projects/release-compatibility/DESIGN.md#branches-and-tags).
+[release-compatibility DESIGN § Branches and tags](https://github.com/people-post/pp-dude/blob/main/projects/release-compatibility/DESIGN.md#branches-and-tags).
 
 | Branch | Tags | Workflow | Publishes |
 |--------|------|----------|-----------|

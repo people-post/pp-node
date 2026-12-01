@@ -25,7 +25,7 @@ Release CI runs **L0** against the pushed image. Run L0/L1/L2 locally against co
 
 ## Local driver (preferred)
 
-[`scripts/test/pp_local_test.sh`](https://github.com/people-post/pp-browser/blob/main/scripts/test/pp_local_test.sh) starts/stops the **relay-smoke** hop and runs L0–L2 / N-CAP (and optional unit/call/cap/soak/chaos/call-hop/mix suites). Individual `pp_*_smoke.sh` scripts remain for CI when the hop is already up.
+[`scripts/test/pp_local_test.sh`](https://github.com/people-post/pp-dude/blob/main/scripts/test/pp_local_test.sh) starts/stops the **relay-smoke** hop and runs L0–L2 / N-CAP (and optional unit/call/cap/soak/chaos/call-hop/mix suites). Individual `pp_*_smoke.sh` scripts remain for CI when the hop is already up.
 
 ```bash
 # After packaging dist/pp-node/docker (see BUILD.md):

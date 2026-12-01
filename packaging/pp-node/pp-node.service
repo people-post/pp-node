@@ -1,6 +1,6 @@
 [Unit]
 Description=Brief mesh node (pp-node)
-Documentation=https://github.com/pp-browser/pp-browser
+Documentation=https://github.com/people-post/pp-dude
 After=network-online.target
 Wants=network-online.target
 
