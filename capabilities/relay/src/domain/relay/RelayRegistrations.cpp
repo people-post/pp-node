@@ -269,11 +269,6 @@ struct RelayRegistrations::State {
       }
       return RelayRefusal("invite_required", "an invite from this relay's owner is needed");
     }
-    // Steps 1–3 (its version, fields and signature algorithm): each refused as `invite_required`, as pp-node did before
-    // pp-cpp-core's codec.
-    if (auto read = RelayInviteFromJson(*invite_json); !read) {
-      return RelayRefusal("invite_required", read.error().message);
-    }
     const auto owner = Holding(*options.owner);
     if (!owner) {
       return RelayRefusal("invite_required", "this relay's owner has not registered here yet");
@@ -286,8 +281,9 @@ struct RelayRegistrations::State {
     if (!relay_id) {
       return RelayRefusal("invite_required", "this relay's id does not parse");
     }
-    // NODE_RELAY_RECORDS.md § Invite (NR008): the owner's key, this relay, the invitee, 90 days, now, not revoked; an
-    // unknown critical entry is "update needed".
+    // NODE_RELAY_RECORDS.md § Invite (NR008): the owner's key, this relay, the invitee, 90 days, now, not revoked. A
+    // newer invite_version, an unknown signature algorithm or an unknown critical entry is "update needed",
+    // `relay_upgrade_required`; every other refusal `invite_required`.
     auto invite =
         ReceiveRelayInvite(*invite_json, *relay_id, *options.owner, account_id, owner->public_key, *revoked_at, now);
     if (!invite) {

@@ -21,6 +21,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <string>
 
 #include "common/PbrCompat.h"
@@ -110,6 +111,21 @@ protected:
              account.Sign(BuildRegistrationSignBytes(kAudience, challenge, account.public_key, account.kem, now_)));
     return Call("register", body);
   }
+  /** register with `invite` as JSON, as a client sends it. */
+  relay::RelayAnswer RegisterWith(const Account& account, const Object& invite) {
+    Object start;
+    start.set("public_key", account.public_key);
+    start.set("kem_public_key_b64", account.kem);
+    const std::string challenge = Call("register_start", start).body.getString("challenge").value_or("");
+    Object body;
+    body.set("challenge", challenge);
+    body.set("public_key", account.public_key);
+    body.set("kem_public_key_b64", account.kem);
+    body.set("invite", invite);
+    Envelope(body, now_,
+             account.Sign(BuildRegistrationSignBytes(kAudience, challenge, account.public_key, account.kem, now_)));
+    return Call("register", body);
+  }
   RelayInvite Invite(const Account& invitee, const int64_t issued_at, const int64_t lasts = 90 * kDay) {
     RelayInvite invite;
     invite.relay_id = RelayId::Parse(relay_id_).value();
@@ -117,6 +133,10 @@ protected:
     invite.invitee_account_id = invitee.id;
     invite.issued_at = issued_at;
     invite.expires_at = issued_at + lasts;
+    return Sign(invite);
+  }
+  /** `invite` signed by the owner, as its fields are. */
+  RelayInvite Sign(const RelayInvite& invite) const {
     const ByteVector secret = owner_.signing.secret_key;
     return SignRelayInvite(invite,
                            [secret](const ByteVector& bytes) -> Roe<std::string> {
@@ -316,6 +336,39 @@ TEST_F(RelayRegistrationsTest, AnInviteSignedBeforeCoresCodecStillAdmits) {
            friend_.Sign(BuildRegistrationSignBytes(kAudience, challenge, friend_.public_key, friend_.kem, now_)));
   const auto answer = Call("register", body);
   EXPECT_EQ(answer.status, 200) << answer.body.getString("error").value_or("");
+}
+
+// NODE_RELAY_RECORDS.md § Invite: an invite made by a newer app (a newer `invite_version`, an unknown signature
+// algorithm, an unknown critical entry) is "update the relay", `relay_upgrade_required`, as the receiver's order says
+// (SIGNED_FORMATS § 1.1); any other refusal stays `invite_required`.
+TEST_F(RelayRegistrationsTest, AnInviteFromANewerAppAsksForARelayUpgrade) {
+  ASSERT_EQ(Register(owner_).status, 200);
+  const auto with = [&](const std::function<void(Object&)>& change) {
+    Object json = RelayInviteToJson(Invite(friend_, kNow));
+    change(json);
+    return RegisterWith(friend_, json);
+  };
+  EXPECT_EQ(with([](Object& json) { json.set("invite_version", int64_t{2}); }).code, "relay_upgrade_required");
+  EXPECT_EQ(with([](Object& json) {
+              auto signature = Base64Decode(json.getString("signature").value_or("")).value();
+              signature[0] = 0x7f; // an algorithm id this relay does not know
+              json.set("signature", Base64Encode(signature));
+            }).code,
+            "relay_upgrade_required");
+  RelayInvite critical = Invite(friend_, kNow);
+  critical.ext = pp::ExtArea::FromEntries({pp::ExtArea::Entry{.type = 0x8042, .value = {0xca, 0xfe}}}).value();
+  EXPECT_EQ(RegisterWith(friend_, RelayInviteToJson(Sign(critical))).code, "relay_upgrade_required");
+
+  EXPECT_EQ(with([](Object& json) { json.erase("invite_version"); }).code, "invite_required") << "an older app's";
+  EXPECT_EQ(with([](Object& json) { json.set("provider", ""); }).code, "invite_required") << "malformed";
+  EXPECT_EQ(with([](Object& json) {
+              auto signature = Base64Decode(json.getString("signature").value_or("")).value();
+              signature.back() ^= 0x01;
+              json.set("signature", Base64Encode(signature));
+            }).code,
+            "invite_required")
+      << "forged";
+  ASSERT_EQ(Register(friend_, Invite(friend_, kNow)).status, 200);
 }
 
 TEST(RelayOwnerTest, TheOwnerEntryReadsBack) {
