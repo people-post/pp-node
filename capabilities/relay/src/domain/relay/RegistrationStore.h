@@ -8,6 +8,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <vector>
 #include "common/PbrCompat.h"
 
 struct sqlite3;
@@ -37,19 +38,34 @@ struct Registration {
   /** The account card as received (JSON); empty without one. */
   std::string account_card;
   int64_t registered_at_ms = 0;
+  /**
+   * When what admitted it was issued: its invite's `issued_at`, or the time the owner registered. A provider receipt
+   * revoke at or after it ends the admission (pp-specs PROVIDER_RECEIPT.md § Revoke); 0 for a schema 1 registration.
+   */
+  int64_t admitted_at_ms = 0;
   int64_t expires_at_ms = 0;
   /** The owner revoked its invite: it takes no new mail and is not renewed, its waiting mail stays (NR008). */
   bool collect_only = false;
 };
 
+/** A provider receipt revoke the relay holds (pp-specs PROVIDER_RECEIPT.md § Revoke): its record as received. */
+struct HeldReceiptRevoke {
+  std::string provider;
+  std::string account_id;
+  int64_t revoked_at_ms = 0;
+  /** The revoke's JSON, verified when it was kept. */
+  std::string record;
+};
+
 /**
  * The relay role's store (projects/node-services SV007): `<profile dir>/relay/registrations.db` (0600, its folder
- * 0700): challenges, registrations, and the owner's invite revocations. Its schema version is checked as the mailbox's
- * (NR001: a newer one is refused, untouched). Thread-safe.
+ * 0700): challenges, registrations, the owner's invite revocations and the provider receipt revokes it holds. Its
+ * schema version is checked as the mailbox's (NR001: a newer one is refused, untouched); schema 1 is moved to 2 in
+ * place. Thread-safe.
  */
 class RegistrationStore {
 public:
-  static constexpr int kSchemaVersion = 1; // free to change until pp-node-plus's first release (NR5)
+  static constexpr int kSchemaVersion = 2; // free to change until pp-node-plus's first release (NR5)
   static constexpr const char* kFileName = "registrations.db";
   using Clock = std::function<int64_t()>;
 
@@ -76,7 +92,18 @@ public:
 
   /** Registrations that hold now. */
   Roe<int64_t> CountRegistrations();
-  /** Deletes challenges and registrations past their time; how many. */
+  /**
+   * Keeps `revoke` when it is the highest `revoked_at` held for its provider and account (else changes nothing): true
+   * when it was kept.
+   */
+  Roe<bool> PutReceiptRevoke(const HeldReceiptRevoke& revoke);
+  /** Every receipt revoke held. */
+  Roe<std::vector<HeldReceiptRevoke>> ReceiptRevokes();
+
+  /**
+   * Deletes challenges and registrations past their time, and receipt revokes 30 days past their `revoked_at` (every
+   * receipt they could refuse has expired); how many.
+   */
   Roe<int64_t> Expire();
 
   const std::string& Path() const { return path_; }

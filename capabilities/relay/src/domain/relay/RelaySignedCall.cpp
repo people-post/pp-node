@@ -148,6 +148,17 @@ const std::map<std::string, SignedCallSpec, std::less<>>& Specs() {
                 .I64(*ts);
           });
         }};
+    // The registrar renews an account's provider receipt (PROVIDER_RECEIPT.md § Calls): account_id, i64 timestamp.
+    specs["receipt"] =
+        SignedCallSpec{.domain = kRelayReceiptDomain,
+                       .caller_key = "account_id",
+                       .bytes = [](const Object& body, const std::string& audience, const pp::ExtArea& ext) {
+                         const auto ts = Timestamp(body);
+                         if (!ts || !Has(body, {"account_id"})) {
+                           return ByteVector{};
+                         }
+                         return BuildRelayReceiptRenewSignBytes(audience, Text(body, "account_id"), *ts, ext);
+                       }};
     specs["device_register"] = Device("push_token", &BuildRelayApiDeviceRegisterSignBytes);
     specs["device_unregister"] = Device("binding_id", &BuildRelayApiDeviceUnregisterSignBytes);
     return specs;

@@ -2,11 +2,13 @@
 
 #include "foundation/crypto/MlDsa.h"
 #include "lib/net/certificate/RelayCertificate.h"
+#include "lib/net/certificate/RelayOwnership.h"
 #include "common/Error.h"
 #include "common/Value.h"
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include "common/PbrCompat.h"
 
@@ -52,9 +54,21 @@ struct RelayHostKeys {
 
 /**
  * The relay's signing key's typed public key, from `<relay_dir>/signing.seed`, made (0600) when missing. It is a hot
- * key of the relay, never an operator's; it signs nothing yet (SIGNED_FORMATS Q13) but every certificate names it.
+ * key of the relay, never an operator's; every certificate names it, and it signs the receipts the relay issues for its
+ * owner (pp-specs PROVIDER_RECEIPT.md § Who signs).
  */
 Roe<ByteVector> LoadOrCreateRelaySigningKey(const std::string& relay_dir);
+/**
+ * The relay's signing key itself, from `<relay_dir>/signing.seed` (an ML-DSA-65 key from its seed, held as an operator
+ * key is); none when the file is missing (it is never made here). What signs its provider's receipts and their revokes
+ * (pp-specs PROVIDER_RECEIPT.md § Who signs), while its certificate certifies it.
+ */
+Roe<std::optional<OperatorKey>> ReadRelaySigningKey(const std::string& relay_dir);
+/**
+ * What signs for the relay's owner: the key in `<relay_dir>/signing.seed` when `certificate` certifies it (its
+ * `signing_key`), as a raw ML-DSA-65 signer; empty when the seed is missing or the certificate names another key.
+ */
+Roe<ProviderBytesSigner> RelayReceiptSigner(const std::string& relay_dir, const RelayCertificate& certificate);
 
 /** The request file: `{kind, version: 1, note, peer_id, transport_public_key_b64, signing_public_key_b64, bindings}`. */
 Object OperatorRequest(const RelayHostKeys& keys);

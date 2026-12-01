@@ -36,6 +36,12 @@ int StatusOf(const std::string_view code) {
       {"registration_mismatch", 409},
       {"binding_mismatch", 409},
       {"relay_identity_unavailable", 503},
+      // PROVIDER_RECEIPT.md § Refusals.
+      {"receipt_required", 403},
+      {"receipt_expired", 401},
+      {"invalid_receipt", 401},
+      {"receipt_revoked", 403},
+      {"invalid_revoke", 400},
       {"busy", 503},
   };
   for (const Row& row : kTable) {

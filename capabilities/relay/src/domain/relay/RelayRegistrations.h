@@ -3,12 +3,16 @@
 #include "domain/relay/RegistrationStore.h"
 #include "domain/relay/RelayCalls.h"
 #include "domain/relay/RelaySignedCall.h"
+#include "lib/net/certificate/ProviderReceipt.h"
+#include "lib/net/certificate/RelayCertificate.h"
+#include "lib/net/certificate/RelayOwnership.h"
 
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 #include "common/PbrCompat.h"
 
 namespace pbr::relay {
@@ -26,6 +30,13 @@ inline constexpr size_t kMaxAccountCardBytes = 64 * 1024;
  * as the HTTPS relay's `users/by-account`). The owner (its certificate's `owner`) registers without an invite; every
  * other account with one the owner signed. Services the relay serves check their callers through Keys() and ask
  * TakesMail. Thread-safe: its calls run on workers.
+ *
+ * The relay is its owner's registrar (pp-specs PROVIDER_RECEIPT.md, node-services NS016): when it can sign for its
+ * owner, `register` also answers a provider receipt (7 days, signed with the relay's certified signing key), `receipt`
+ * renews it, and the owner's `invite-revoke` also issues the provider receipt revoke for the invitee. It can sign when
+ * it has a certificate naming its owner and certifying the key it signs with, and the owner's card (registered here)
+ * lists the relay in `owned_relays`: ownership both ways. Otherwise it answers as before (the contract's transition,
+ * option C: no `receipt` in the answer).
  */
 class RelayRegistrations {
 public:
@@ -37,11 +48,18 @@ public:
     std::optional<std::string> owner;
     /** Epoch milliseconds; empty: the system clock. */
     std::function<int64_t()> clock;
+    /** Its certificate (accepted at start); null: none, so it issues no receipts. */
+    std::shared_ptr<const RelayCertificate> certificate;
+    /**
+     * Signs with the relay's signing key, the one its certificate certifies (ReadRelaySigningKey); empty: it issues no
+     * receipts and no receipt revokes.
+     */
+    ProviderBytesSigner sign;
   };
 
   RelayRegistrations(std::shared_ptr<RegistrationStore> store, Options options);
 
-  /** Adds `register_start`, `register`, `revoke`, `invite-revoke` and `account_card` to `router`. */
+  /** Adds `register_start`, `register`, `revoke`, `invite-revoke`, `receipt` and `account_card` to `router`. */
   void AddCalls(RelayCallRouter& router) const;
 
   /**
@@ -53,6 +71,12 @@ public:
   bool TakesMail(const std::string& account_id) const;
   /** The account's registration while it holds. */
   std::optional<Registration> Find(const std::string& account_id) const;
+
+  /**
+   * The provider receipt revokes this relay holds, the highest `revoked_at` per (provider, account), kept 30 days: for
+   * the provider's other services on this node (PROVIDER_RECEIPT.md § Revoke: carried in-process).
+   */
+  std::vector<ProviderReceiptRevoke> ReceiptRevokes() const;
 
   /** Told when the owner revokes an invite: the invitee, and whether its waiting mail goes now. */
   using OnInviteRevoked = std::function<void(const std::string& invitee, bool delete_mail)>;

@@ -286,6 +286,12 @@ public:
         log.info << "relay: certificate " << certificate->body.sequence << " of " << certificate->relay_id.ToString()
                  << " (served as relay_identity); owner "
                  << relay_.Owner().value_or("none, so it admits no one (pp-node operator self-certify --owner)");
+        if (relay_.SignsReceipts()) {
+          log.info << "relay: signs its owner's provider receipts once the owner's card lists it in owned_relays";
+        } else {
+          log.warning << "relay: its signing key is not the one its certificate certifies, so it issues no provider "
+                         "receipts (registration answers as before)";
+        }
       } else {
         log.warning << "relay: no certificate, so clients cannot pin it yet (pp-node operator --help)";
       }

@@ -192,3 +192,32 @@ TEST_F(RelayOperatorTest, SelfCertifyNamesTheOwnerAndTheNextCertificateKeepsIt) 
   EXPECT_EQ(Installed()->body.sequence, 2u);
   EXPECT_EQ(relay::RelayOwner(*Installed()), "account:owner") << "kept";
 }
+
+// pp-specs PROVIDER_RECEIPT.md § Who signs: the relay signs its owner's receipts with the signing key its certificate
+// certifies, and nothing with another.
+TEST_F(RelayOperatorTest, TheReceiptSignerIsTheCertifiedSigningKeyOnly) {
+  ASSERT_EQ(Run({"self-certify", "--operator-key", (root_ / "keys" / "operator.json").string()}), 0) << err_.str();
+  const auto certificate = Installed();
+  ASSERT_NE(certificate, nullptr);
+  const auto sign = relay::RelayReceiptSigner(node_.relay_dir, *certificate);
+  ASSERT_TRUE(sign) << sign.error().message;
+  ASSERT_TRUE(static_cast<bool>(*sign));
+  const ByteVector bytes{1, 2, 3};
+  const TypedRead signature =
+      ReadTypedBlobB64(pp::BlobKind::kSignature, SignAsProvider(*sign, bytes).value(), "signature");
+  const TypedRead key = ReadTypedBlob(pp::BlobKind::kSignaturePublicKey, certificate->body.signing_key, "signing key");
+  EXPECT_TRUE(VerifyTyped(key, bytes, signature));
+
+  RelayCertificate other = *certificate;
+  other.body.signing_key =
+      TypedSigningPublicKey(MlDsa::GenerateKeyPairFromSeed(ByteVector(pp::kMlDsa65SeedBytes, 0x53)).value().public_key)
+          .value();
+  const auto none = relay::RelayReceiptSigner(node_.relay_dir, other);
+  ASSERT_TRUE(none);
+  EXPECT_FALSE(static_cast<bool>(*none)) << "a key the certificate does not certify signs nothing";
+  fs::remove(fs::path(node_.relay_dir) / relay::kRelaySigningSeedFileName);
+  const auto missing = relay::RelayReceiptSigner(node_.relay_dir, *certificate);
+  ASSERT_TRUE(missing);
+  EXPECT_FALSE(static_cast<bool>(*missing)) << "never made at start";
+  EXPECT_FALSE(fs::exists(fs::path(node_.relay_dir) / relay::kRelaySigningSeedFileName));
+}

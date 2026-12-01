@@ -1,5 +1,7 @@
 #include "domain/relay/RegistrationStore.h"
 
+#include "lib/net/certificate/ProviderReceipt.h"
+
 #include <sqlite3.h>
 
 #include <chrono>
@@ -28,13 +30,37 @@ CREATE TABLE IF NOT EXISTS registrations (
   account_card TEXT NOT NULL,
   registered_at_ms INTEGER NOT NULL,
   expires_at_ms INTEGER NOT NULL,
-  collect_only INTEGER NOT NULL
+  collect_only INTEGER NOT NULL,
+  admitted_at_ms INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS revocations (
   invitee TEXT PRIMARY KEY,
   revoked_at_ms INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS receipt_revokes (
+  provider TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  revoked_at_ms INTEGER NOT NULL,
+  record TEXT NOT NULL,
+  PRIMARY KEY (provider, account_id)
+);
 )sql";
+
+/** Schema 1 to 2: what admitted a registration, and the provider receipt revokes held. */
+constexpr const char* kSchema1To2 = R"sql(
+ALTER TABLE registrations ADD COLUMN admitted_at_ms INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS receipt_revokes (
+  provider TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  revoked_at_ms INTEGER NOT NULL,
+  record TEXT NOT NULL,
+  PRIMARY KEY (provider, account_id)
+);
+)sql";
+
+constexpr const char* kRegistrationColumns =
+    "account_id, registration_id, public_key, kem_public_key, kem_binding, nickname, account_card, registered_at_ms, "
+    "expires_at_ms, collect_only, admitted_at_ms";
 
 class Stmt {
 public:
@@ -94,6 +120,7 @@ Registration ReadRegistration(const Stmt& s) {
   r.registered_at_ms = s.ColInt(7);
   r.expires_at_ms = s.ColInt(8);
   r.collect_only = s.ColInt(9) != 0;
+  r.admitted_at_ms = s.ColInt(10);
   return r;
 }
 
@@ -155,7 +182,7 @@ Roe<std::unique_ptr<RegistrationStore>> RegistrationStore::Open(const std::strin
     if (auto r = Exec(db, "BEGIN IMMEDIATE"); !r) {
       return r.error();
     }
-    auto created = Exec(db, kSchema);
+    auto created = Exec(db, version == 1 ? kSchema1To2 : kSchema);
     if (created) {
       created = Exec(db, ("PRAGMA user_version=" + std::to_string(kSchemaVersion)).c_str());
     }
@@ -213,7 +240,9 @@ Roe<std::optional<RegistrationChallenge>> RegistrationStore::TakeChallenge(const
 
 Roe<void> RegistrationStore::PutRegistration(const Registration& r) {
   const std::lock_guard<std::mutex> lock(mu_);
-  Stmt s(db_, "INSERT OR REPLACE INTO registrations VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+  const std::string sql = std::string("INSERT OR REPLACE INTO registrations (") + kRegistrationColumns +
+                          ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+  Stmt s(db_, sql.c_str());
   if (!s.ok() || s.Text(1, r.account_id)
                          .Text(2, r.registration_id)
                          .Text(3, r.public_key)
@@ -224,6 +253,7 @@ Roe<void> RegistrationStore::PutRegistration(const Registration& r) {
                          .Int(8, r.registered_at_ms)
                          .Int(9, r.expires_at_ms)
                          .Int(10, r.collect_only ? 1 : 0)
+                         .Int(11, r.admitted_at_ms)
                          .Step() != SQLITE_DONE) {
     return DbError(db_, "cannot store a registration");
   }
@@ -232,9 +262,8 @@ Roe<void> RegistrationStore::PutRegistration(const Registration& r) {
 
 Roe<std::optional<Registration>> RegistrationStore::GetRegistration(const std::string& account_id) {
   const std::lock_guard<std::mutex> lock(mu_);
-  Stmt s(db_,
-         "SELECT account_id, registration_id, public_key, kem_public_key, kem_binding, nickname, account_card, "
-         "registered_at_ms, expires_at_ms, collect_only FROM registrations WHERE account_id = ?");
+  const std::string sql = std::string("SELECT ") + kRegistrationColumns + " FROM registrations WHERE account_id = ?";
+  Stmt s(db_, sql.c_str());
   if (!s.ok()) {
     return DbError(db_, "cannot read a registration");
   }
@@ -291,14 +320,46 @@ Roe<int64_t> RegistrationStore::CountRegistrations() {
   return s.ColInt(0);
 }
 
+Roe<bool> RegistrationStore::PutReceiptRevoke(const HeldReceiptRevoke& revoke) {
+  const std::lock_guard<std::mutex> lock(mu_);
+  Stmt s(db_,
+         "INSERT INTO receipt_revokes VALUES (?, ?, ?, ?) ON CONFLICT (provider, account_id) DO UPDATE SET "
+         "revoked_at_ms = excluded.revoked_at_ms, record = excluded.record "
+         "WHERE excluded.revoked_at_ms > receipt_revokes.revoked_at_ms");
+  if (!s.ok() || s.Text(1, revoke.provider)
+                         .Text(2, revoke.account_id)
+                         .Int(3, revoke.revoked_at_ms)
+                         .Text(4, revoke.record)
+                         .Step() != SQLITE_DONE) {
+    return DbError(db_, "cannot store a receipt revoke");
+  }
+  return sqlite3_changes(db_) > 0;
+}
+
+Roe<std::vector<HeldReceiptRevoke>> RegistrationStore::ReceiptRevokes() {
+  const std::lock_guard<std::mutex> lock(mu_);
+  Stmt s(db_, "SELECT provider, account_id, revoked_at_ms, record FROM receipt_revokes ORDER BY provider, account_id");
+  if (!s.ok()) {
+    return DbError(db_, "cannot read the receipt revokes");
+  }
+  std::vector<HeldReceiptRevoke> held;
+  while (s.Step() == SQLITE_ROW) {
+    held.push_back(HeldReceiptRevoke{
+        .provider = s.ColText(0), .account_id = s.ColText(1), .revoked_at_ms = s.ColInt(2), .record = s.ColText(3)});
+  }
+  return held;
+}
+
 Roe<int64_t> RegistrationStore::Expire() {
   const std::lock_guard<std::mutex> lock(mu_);
   const int64_t now = Now();
   int64_t removed = 0;
-  for (const char* sql :
-       {"DELETE FROM challenges WHERE expires_at_ms <= ?", "DELETE FROM registrations WHERE expires_at_ms <= ?"}) {
+  for (const auto& [sql, before] :
+       {std::pair{"DELETE FROM challenges WHERE expires_at_ms <= ?", now},
+        std::pair{"DELETE FROM registrations WHERE expires_at_ms <= ?", now},
+        std::pair{"DELETE FROM receipt_revokes WHERE revoked_at_ms <= ?", now - kProviderReceiptMaxLifetimeMs}}) {
     Stmt s(db_, sql);
-    if (!s.ok() || s.Int(1, now).Step() != SQLITE_DONE) {
+    if (!s.ok() || s.Int(1, before).Step() != SQLITE_DONE) {
       return DbError(db_, "cannot expire");
     }
     removed += sqlite3_changes(db_);
