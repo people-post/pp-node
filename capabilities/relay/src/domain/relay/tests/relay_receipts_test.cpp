@@ -196,6 +196,25 @@ protected:
     Envelope(body, now_, owner_.Sign(BuildRelayInviteRevokeSignBytes(kAudience, owner_.id, invitee.id, false, now_)));
     return Call("invite-revoke", body);
   }
+  /** A receipt for `account` the owner's own key signs (signer `provider`), as its app could. */
+  Object ProviderSigned(const Account& account, const int64_t issued_at, std::vector<std::string> services = {},
+                        const int64_t lifetime = 7 * kDay) const {
+    return ProviderReceiptToJson(IssueProviderReceipt(ProviderReceiptTerms{.provider = owner_.id,
+                                                                           .signer = {},
+                                                                           .account_id = account.id,
+                                                                           .services = std::move(services),
+                                                                           .issued_at = issued_at,
+                                                                           .lifetime_ms = lifetime,
+                                                                           .receipt_id = std::nullopt,
+                                                                           .ext = {}},
+                                                      RawSigner(owner_.signing.secret_key))
+                                     .value());
+  }
+  Object WithReceipt(const Object& receipt) const {
+    Object extra;
+    extra.set("receipt", receipt);
+    return extra;
+  }
   /** The authority a service of the owner holds: the owner's card listing the relay, and the relay's certificate. */
   ProviderAuthority Authority() const {
     const auto card = AccountCardFromJson(owner_.Card(WithOwnedRelays({}, {relay_id_}).value())).value();
@@ -348,4 +367,106 @@ TEST_F(RelayReceiptsTest, ARelayThatCannotSignRevokesInvitesAsBefore) {
   EXPECT_EQ(revoked.body.getObject("receipt_revoke"), nullptr);
   EXPECT_FALSE(registrations_->TakesMail(friend_.id));
   EXPECT_TRUE(registrations_->ReceiptRevokes().empty());
+}
+
+// PROVIDER_RECEIPT.md § Calls: the relay protocol takes `receipt` in register in place of `invite` when the provider
+// already admits the account; the receipt's end caps the registration.
+TEST_F(RelayReceiptsTest, AReceiptAdmitsInPlaceOfAnInvite) {
+  ASSERT_EQ(RegisterOwner().status, 200);
+  const auto by_owner = Register(friend_, WithReceipt(ProviderSigned(friend_, kNow - kDay)));
+  ASSERT_EQ(by_owner.status, 200) << by_owner.body.getString("error").value_or("");
+  EXPECT_EQ(registrations_->Find(friend_.id)->expires_at_ms, kNow + 6 * kDay) << "no longer than its receipt";
+  EXPECT_TRUE(registrations_->TakesMail(friend_.id));
+  const ProviderReceipt fresh = Received(by_owner);
+  EXPECT_EQ(fresh.expires_at, kNow + 6 * kDay) << "the registrar renews within the registration";
+
+  ASSERT_NE(by_owner.body.getObject("receipt"), nullptr);
+  const Object relay_signed = *by_owner.body.getObject("receipt");
+  now_ += kDay;
+  const auto by_relay = Register(friend_, WithReceipt(relay_signed));
+  ASSERT_EQ(by_relay.status, 200) << "the relay's own receipt: " << by_relay.body.getString("error").value_or("");
+  EXPECT_EQ(registrations_->Find(friend_.id)->expires_at_ms, kNow + 6 * kDay);
+}
+
+TEST_F(RelayReceiptsTest, AReceiptThatDoesNotHoldIsRefusedWithTheContractsCodes) {
+  EXPECT_EQ(Register(friend_, WithReceipt(ProviderSigned(friend_, kNow))).code, "invalid_receipt")
+      << "the owner is not registered here: its key is unknown";
+  ASSERT_EQ(RegisterOwner().status, 200);
+  EXPECT_EQ(Register(friend_, WithReceipt(ProviderSigned(stranger_, kNow))).code, "invalid_receipt")
+      << "another account's";
+  EXPECT_EQ(Register(friend_, WithReceipt(ProviderSigned(friend_, kNow - 7 * kDay))).code, "receipt_expired");
+  EXPECT_EQ(Register(friend_, WithReceipt(ProviderSigned(friend_, kNow + 6 * 60 * 1000))).code, "invalid_receipt")
+      << "issued more than 5 minutes ahead";
+  EXPECT_EQ(Register(friend_, WithReceipt(ProviderSigned(friend_, kNow, {"llm"}))).code, "receipt_required")
+      << "not for the relay";
+  EXPECT_EQ(Register(friend_, WithReceipt(ProviderSigned(friend_, kNow, {"llm", "relay"}))).status, 200);
+
+  Object newer = ProviderSigned(friend_, kNow);
+  newer.set("receipt_version", int64_t{2});
+  EXPECT_EQ(Register(friend_, WithReceipt(newer)).code, "relay_upgrade_required");
+  Object older = ProviderSigned(friend_, kNow);
+  older.erase("receipt_version");
+  EXPECT_EQ(Register(friend_, WithReceipt(older)).code, "client_upgrade_required");
+  Object forged = ProviderSigned(friend_, kNow);
+  forged.set("signature", ProviderSigned(stranger_, kNow).getString("signature").value_or(""));
+  EXPECT_EQ(Register(friend_, WithReceipt(forged)).code, "invalid_receipt");
+
+  EXPECT_EQ(Register(stranger_).code, "invite_required") << "neither: as before";
+}
+
+// § Revoke: a service takes a revoke from any sender; this relay ends the account as the owner's invite-revoke does.
+TEST_F(RelayReceiptsTest, AReceiptRevokeFromAnySenderEndsTheAccountHere) {
+  ASSERT_EQ(RegisterOwner().status, 200);
+  const Object before = ProviderSigned(friend_, kNow);
+  ASSERT_EQ(Register(friend_, WithReceipt(before)).status, 200);
+  const Object invite = WithInvite(friend_, kNow);
+
+  now_ += 1000;
+  const ProviderReceiptRevoke revoke =
+      IssueProviderReceiptRevoke(owner_.id, {}, friend_.id, now_, RawSigner(owner_.signing.secret_key)).value();
+  const auto answer = Call("receipt-revoke", ProviderReceiptRevokeToJson(revoke));
+  ASSERT_EQ(answer.status, 200) << answer.body.getString("error").value_or("");
+  EXPECT_FALSE(registrations_->TakesMail(friend_.id)) << "collect-only";
+  EXPECT_TRUE(registrations_->Find(friend_.id).has_value()) << "its waiting mail stays fetchable";
+  ASSERT_EQ(registrations_->ReceiptRevokes().size(), 1u);
+  EXPECT_EQ(Call("receipt-revoke", ProviderReceiptRevokeToJson(revoke)).status, 200) << "twice changes nothing";
+
+  now_ += 1000;
+  EXPECT_EQ(Register(friend_, WithReceipt(before)).code, "receipt_revoked");
+  EXPECT_EQ(Register(friend_, invite).code, "invite_required") << "an invite issued before it no longer admits";
+  EXPECT_EQ(Renew(friend_).code, "receipt_revoked");
+  ASSERT_EQ(Register(friend_, WithReceipt(ProviderSigned(friend_, now_))).status, 200) << "admitted again";
+  EXPECT_TRUE(registrations_->TakesMail(friend_.id));
+}
+
+TEST_F(RelayReceiptsTest, AReceiptRevokeThatDoesNotHoldIsRefused) {
+  ASSERT_EQ(RegisterOwner().status, 200);
+  const auto own = IssueProviderReceiptRevoke(owner_.id, {}, owner_.id, now_, RawSigner(owner_.signing.secret_key));
+  EXPECT_FALSE(own) << "core refuses to issue it";
+  ProviderReceiptRevoke of_owner{.provider = owner_.id, .signer = {}, .account_id = owner_.id, .revoked_at = now_};
+  of_owner = SignProviderReceiptRevoke(of_owner, RawSigner(owner_.signing.secret_key)).value();
+  EXPECT_EQ(Call("receipt-revoke", ProviderReceiptRevokeToJson(of_owner)).code, "invalid_revoke")
+      << "the provider's own account";
+  const auto by_stranger =
+      IssueProviderReceiptRevoke(owner_.id, {}, friend_.id, now_, RawSigner(stranger_.signing.secret_key)).value();
+  EXPECT_EQ(Call("receipt-revoke", ProviderReceiptRevokeToJson(by_stranger)).code, "invalid_revoke")
+      << "not the owner's key";
+  const auto ahead =
+      IssueProviderReceiptRevoke(owner_.id, {}, friend_.id, now_ + 6 * 60 * 1000, RawSigner(owner_.signing.secret_key))
+          .value();
+  EXPECT_EQ(Call("receipt-revoke", ProviderReceiptRevokeToJson(ahead)).code, "invalid_revoke") << "too far ahead";
+  EXPECT_EQ(Call("receipt-revoke", Object{}).code, "client_upgrade_required") << "no revoke_version";
+  EXPECT_TRUE(registrations_->ReceiptRevokes().empty());
+}
+
+// The owner's invite-revoke here also refuses a receipt issued before it, whoever signed it.
+TEST_F(RelayReceiptsTest, AnInviteRevokeHereRefusesAnEarlierReceipt) {
+  Make(false);
+  ASSERT_EQ(RegisterOwner().status, 200);
+  const Object before = ProviderSigned(friend_, kNow);
+  ASSERT_EQ(Register(friend_, WithReceipt(before)).status, 200);
+  now_ += 1000;
+  ASSERT_EQ(RevokeInvite(friend_).status, 200);
+  EXPECT_TRUE(registrations_->ReceiptRevokes().empty()) << "this relay cannot sign one";
+  EXPECT_EQ(Register(friend_, WithReceipt(before)).code, "receipt_revoked");
 }

@@ -37,6 +37,10 @@ inline constexpr size_t kMaxAccountCardBytes = 64 * 1024;
  * it has a certificate naming its owner and certifying the key it signs with, and the owner's card (registered here)
  * lists the relay in `owned_relays`: ownership both ways. Otherwise it answers as before (the contract's transition,
  * option C: no `receipt` in the answer).
+ *
+ * As a service of its owner it checks receipts where the relay protocol takes them (§ Calls): `register` admits an
+ * account with a receipt in place of an invite (signed by the owner's key, or by this relay), and `receipt-revoke`
+ * takes the owner's revokes from anyone. The registration that admits stays what every other call checks.
  */
 class RelayRegistrations {
 public:
@@ -59,7 +63,10 @@ public:
 
   RelayRegistrations(std::shared_ptr<RegistrationStore> store, Options options);
 
-  /** Adds `register_start`, `register`, `revoke`, `invite-revoke`, `receipt` and `account_card` to `router`. */
+  /**
+   * Adds `register_start`, `register`, `revoke`, `invite-revoke`, `receipt`, `receipt-revoke` and `account_card` to
+   * `router`.
+   */
   void AddCalls(RelayCallRouter& router) const;
 
   /**

@@ -217,9 +217,45 @@ struct RelayRegistrations::State {
     int64_t admitted_at = 0;
   };
 
-  /** Who may register: the owner, or the invite's invitee; the invite's end caps the registration. */
-  std::variant<Admission, RelayAnswer> Admit(const std::string& account_id, const Object& body,
-                                             const int64_t now) const {
+  /**
+   * The relay protocol's check of a provider receipt (PROVIDER_RECEIPT.md § How a service verifies a receipt; § Calls:
+   * register takes `receipt` in place of `invite` when the provider already admits the account): every step, for the
+   * `relay` service, the request the register call signed with the account's key (over Amp from `peer_id`), the
+   * receipt revokes held, and the owner's invite revokes here. Its end caps the registration.
+   */
+  std::variant<Admission, RelayAnswer> AdmitByReceipt(const std::string& account_id, const std::string& public_key,
+                                                      const Object& receipt_json, const std::string& peer_id,
+                                                      const int64_t now) const {
+    const auto authority = Authority(now);
+    if (!authority) {
+      return RelayRefusal("invalid_receipt", "this relay names no owner");
+    }
+    const std::vector<ProviderReceiptRevoke> held = Revokes();
+    ProviderReceipt receipt;
+    const ProviderReceiptCheck check = VerifyProviderReceipt(
+        receipt_json, kReceiptServiceRelay, *authority,
+        ReceiptRequester{.account_id = account_id, .signing_key_b64 = public_key, .amp_peer_id = peer_id}, held, now,
+        &receipt);
+    if (!check.accepted()) {
+      return RelayRefusal(std::string(ProviderReceiptVerdictName(check.verdict)), check.detail);
+    }
+    auto revoked_at = store->RevokedAt(account_id);
+    if (!revoked_at) {
+      return RelayError(500, revoked_at.error().message);
+    }
+    if (*revoked_at != 0 && receipt.issued_at <= *revoked_at) {
+      return RelayRefusal("receipt_revoked", "the owner revoked this account's invite here after the receipt");
+    }
+    return Admission{.expires_at = std::min(now + kRegistrationLifetimeMs, receipt.expires_at),
+                     .admitted_at = receipt.issued_at};
+  }
+
+  /**
+   * Who may register: the owner, the invite's invitee, or the account a provider receipt admits; the invite's (or
+   * receipt's) end caps the registration.
+   */
+  std::variant<Admission, RelayAnswer> Admit(const std::string& account_id, const std::string& public_key,
+                                             const Object& body, const std::string& peer_id, const int64_t now) const {
     if (!options.owner) {
       return RelayRefusal("invite_required", "this relay names no owner, so it admits no one yet");
     }
@@ -228,6 +264,9 @@ struct RelayRegistrations::State {
     }
     const Object* invite_json = body.getObject("invite");
     if (!invite_json) {
+      if (const Object* receipt_json = body.getObject("receipt")) {
+        return AdmitByReceipt(account_id, public_key, *receipt_json, peer_id, now);
+      }
       return RelayRefusal("invite_required", "an invite from this relay's owner is needed");
     }
     auto invite = InviteFromJson(*invite_json);
@@ -250,7 +289,7 @@ struct RelayRegistrations::State {
                      .admitted_at = invite->issued_at};
   }
 
-  RelayAnswer Register(const Object& body) const {
+  RelayAnswer Register(const std::string& peer_id, const Object& body) const {
     if (options.relay_id.empty()) {
       return RelayRefusal("relay_identity_unavailable", "this relay has no certificate yet");
     }
@@ -273,7 +312,7 @@ struct RelayRegistrations::State {
     if ((*challenge)->kem_public_key != Text(body, "kem_public_key_b64")) {
       return RelayError(400, "kem_public_key_b64 does not match challenge");
     }
-    auto admitted = Admit(account_id, body, now);
+    auto admitted = Admit(account_id, Text(body, "public_key"), body, peer_id, now);
     if (auto* refusal = std::get_if<RelayAnswer>(&admitted)) {
       return *refusal;
     }
@@ -456,6 +495,44 @@ struct RelayRegistrations::State {
     return answer;
   }
 
+  /**
+   * `receipt-revoke` (PROVIDER_RECEIPT.md § Revoke, § Calls): an unsigned call carrying a revoke record, which signs
+   * itself, from any sender. A revoke of this relay's owner's is kept (the highest per account, 30 days) and ends the
+   * account here as the owner's invite-revoke does, without deleting mail: receipts and invites issued at or before it
+   * no longer admit, and a registration they admitted takes no new mail (collect-only).
+   */
+  RelayAnswer ReceiptRevoke(const Object& body) const {
+    const int64_t now = Now();
+    const auto authority = Authority(now);
+    if (!authority) {
+      return RelayRefusal("invalid_revoke", "this relay names no owner");
+    }
+    ProviderReceiptRevoke revoke;
+    const ProviderReceiptCheck check = ReceiveProviderReceiptRevoke(body, *authority, now, &revoke);
+    if (!check.accepted()) {
+      return RelayRefusal(std::string(ProviderReceiptVerdictName(check.verdict)), check.detail);
+    }
+    if (auto kept = Keep(revoke); !kept) {
+      return RelayError(500, kept.error().message);
+    }
+    auto revoked_at = store->RevokedAt(revoke.account_id);
+    if (!revoked_at) {
+      return RelayError(500, revoked_at.error().message);
+    }
+    if (revoke.revoked_at > *revoked_at) {
+      if (auto stored = store->PutRevocation(revoke.account_id, revoke.revoked_at); !stored) {
+        return RelayError(500, stored.error().message);
+      }
+    }
+    if (const auto held = store->GetRegistration(revoke.account_id);
+        held && *held && (*held)->admitted_at_ms <= revoke.revoked_at) {
+      if (auto marked = store->SetCollectOnly(revoke.account_id); !marked) {
+        return RelayError(500, marked.error().message);
+      }
+    }
+    return RelayAnswer{};
+  }
+
   RelayAnswer AccountCardOf(const Object& body) const {
     const std::string account_id = Text(body, "account_id");
     const auto found = Holding(account_id);
@@ -493,11 +570,13 @@ void RelayRegistrations::AddCalls(RelayCallRouter& router) const {
   const std::shared_ptr<const State> state = state_;
   const CallerKey keys = state->Keys(state);
   router.Add("register_start", [state](const std::string&, const Object& body) { return state->RegisterStart(body); });
-  router.Add("register", [state](const std::string&, const Object& body) { return state->Register(body); });
+  router.Add("register",
+             [state](const std::string& peer_id, const Object& body) { return state->Register(peer_id, body); });
   router.Add("revoke", [state, keys](const std::string&, const Object& body) { return state->Revoke(body, keys); });
   router.Add("invite-revoke",
              [state, keys](const std::string&, const Object& body) { return state->InviteRevoke(body, keys); });
   router.Add("receipt", [state, keys](const std::string&, const Object& body) { return state->Renew(body, keys); });
+  router.Add("receipt-revoke", [state](const std::string&, const Object& body) { return state->ReceiptRevoke(body); });
   router.Add("account_card", [state](const std::string&, const Object& body) { return state->AccountCardOf(body); });
 }
 
