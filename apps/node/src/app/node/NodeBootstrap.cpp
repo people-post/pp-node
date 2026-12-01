@@ -177,6 +177,7 @@ Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options) {
       config->mesh.mesh_enabled && mesh_cfg.host.device_ml_dsa_private_key && mesh_cfg.host.device_ml_dsa_public_key;
   mesh_cfg.amp_udp_port = config->mesh.amp_udp_port <= 0 ? 0 : static_cast<uint16_t>(config->mesh.amp_udp_port);
   mesh_cfg.bootstrap_peers = config->mesh.bootstrap_peers;
+  mesh_cfg.advertise_multiaddrs = config->mesh.advertise_multiaddrs;
 
   auto mesh = std::make_unique<mesh::MeshHost>(AppRuntimeMeshExecutors(), MetricsRegistry::Global());
   if (auto started = mesh->Start(mesh_cfg); !started) {
