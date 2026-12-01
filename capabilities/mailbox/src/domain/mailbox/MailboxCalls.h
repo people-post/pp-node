@@ -21,6 +21,9 @@ inline constexpr size_t kHistoryMaxLimit = 100;
 /** A stranger's first contacts (MR005): per sender and recipient, and per recipient, each hour. */
 inline constexpr size_t kStrangerPerPairPerHour = 10;
 inline constexpr size_t kStrangerPerRecipientPerHour = 30;
+/** Sends per sender each minute, and from one Amp peer for senders not registered here (the HTTPS relay's). */
+inline constexpr size_t kSendsPerAccountPerMinute = 120;
+inline constexpr size_t kUnverifiedSendsPerPeerPerMinute = 120;
 
 /**
  * The mailbox's calls (pp-specs contracts/relay/PROTOCOL.md, AMP.md; projects/node-relay NR3), answering as the HTTPS
@@ -47,6 +50,8 @@ public:
   void DeleteMailOf(const std::string& account) const;
   /** How many watches are open for `account` (tests, status). */
   size_t Watching(const std::string& account) const;
+  /** How many watches are open in all (metrics). */
+  size_t WatchingTotal() const;
 
 private:
   struct State;

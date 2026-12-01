@@ -3,7 +3,11 @@
 #include "domain/mailbox/MailboxCalls.h"
 #include "domain/mailbox/MailboxSettings.h"
 #include "domain/mailbox/MailboxStore.h"
+#include "domain/relay/Periodic.h"
 #include "domain/relay/RelayService.h"
+#include "common/metrics/MetricsRegistry.h"
+
+#include <chrono>
 #include "common/Error.h"
 
 #include <memory>
@@ -27,6 +31,9 @@ namespace pbr::mailbox {
  */
 class MailboxService {
 public:
+  /** How often what is past its time is deleted (besides at every start). */
+  static constexpr std::chrono::minutes kUpkeepInterval{10};
+
   struct Options {
     /** The service's own directory (its store): `<profile dir>/mailbox`. Created only when it runs. */
     std::string work_dir;
@@ -61,6 +68,8 @@ private:
   Options options_;
   std::shared_ptr<MailboxStore> store_;
   std::unique_ptr<MailboxCalls> calls_;
+  relay::Periodic upkeep_;
+  ScopedMetricsCollector metrics_;
 };
 
 } // namespace pbr::mailbox

@@ -48,9 +48,10 @@ std::string AccountOfKey(const std::string& typed_b64) {
   return AccountIdFromMlDsaPublicKey(key.raw).valueOr("");
 }
 
-/** Sliding one-hour counts, per key. */
-class HourlyQuota {
+/** Sliding counts over a window, per key. */
+class WindowQuota {
 public:
+  explicit WindowQuota(const int64_t window_ms) : window_ms_(window_ms) {}
   bool Has(const std::string& key, const size_t limit, const int64_t now) {
     auto& times = Prune(key, now);
     return times.size() < limit;
@@ -60,11 +61,12 @@ public:
 private:
   std::deque<int64_t>& Prune(const std::string& key, const int64_t now) {
     auto& times = times_[key];
-    while (!times.empty() && times.front() <= now - kHourMs) {
+    while (!times.empty() && times.front() <= now - window_ms_) {
       times.pop_front();
     }
     return times;
   }
+  int64_t window_ms_;
   std::map<std::string, std::deque<int64_t>> times_;
 };
 
@@ -97,8 +99,10 @@ struct MailboxCalls::State {
 
   Deps deps;
   mutable std::mutex mu;
-  mutable HourlyQuota pair_quota;
-  mutable HourlyQuota recipient_quota;
+  mutable WindowQuota pair_quota{kHourMs};
+  mutable WindowQuota recipient_quota{kHourMs};
+  mutable WindowQuota sender_rate{60 * 1000};
+  mutable WindowQuota unverified_rate{60 * 1000};
   /** Watch streams are kept alive here, so the channel stays open while the client watches. */
   mutable std::map<std::string, std::vector<std::shared_ptr<relay::RelayStream>>> held;
 
@@ -217,7 +221,7 @@ struct MailboxCalls::State {
     }
   }
 
-  relay::RelayAnswer Send(const Object& body) const {
+  relay::RelayAnswer Send(const std::string& peer_id, const Object& body) const {
     const int64_t now = Now();
     const auto check =
         relay::CheckSignedCall(*relay::RelaySignedCallSpec("send"), body, deps.audience, now, SenderKey());
@@ -225,6 +229,19 @@ struct MailboxCalls::State {
       return check.refusal;
     }
     const std::string& sender = check.call->account_id;
+    {
+      // The HTTPS relay's send limits: per sender, and per peer for senders not registered here.
+      const std::lock_guard<std::mutex> lock(mu);
+      const bool unverified = !deps.registrations.Find(sender).has_value();
+      if (!sender_rate.Has(sender, kSendsPerAccountPerMinute, now) ||
+          (unverified && !unverified_rate.Has(peer_id, kUnverifiedSendsPerPeerPerMinute, now))) {
+        return relay::RelayRefusal("rate_limited", "Rate limit exceeded");
+      }
+      sender_rate.Count(sender, now);
+      if (unverified) {
+        unverified_rate.Count(peer_id, now);
+      }
+    }
     const std::string recipient = Text(body, "recipient_account_id");
     if (sender == recipient && !deps.registrations.TakesMail(recipient)) {
       return relay::RelayRefusal("recipient_not_registered", "Recipient is not registered on this relay");
@@ -260,6 +277,8 @@ struct MailboxCalls::State {
       case MailboxStore::PutOutcome::FullRecords:
       case MailboxStore::PutOutcome::FullBytes:
         return relay::RelayRefusal("busy", "The recipient's mailbox here is full");
+      case MailboxStore::PutOutcome::FullNode:
+        return relay::RelayRefusal("busy", "This relay's mailbox is full");
       case MailboxStore::PutOutcome::Stored:
         if (sender != recipient) {
           Notify(recipient);
@@ -409,7 +428,7 @@ MailboxCalls::MailboxCalls(Deps deps) : state_(std::make_shared<State>(std::move
 
 void MailboxCalls::AddTo(relay::RelayCallRouter& router) const {
   const std::shared_ptr<const State> s = state_;
-  router.Add("send", [s](const std::string&, const Object& body) { return s->Send(body); });
+  router.Add("send", [s](const std::string& peer_id, const Object& body) { return s->Send(peer_id, body); });
   router.Add("poll_inbox", [s](const std::string&, const Object& body) { return s->Poll(body); });
   router.Add("ack_inbox", [s](const std::string&, const Object& body) { return s->Ack(body); });
   router.Add("clear_inbox", [s](const std::string&, const Object& body) { return s->Clear(body); });
@@ -421,6 +440,16 @@ void MailboxCalls::AddTo(relay::RelayCallRouter& router) const {
 
 void MailboxCalls::DeleteMailOf(const std::string& account) const {
   (void)state_->deps.store->DeleteMailbox(account);
+}
+
+size_t MailboxCalls::WatchingTotal() const {
+  const std::lock_guard<std::mutex> lock(state_->mu);
+  size_t open = 0;
+  for (const auto& [account, streams] : state_->held) {
+    (void)account;
+    open += static_cast<size_t>(std::count_if(streams.begin(), streams.end(), [](const auto& s) { return s->Open(); }));
+  }
+  return open;
 }
 
 size_t MailboxCalls::Watching(const std::string& account) const {

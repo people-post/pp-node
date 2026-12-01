@@ -302,3 +302,13 @@ TEST(MailboxCursorTest, CursorsAreTheHttpsRelaysForm) {
   EXPECT_EQ(mailbox::DecodeCursor(""), 0u);
   EXPECT_EQ(mailbox::DecodeCursor("YzI6NDI"), 0u) << "another version";
 }
+
+TEST_F(MailboxCallsTest, ASendersSendsAreLimitedEachMinute) {
+  for (size_t i = 1; i <= mailbox::kSendsPerAccountPerMinute; ++i) {
+    const auto answer = SendAsContact(bob_, alice_, i);
+    ASSERT_TRUE(answer.status == 200 || answer.code == "busy") << i << " " << answer.code; // the test's mailbox holds 5
+  }
+  EXPECT_EQ(SendAsContact(bob_, alice_, 999).code, "rate_limited");
+  now_ += 60 * 1000 + 1;
+  EXPECT_NE(SendAsContact(bob_, alice_, 1000).code, "rate_limited") << "a minute on";
+}

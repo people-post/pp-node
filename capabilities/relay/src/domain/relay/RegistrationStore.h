@@ -74,6 +74,8 @@ public:
   /** When the owner last revoked `invitee` (0: never). */
   Roe<int64_t> RevokedAt(const std::string& invitee);
 
+  /** Registrations that hold now. */
+  Roe<int64_t> CountRegistrations();
   /** Deletes challenges and registrations past their time; how many. */
   Roe<int64_t> Expire();
 

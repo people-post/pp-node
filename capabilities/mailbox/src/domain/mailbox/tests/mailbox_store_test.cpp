@@ -211,3 +211,26 @@ TEST_F(MailboxStoreTest, ItsFolderAndFileArePrivate) {
             fs::perms::owner_read | fs::perms::owner_write);
 }
 #endif
+
+// NR007: besides each account's limits, the node's budget across every mailbox; the totals count live records only.
+TEST_F(MailboxStoreTest, TheNodesBudgetCountsEveryMailbox) {
+  mailbox::MailboxLimits limits;
+  limits.max_total_bytes = 10;
+  MailboxStore& store = Open(limits);
+  const auto record = [](const uint64_t key, const size_t size) {
+    MailRecord r;
+    r.sender_account_id = "account:s";
+    r.stream_id = "s";
+    r.index_key = key;
+    r.body.assign(size, 0x01);
+    return r;
+  };
+  ASSERT_EQ(store.Put("account:a", record(1, 6))->outcome, MailboxStore::PutOutcome::Stored);
+  EXPECT_EQ(store.Put("account:b", record(1, 6))->outcome, MailboxStore::PutOutcome::FullNode) << "another account's";
+  EXPECT_EQ(store.Put("account:b", record(2, 4))->outcome, MailboxStore::PutOutcome::Stored);
+  const auto totals = store.TotalsNow();
+  ASSERT_TRUE(totals);
+  EXPECT_EQ(totals->records, 2);
+  EXPECT_EQ(totals->bytes, 10);
+  EXPECT_EQ(totals->mailboxes, 2);
+}

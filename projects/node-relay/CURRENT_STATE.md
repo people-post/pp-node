@@ -75,6 +75,13 @@ Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR00
   `{op: "ping"}` every 30 s). The endpoint holds a held call's channel open (no read timeout; a channel with no request
   in 8 s is closed). The owner's `invite-revoke` with `delete_mail` deletes the invitee's mail.
 
+- **NR3, upkeep** (2026-12-01): the node's mailbox budget (`node.mailbox.max_total_bytes`, 1 GiB; past it `busy`),
+  the HTTPS relay's send limits (120 a minute per sender; 120 a minute from one Amp peer for senders not registered
+  here; `rate_limited`), expiry every 10 minutes for mail, registrations and challenges (`relay::Periodic`), and
+  `/metrics`: `pp_relay_calls_total{op,outcome}`, `pp_relay_registrations`, `pp_mailbox_records`, `pp_mailbox_bytes`,
+  `pp_mailbox_accounts`, `pp_mailbox_watches`. **NR3 is done but for the mailbox's load level**, which needs a
+  `mailbox` service in pp-cpp-mesh's `ServiceLoad` (pp-node pins pp-cpp-mesh v10.2.0): it comes with that pin's move.
+
 **Open, with defaults until decided:**
 - The node-wide budget from `mesh.capacity` (NR007): not a setting yet; NR3's second half, with the load level.
 - What `pp-node-plus` shares with `pp-node`: its config (`/etc/pp-node`), data dir, user and ports, so switching a
@@ -88,4 +95,4 @@ Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR00
 edition is built in this repository, where pp-node is; capability-repos' P4 moves pp-node into its own repo, pp-node (CR027, CR028), with the edition, once the
 mailbox works.
 
-**Next:** the rest of NR3: `/metrics` and the load level (a `mailbox` level in pp-cpp-mesh), the node-wide budget, a periodic `Expire`. The store's schema 1 can change freely until pp-node-plus's first release (NR5).
+**Next:** NR4, the app: the Amp binding, adding a node relay, invites; and the mailbox's load level with pp-cpp-mesh's next pin. The store's schema 1 can change freely until pp-node-plus's first release (NR5).

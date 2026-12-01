@@ -220,6 +220,17 @@ Roe<MailboxStore::Usage> MailboxStore::UsageOf(const std::string& recipient) {
   return UsageLocked(recipient, Now());
 }
 
+Roe<MailboxStore::Totals> MailboxStore::TotalsNow() {
+  std::lock_guard lock(mu_);
+  Stmt s(db_,
+         "SELECT COUNT(*), COALESCE(SUM(LENGTH(body)), 0), COUNT(DISTINCT recipient) FROM records "
+         "WHERE expires_at_ms > ?");
+  if (!s.ok() || s.Int(1, Now()).Step() != SQLITE_ROW) {
+    return DbError(db_, "totals");
+  }
+  return Totals{s.ColInt(0), s.ColInt(1), s.ColInt(2)};
+}
+
 Roe<MailboxStore::PutResult> MailboxStore::Put(const std::string& recipient, const MailRecord& record,
                                                const int64_t ttl_ms) {
   if (record.index_key > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
@@ -269,6 +280,15 @@ Roe<MailboxStore::PutResult> MailboxStore::Put(const std::string& recipient, con
   }
   if (usage->bytes + static_cast<int64_t>(record.body.size()) > limits_.max_bytes) {
     return PutResult{PutOutcome::FullBytes, 0};
+  }
+  if (limits_.max_total_bytes > 0) {
+    Stmt total(db_, "SELECT COALESCE(SUM(LENGTH(body)), 0) FROM records WHERE expires_at_ms > ?");
+    if (!total.ok() || total.Int(1, now).Step() != SQLITE_ROW) {
+      return DbError(db_, "usage");
+    }
+    if (total.ColInt(0) + static_cast<int64_t>(record.body.size()) > limits_.max_total_bytes) {
+      return PutResult{PutOutcome::FullNode, 0};
+    }
   }
   int64_t seq = 0;
   {

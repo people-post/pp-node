@@ -54,8 +54,15 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
   registration_options.relay_id = certificate_ ? certificate_->relay_id.ToString() : std::string();
   registration_options.owner = owner_;
   registration_options.clock = options.clock;
-  registrations_ = std::make_unique<RelayRegistrations>(std::shared_ptr<RegistrationStore>(std::move(*store)),
-                                                        std::move(registration_options));
+  registration_store_ = std::shared_ptr<RegistrationStore>(std::move(*store));
+  registrations_ = std::make_unique<RelayRegistrations>(registration_store_, std::move(registration_options));
+  // Upkeep: challenges and registrations past their time go every few minutes, not only at the next start.
+  upkeep_.Start(std::chrono::minutes(10), [store = registration_store_]() { (void)store->Expire(); });
+  metrics_ = ScopedMetricsCollector(MetricsRegistry::Global(), [store = registration_store_](MetricsRegistry& r) {
+    if (const auto count = store->CountRegistrations()) {
+      r.Gauge("pp_relay_registrations", "Accounts registered at this relay").Set(static_cast<double>(*count));
+    }
+  });
   registrations_->AddCalls(calls_);
   mesh_ = &mesh;
   options_ = std::move(options);
@@ -84,7 +91,10 @@ void RelayService::Stop() {
     endpoint_.Stop();
   }
   started_ = false;
+  metrics_.Reset();
+  upkeep_.Stop();
   registrations_.reset();
+  registration_store_.reset();
   owner_.reset();
   audience_.clear();
   certificate_.reset();

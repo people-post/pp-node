@@ -282,6 +282,15 @@ Roe<int64_t> RegistrationStore::RevokedAt(const std::string& invitee) {
   return s.Step() == SQLITE_ROW ? s.ColInt(0) : int64_t{0};
 }
 
+Roe<int64_t> RegistrationStore::CountRegistrations() {
+  const std::lock_guard<std::mutex> lock(mu_);
+  Stmt s(db_, "SELECT COUNT(*) FROM registrations WHERE expires_at_ms > ?");
+  if (!s.ok() || s.Int(1, Now()).Step() != SQLITE_ROW) {
+    return DbError(db_, "cannot count registrations");
+  }
+  return s.ColInt(0);
+}
+
 Roe<int64_t> RegistrationStore::Expire() {
   const std::lock_guard<std::mutex> lock(mu_);
   const int64_t now = Now();

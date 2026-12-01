@@ -31,7 +31,7 @@ TEST(MailboxSettingsTest, OnWithTheDefaultsWhenNothingIsWritten) {
   EXPECT_EQ(s->retention_days, 7);
   EXPECT_EQ(s->max_records, 1000);
   EXPECT_EQ(s->max_bytes, 16 * 1024 * 1024);
-  EXPECT_EQ(s->Describe(), "on, keeps 7 days, 1000 records / 16 MiB per account");
+  EXPECT_EQ(s->Describe(), "on, keeps 7 days, 1000 records / 16 MiB per account, 1024 MiB in all");
 }
 
 TEST(MailboxSettingsTest, TheFileSetsThemAndTheEnvironmentWins) {
@@ -47,7 +47,7 @@ TEST(MailboxSettingsTest, TheFileSetsThemAndTheEnvironmentWins) {
   EXPECT_EQ(s->retention_days, 14);
   EXPECT_EQ(s->max_records, 200);
   EXPECT_EQ(s->max_bytes, 1048576);
-  EXPECT_EQ(s->Describe(), "on, keeps 14 days, 200 records / 1 MiB per account");
+  EXPECT_EQ(s->Describe(), "on, keeps 14 days, 200 records / 1 MiB per account, 1024 MiB in all");
 
   env.vars["PP_NODE_MAILBOX_ENABLED"] = "off";
   const auto off = mailbox::MailboxSettings::Read(&section, env.Lookup());

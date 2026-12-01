@@ -21,6 +21,8 @@ struct MailboxLimits {
   int64_t retention_days = 7;
   int64_t max_records = 1000;
   int64_t max_bytes = 16 * 1024 * 1024;
+  /** Bytes waiting in every mailbox together: the node's budget (0: none). */
+  int64_t max_total_bytes = 0;
 };
 
 /**
@@ -76,6 +78,8 @@ public:
     FullRecords,
     /** The body would take the mailbox past max_bytes. */
     FullBytes,
+    /** The body would take the node past max_total_bytes. */
+    FullNode,
   };
   struct PutResult {
     PutOutcome outcome = PutOutcome::Stored;
@@ -122,6 +126,13 @@ public:
   };
   /** What `recipient`'s live records take. */
   Roe<Usage> UsageOf(const std::string& recipient);
+  /** What every mailbox's live records take together, and how many mailboxes hold any. */
+  struct Totals {
+    int64_t records = 0;
+    int64_t bytes = 0;
+    int64_t mailboxes = 0;
+  };
+  Roe<Totals> TotalsNow();
 
   const MailboxLimits& Limits() const { return limits_; }
   const std::string& Path() const { return path_; }
