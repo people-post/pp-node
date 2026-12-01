@@ -1,7 +1,6 @@
 #include "domain/relay/RelaySignedCall.h"
 
 #include "foundation/crypto/MlDsa.h"
-#include "foundation/crypto/SignedBytes.h"
 #include "foundation/crypto/TypedBlob.h"
 #include "lib/net/RegistrationSignPayload.h"
 #include "lib/net/RelayApiSignPayload.h"
@@ -132,7 +131,7 @@ const std::map<std::string, SignedCallSpec, std::less<>>& Specs() {
     // The owner's revoke of an invite (NODE_RELAY_RECORDS.md § Revoke): account_id (the owner), invitee_account_id,
     // u8 delete_mail, i64 timestamp.
     specs["invite-revoke"] = SignedCallSpec{
-        .domain = "pp-browser:relay-invite-revoke",
+        .domain = kRelayInviteRevokeDomain,
         .caller_key = "account_id",
         .bytes = [](const Object& body, const std::string& audience, const pp::ExtArea& ext) {
           const auto ts = Timestamp(body);
@@ -141,12 +140,8 @@ const std::map<std::string, SignedCallSpec, std::less<>>& Specs() {
               !Has(body, {"account_id", "invitee_account_id"})) {
             return ByteVector{};
           }
-          return BuildRelayCallBytes("pp-browser:relay-invite-revoke", audience, ext, [&](SignedBytesWriter& out) {
-            out.Utf8(Text(body, "account_id"))
-                .Utf8(Text(body, "invitee_account_id"))
-                .U8(static_cast<uint8_t>(*delete_mail))
-                .I64(*ts);
-          });
+          return BuildRelayInviteRevokeSignBytes(audience, Text(body, "account_id"), Text(body, "invitee_account_id"),
+                                                 *delete_mail == 1, *ts, ext);
         }};
     // The registrar renews an account's provider receipt (PROVIDER_RECEIPT.md § Calls): account_id, i64 timestamp.
     specs["receipt"] =
