@@ -92,7 +92,7 @@ Roe<void> RelayService::Serve() {
   if (auto served = endpoint_.Start(*deps, calls_); !served) {
     return served;
   }
-  Advertise({kRelayProtocolId});
+  Advertise({kRpcRelayProtocolId});
   return {};
 }
 

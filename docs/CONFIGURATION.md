@@ -86,7 +86,12 @@ pp-node-plus operator self-certify --operator-key ~/relay-operator.json --owner 
                                                                            # one person: make the key, sign, install
 pp-node-plus operator request --out request.json                           # for the operator app, or another signer
 pp-node-plus operator install relay.cert                                    # what it signed
+pp-node-plus operator link --addr /ip4/203.0.113.7/udp/443/adp/2            # the link for the app's "Add a relay"
 ```
+
+`link` prints the relay's link, `pp-relay-v1:…` (pp-specs [`contracts/relay/LINK.md`](https://github.com/people-post/pp-specs/blob/main/contracts/relay/LINK.md)),
+alone on stdout: its relay id and PeerId from the installed certificate, and up to four address hints, `--addr` or
+else `mesh.advertise_multiaddrs`. Paste it into the app, or make a QR code of it.
 
 `--owner` names the relay's owner in its certificate: that account registers without an invite and signs the invites
 that admit everyone else (projects/node-relay NR008); a later run keeps it. `self-certify` makes the operator key the first time (refused inside the node's data folder; move it off the machine

@@ -40,7 +40,7 @@ protected:
 
   /** A asks B one call by hand, as any client would (AMP.md: one channel, one request, one answer). */
   mesh::test::RawJsonReplies Ask(const std::string& request) {
-    return mesh::test::RawJsonExchange(h_->mgr_a(), [this] { h_->PumpBoth(); }, "relay", relay::kRelayProtocolId,
+    return mesh::test::RawJsonExchange(h_->mgr_a(), [this] { h_->PumpBoth(); }, "relay", kRpcRelayProtocolId,
                                        {request});
   }
 
