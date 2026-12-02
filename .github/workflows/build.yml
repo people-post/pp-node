@@ -4,6 +4,7 @@ on:
   push:
     branches: [main, 'release/**']
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 concurrency:
@@ -38,29 +39,81 @@ jobs:
           pipx install clang-format==23.1.5
           ./scripts/check/check_format.sh
 
+  # What a change needs built (as pp-dude): docs alone build nothing (lint still runs: the docs are public); a draft PR,
+  # or a PR that changes nothing a platform could build differently (scripts, packaging, other workflows), builds on
+  # Linux alone; a push to main or a release branch and a manual run build every system.
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      build_os: ${{ steps.plan.outputs.build_os }}
+      code: ${{ steps.plan.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+      - uses: dorny/paths-filter@v4
+        id: code
+        if: github.event_name != 'workflow_dispatch'
+        with:
+          # A file counts as code when it matches every pattern, i.e. none of the docs paths.
+          predicate-quantifier: every
+          filters: |
+            code:
+              - '!**/*.md'
+              - '!docs/**'
+              - '!projects/**'
+              - '!LICENSE'
+      - uses: dorny/paths-filter@v4
+        id: platform
+        if: github.event_name == 'pull_request'
+        with:
+          filters: |
+            platform:
+              - 'apps/**'
+              - 'capabilities/**'
+              - 'config/**'
+              - 'cmake/**'
+              - 'CMakeLists.txt'
+              - 'third_party/**'
+              - '.github/workflows/build.yml'
+      - name: Plan
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          CODE: ${{ steps.code.outputs.code }}
+          PLATFORM: ${{ steps.platform.outputs.platform }}
+        run: |
+          all='["ubuntu-24.04","windows-2022","macos"]'
+          if [ "$EVENT" = workflow_dispatch ]; then
+            os=$all
+          elif [ "$CODE" != true ]; then
+            os='[]'
+          elif [ "$EVENT" = pull_request ] && { [ "$DRAFT" = true ] || [ "$PLATFORM" != true ]; }; then
+            os='["ubuntu-24.04"]'
+          else
+            os=$all
+          fi
+          echo "build_os=$os" >> "$GITHUB_OUTPUT"
+          if [ "$os" = '[]' ]; then echo "code=false"; else echo "code=true"; fi >> "$GITHUB_OUTPUT"
+          echo "Builds on: $os"
+
   # pp-node and every capability it builds (pp-cpp-core's at the pin, relay, mailbox and ledger here), headless, every
   # test. On Windows the capabilities and their tests only (PP_NODE_BUILD_APPS=OFF): pp-node ships on Linux and macOS,
   # but pp-dude builds these capabilities on Windows too, and links them for a desktop that helps others.
   build:
     name: build (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.build_os != '[]'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-24.04
-            cmake_args: ""
-            timeout: 60
-          - os: macos
-            cmake_args: ""
-            timeout: 60
-          # A cold cache builds everything with MSVC, BoringSSL and the ledger included.
-          - os: windows-2022
-            cmake_args: "-DPP_NODE_BUILD_APPS=OFF"
-            timeout: 90
+        os: ${{ fromJSON(needs.changes.outputs.build_os) }}
     # macOS runs on our Mac (the org's LocalMac runners: CI_MAC_BUILD_LABELS; hosted macos-15 when unset), except a
     # fork PR's: its code would run on that Mac as its user.
     runs-on: ${{ matrix.os != 'macos' && matrix.os || ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.CI_MAC_BUILD_LABELS || '"macos-15"') || 'macos-15') }}
-    timeout-minutes: ${{ matrix.timeout }}
+    # A cold cache on Windows builds everything with MSVC, BoringSSL and the ledger included.
+    timeout-minutes: ${{ matrix.os == 'windows-2022' && 90 || 60 }}
     env:
       CCACHE_COMPRESSLEVEL: 5
       CCACHE_MAXSIZE: 2G
@@ -168,7 +221,7 @@ jobs:
 
       - name: Configure
         shell: bash
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPP_BROWSER_COMPILER_CACHE=ON ${{ matrix.cmake_args }}
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPP_BROWSER_COMPILER_CACHE=ON ${{ matrix.os == 'windows-2022' && '-DPP_NODE_BUILD_APPS=OFF' || '' }}
       - name: Build
         shell: bash
         run: cmake --build build -j "$(cmake -P cmake/HostCores.cmake)"
@@ -196,6 +249,8 @@ jobs:
   # The two editions as a release builds them (projects/node-relay NR2): packaged, their images, the default binary's
   # size, an L0 smoke of each image (not pushed), and any service set an operator builds.
   node-editions:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
