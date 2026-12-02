@@ -42,6 +42,7 @@ jobs:
   # test. On Windows the capabilities and their tests only (PP_NODE_BUILD_APPS=OFF): pp-node ships on Linux and macOS,
   # but pp-dude builds these capabilities on Windows too, and links them for a desktop that helps others.
   build:
+    name: build (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
