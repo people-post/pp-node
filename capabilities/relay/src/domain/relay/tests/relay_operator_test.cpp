@@ -6,6 +6,7 @@
 #include "foundation/crypto/CryptoUtil.h"
 #include "foundation/crypto/MlDsa.h"
 #include "foundation/crypto/TypedBlob.h"
+#include "lib/net/RelayLink.h"
 #include "lib/net/certificate/RelayOwnership.h"
 
 #include "crypto/PeerId.h"
@@ -173,6 +174,36 @@ TEST_F(RelayOperatorTest, ACertificateOfAnotherNodeIsRefused) {
   EXPECT_EQ(Run({"install", file.string()}), 1);
   EXPECT_NE(err_.str().find("another node"), std::string::npos) << err_.str();
   EXPECT_FALSE(fs::exists(fs::path(node_.relay_dir) / relay::kRelayCertificateFileName));
+}
+
+// `link` (pp-specs contracts/relay/LINK.md): what the owner pastes into the app's "Add a relay", alone on stdout.
+TEST_F(RelayOperatorTest, TheLinkNamesThisRelayAndItsAddresses) {
+  EXPECT_EQ(Run({"link"}), 1) << "no certificate installed yet";
+  ASSERT_EQ(Run({"self-certify", "--operator-key", (root_ / "keys" / "operator.json").string()}), 0) << err_.str();
+
+  node_.advertise_addrs = {"/ip4/203.0.113.7/udp/443/adp/2"};
+  ASSERT_EQ(Run({"link"}), 0) << err_.str();
+  const std::string printed = out_.str();
+  EXPECT_EQ(printed.rfind(kRelayLinkPrefix, 0), 0u) << "the link alone: " << printed;
+  auto link = FindRelayLink(printed);
+  ASSERT_TRUE(link) << link.error().message;
+  EXPECT_EQ(link->peer_id, node_.peer_id);
+  EXPECT_EQ(link->relay_id, Installed()->relay_id);
+  EXPECT_EQ(link->addrs, std::vector<std::string>{"/ip4/203.0.113.7/udp/443/adp/2/p2p/" + node_.peer_id})
+      << "the advertised address, with this relay's PeerId";
+
+  ASSERT_EQ(Run({"link", "--addr", "/ip4/198.51.100.2/udp/4001/adp/2", "--addr", "/ip4/1.1.1.1/udp/1/p2p/QmOther"}), 0);
+  link = FindRelayLink(out_.str());
+  ASSERT_TRUE(link);
+  EXPECT_EQ(link->addrs, std::vector<std::string>{"/ip4/198.51.100.2/udp/4001/adp/2/p2p/" + node_.peer_id})
+      << "--addr over the advertised ones; another PeerId's dropped";
+  EXPECT_NE(err_.str().find("left out 1"), std::string::npos);
+
+  node_.advertise_addrs.clear();
+  ASSERT_EQ(Run({"link"}), 0);
+  EXPECT_TRUE(FindRelayLink(out_.str())->addrs.empty());
+  EXPECT_NE(err_.str().find("--addr"), std::string::npos) << "says how to add one";
+  EXPECT_EQ(Run({"link", "--addr"}), 2) << "--addr needs a value";
 }
 
 TEST_F(RelayOperatorTest, UsageErrorsAreExitTwo) {

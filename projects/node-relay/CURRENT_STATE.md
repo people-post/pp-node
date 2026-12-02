@@ -95,6 +95,14 @@ Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR00
   answers as before (the transition, option C). Invites use core's NR011 codec (the same bytes), and one from a newer
   app answers `relay_upgrade_required`. `registrations.db` is schema 2 (from 1 in place).
 
+- **NR4, the app** (from 2026-12-01; pp-dude, pp-cpp-core): the card's `amp_relays` / `delivery` entries (core
+  v0.6.0); the app's relay calls over Amp, a node relay's identity checked first (its certificate must serve Amp and
+  certify the PeerId dialled), and a held `watch` that keeps its link warm (pp-specs AMP.md: Amp evicts a cold link
+  silent 5 s). The node relay link `pp-relay-v1:` (pp-specs LINK.md; Hongwei chose it over a `pp-relay://` URI,
+  2026-12-02), registration over Amp and the shared `kRpcRelayProtocolId` (core v0.7.0); `pp-node operator link` prints
+  the link. Left: adding our node relay in the app (register, watch and poll, the card's entries), sending by NR009 /
+  NR006, invites, and the screens (Kenneth's).
+
 **Open, with defaults until decided:**
 - The node-wide budget from `mesh.capacity` (NR007): not a setting yet; NR3's second half, with the load level.
 - What `pp-node-plus` shares with `pp-node`: its config (`/etc/pp-node`), data dir, user and ports, so switching a
@@ -108,4 +116,4 @@ Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR00
 edition is built in this repository, where pp-node is; capability-repos' P4 moves pp-node into its own repo, pp-node (CR027, CR028), with the edition, once the
 mailbox works.
 
-**Next:** NR4, the app: the Amp binding, adding a node relay, invites; and the mailbox's load level with pp-cpp-mesh's next pin. The relay's store's schema (2) can change freely until pp-node-plus's first release (NR5).
+**Next:** NR4, the app: adding our node relay, sending first / all, invites; and the mailbox's load level with pp-cpp-mesh's next pin. The relay's store's schema (2) can change freely until pp-node-plus's first release (NR5).

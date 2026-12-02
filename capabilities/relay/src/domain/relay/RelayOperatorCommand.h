@@ -22,6 +22,8 @@ struct OperatorNode {
   std::string data_dir;
   /** Epoch milliseconds. */
   std::function<int64_t()> clock;
+  /** The node's public multiaddrs (`mesh.advertise_multiaddrs`): the link's hints when `--addr` names none. */
+  std::vector<std::string> advertise_addrs;
 };
 
 /** The usage text (`pp-node operator --help`). */
@@ -35,6 +37,8 @@ std::string OperatorUsage();
  *   self-certify --operator-key <file> [--owner account:…] [--new-relay-id]
  *                                               one person, one key: the next certificate signed by <file>'s key
  *                                               (made the first time, outside the data folder), then installed
+ *   link [--addr <multiaddr>]…                  the relay's link (pp-specs contracts/relay/LINK.md) from the installed
+ *                                               certificate, with the given hints, else the advertised multiaddrs
  *
  * Returns the exit code: 0 done, 1 refused (the reason on `err`), 2 a usage error.
  */

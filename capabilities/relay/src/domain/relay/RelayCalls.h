@@ -1,5 +1,7 @@
 #pragma once
 
+#include "common/ProtocolIds.h"
+
 #include "common/Value.h"
 
 #include <cstdint>
@@ -13,8 +15,8 @@
 
 namespace pbr::relay {
 
-/** The relay protocol over Amp (pp-specs contracts/relay/AMP.md): one channel per call, JSON frames. */
-inline constexpr const char kRelayProtocolId[] = "/pp/rpc/relay/1.0.0";
+// The relay protocol over Amp (pp-specs contracts/relay/AMP.md; kRpcRelayProtocolId): one channel per call, JSON
+// frames.
 
 /** A relay's answer: PROTOCOL.md § Refusals' status and code (none when accepted), and the HTTPS answer's body. */
 struct RelayAnswer {

@@ -624,6 +624,7 @@ int RunOperator(int argc, char** argv) {
   node.relay_dir = opened->profile_data_dir + "/relay";
   node.data_dir = opened->data_dir;
   node.clock = [] { return pbr::util::NowUnixMs(); };
+  node.advertise_addrs = opened->config.mesh.advertise_multiaddrs;
   return pbr::relay::RunOperatorCommand(args, node, std::cout, std::cerr);
 #else
   (void)args;

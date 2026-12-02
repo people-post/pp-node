@@ -90,8 +90,8 @@ Roe<void> RelayEndpoint::Start(mesh::MeshChatDeps deps, RelayCallRouter router) 
   state->io = deps.io;
   state->router = std::move(router);
   const std::weak_ptr<State> weak = state;
-  deps.links.SetProtocolHandler(kRelayProtocolId, [weak](const pp::amp::LinkHandle handle, const std::string& peer_id,
-                                                         const uint32_t channel_id) {
+  deps.links.SetProtocolHandler(kRpcRelayProtocolId, [weak](const pp::amp::LinkHandle handle,
+                                                            const std::string& peer_id, const uint32_t channel_id) {
     const auto s = weak.lock();
     if (!s || !s->serving.load(std::memory_order_acquire)) {
       return;
@@ -157,7 +157,7 @@ void RelayEndpoint::Stop() {
     return;
   }
   state_->serving.store(false, std::memory_order_release);
-  state_->links->RemoveProtocolHandler(kRelayProtocolId);
+  state_->links->RemoveProtocolHandler(kRpcRelayProtocolId);
   state_.reset();
 }
 

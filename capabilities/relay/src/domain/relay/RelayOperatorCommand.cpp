@@ -1,5 +1,7 @@
 #include "domain/relay/RelayOperatorCommand.h"
 
+#include "lib/net/RelayLink.h"
+
 #include "domain/relay/RelayIdentity.h"
 #include "lib/net/certificate/RelayOwnership.h"
 #include "domain/relay/RelayOperator.h"
@@ -23,6 +25,7 @@ struct Args {
   std::optional<std::string> out;
   std::optional<std::string> operator_key;
   std::optional<std::string> owner;
+  std::vector<std::string> addrs;
   bool new_relay_id = false;
   std::string error;
 };
@@ -44,6 +47,10 @@ Args Parse(const std::vector<std::string>& args) {
       parsed.operator_key = value();
     } else if (a == "--owner") {
       parsed.owner = value();
+    } else if (a == "--addr") {
+      if (auto addr = value()) {
+        parsed.addrs.push_back(*addr);
+      }
     } else if (a == "--new-relay-id") {
       parsed.new_relay_id = true;
     } else if (a.rfind("--", 0) == 0) {
@@ -192,6 +199,42 @@ int SelfCertify(const Args& args, const OperatorNode& node, std::ostream& out, s
   return 0;
 }
 
+/** `link`: the relay's link (pp-specs contracts/relay/LINK.md), alone on stdout so a script can take it. */
+int Link(const Args& args, const OperatorNode& node, std::ostream& out, std::ostream& err) {
+  const std::string path = (fs::path(node.relay_dir) / kRelayCertificateFileName).string();
+  std::error_code ec;
+  if (!fs::exists(path, ec)) {
+    err << "no certificate is installed: certify this relay first (self-certify, or request and install)\n";
+    return 1;
+  }
+  auto certificate = LoadRelayCertificate(path, node.peer_id, Now(node));
+  if (!certificate) {
+    err << certificate.error().message << "\n";
+    return 1;
+  }
+  if (((*certificate)->body.Bindings() & kRelayBindingAmp) == 0) {
+    err << "the certificate installed does not say this relay serves Amp: a link is for an Amp relay\n";
+    return 1;
+  }
+  const std::vector<std::string>& given = args.addrs.empty() ? node.advertise_addrs : args.addrs;
+  const RelayLink link{
+      .peer_id = node.peer_id, .relay_id = (*certificate)->relay_id, .addrs = RelayDialHints(node.peer_id, given)};
+  auto text = EncodeRelayLink(link);
+  if (!text) {
+    err << text.error().message << "\n";
+    return 1;
+  }
+  if (link.addrs.empty()) {
+    err << "no address in the link: an app finds this relay only if the mesh already knows its PeerId; add "
+           "--addr <public multiaddr> (or set mesh.advertise_multiaddrs)\n";
+  } else if (link.addrs.size() < given.size()) {
+    err << "left out " << (given.size() - link.addrs.size())
+        << " address(es): another PeerId's, too long, or past the fourth\n";
+  }
+  out << *text << "\n";
+  return 0;
+}
+
 } // namespace
 
 std::string OperatorUsage() {
@@ -202,6 +245,8 @@ std::string OperatorUsage() {
          "  self-certify --operator-key <file> [--owner account:…] [--new-relay-id]\n"
          "                               one person, one key: sign the next certificate and install it\n"
          "                               (the key file is made the first time; keep it off the machine)\n"
+         "  link [--addr <multiaddr>]…   this relay's link for the app (Add a relay), from its certificate;\n"
+         "                               the hints default to mesh.advertise_multiaddrs\n"
          "The operator app (pp-ledger-apps) reads the request and writes the certificate the same way.\n";
 }
 
@@ -220,6 +265,9 @@ int RunOperatorCommand(const std::vector<std::string>& args, const OperatorNode&
   }
   if (parsed.command == "self-certify") {
     return SelfCertify(parsed, node, out, err);
+  }
+  if (parsed.command == "link") {
+    return Link(parsed, node, out, err);
   }
   err << (parsed.command.empty() ? std::string("no command") : "unknown command " + parsed.command) << "\n"
       << OperatorUsage();
