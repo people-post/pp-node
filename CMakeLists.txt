@@ -17,7 +17,7 @@ include(CompilerCache)
 pp_browser_configure_compiler_cache()
 
 # A release passes both from its tag (release.yml); a development build is this line's.
-set(PP_BROWSER_VERSION "10.1.0" CACHE STRING "Numeric pp-node version for CMake project()")
+set(PP_BROWSER_VERSION "10.2.0" CACHE STRING "Numeric pp-node version for CMake project()")
 set(PP_BROWSER_RELEASE_VERSION "" CACHE STRING "Full release version (e.g. 10.1.0-rc.1); empty: PP_BROWSER_VERSION")
 
 project(pp-node VERSION ${PP_BROWSER_VERSION} LANGUAGES CXX C)
