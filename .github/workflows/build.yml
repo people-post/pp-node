@@ -38,51 +38,160 @@ jobs:
           pipx install clang-format==23.1.5
           ./scripts/check/check_format.sh
 
-  # pp-node and every capability it builds (pp-cpp-core's at the pin, relay and ledger here), headless, every test.
+  # pp-node and every capability it builds (pp-cpp-core's at the pin, relay, mailbox and ledger here), headless, every
+  # test. On Windows the capabilities and their tests only (PP_NODE_BUILD_APPS=OFF): pp-node ships on Linux and macOS,
+  # but pp-dude builds these capabilities on Windows too, and links them for a desktop that helps others.
   build:
+    name: build (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+        include:
+          - os: ubuntu-24.04
+            cmake_args: ""
+            timeout: 60
+          - os: macos
+            cmake_args: ""
+            timeout: 60
+          # A cold cache builds everything with MSVC, BoringSSL and the ledger included.
+          - os: windows-2022
+            cmake_args: "-DPP_NODE_BUILD_APPS=OFF"
+            timeout: 90
+    # macOS runs on our Mac (the org's LocalMac runners: CI_MAC_BUILD_LABELS; hosted macos-15 when unset), except a
+    # fork PR's: its code would run on that Mac as its user.
+    runs-on: ${{ matrix.os != 'macos' && matrix.os || ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.CI_MAC_BUILD_LABELS || '"macos-15"') || 'macos-15') }}
+    timeout-minutes: ${{ matrix.timeout }}
     env:
       CCACHE_COMPRESSLEVEL: 5
+      CCACHE_MAXSIZE: 2G
+      CCACHE_BASEDIR: ${{ github.workspace }}
     steps:
       - uses: actions/checkout@v7
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+
       - name: Install deps (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build ccache pkg-config python3
+
+      # Our Mac has them already; brew would only try to upgrade them there.
       - name: Install deps (macOS)
         if: runner.os == 'macOS'
-        run: brew install ninja ccache
-      # ccache misses everything after a compiler change, so a new runner image starts its own cache (falling back
-      # to the newest one).
+        run: command -v ninja >/dev/null && command -v ccache >/dev/null || brew install ninja ccache
+
+      # BoringSSL's x86 assembly (pp-cpp-crypto) is NASM on Windows. The Chocolatey feed drops requests now and then,
+      # so the official build from nasm.us is the fallback, and the step fails here with the real reason.
+      - name: Install NASM (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $nasmDir = "C:\Program Files\NASM"
+          choco install nasm --no-progress -y
+          if (-not (Test-Path "$nasmDir\nasm.exe")) {
+            Write-Host "Chocolatey did not install nasm; downloading from nasm.us"
+            $ver = "2.16.03"
+            $zip = "$env:RUNNER_TEMP\nasm.zip"
+            Invoke-WebRequest -Uri "https://www.nasm.us/pub/nasm/releasebuilds/$ver/win64/nasm-$ver-win64.zip" -OutFile $zip
+            Expand-Archive -Path $zip -DestinationPath "$env:RUNNER_TEMP\nasm" -Force
+            New-Item -ItemType Directory -Force -Path $nasmDir | Out-Null
+            Copy-Item "$env:RUNNER_TEMP\nasm\nasm-$ver\*" $nasmDir -Recurse -Force
+          }
+          if (-not (Test-Path "$nasmDir\nasm.exe")) { throw "nasm is not installed (Chocolatey and nasm.us both failed)" }
+          echo $nasmDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      # ccache on Windows: a pinned release kept in the Actions cache, so GitHub's release downloads are needed once
+      # per version, not per job. It only speeds the build up: without it the job builds anyway.
+      - name: Restore ccache tool (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/cache@v6
+        with:
+          path: ${{ github.workspace }}/.tools/ccache
+          key: windows-ccache-tool-4.14.2
+
+      - name: Install ccache (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $cver = "4.14.2"
+          $dir = "${{ github.workspace }}\.tools\ccache"
+          if (-not (Test-Path "$dir\ccache.exe")) {
+            try {
+              $czip = "$env:RUNNER_TEMP\ccache.zip"
+              Invoke-WebRequest -Uri "https://github.com/ccache/ccache/releases/download/v$cver/ccache-$cver-windows-x86_64.zip" -OutFile $czip
+              Expand-Archive -Path $czip -DestinationPath "$env:RUNNER_TEMP\ccache" -Force
+              New-Item -ItemType Directory -Force -Path $dir | Out-Null
+              Copy-Item "$env:RUNNER_TEMP\ccache\ccache-$cver-windows-x86_64\*" $dir -Recurse -Force
+            } catch {
+              Write-Warning "ccache $cver could not be downloaded ($_): building without a compiler cache"
+            }
+          }
+          if (Test-Path "$dir\ccache.exe") {
+            echo $dir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+
+      # The compiler cache: every job restores the newest one main saved for its system and runner image (ccache
+      # misses everything after a compiler change, so a new image starts its own, falling back to the newest of any).
+      # Only a push to main saves one, under a key of its own run: a key that hit exactly is never saved again, which
+      # left the cache as it was when the CMake files last changed, and a pull request's cache serves only that pull
+      # request. ccache itself tells a stale object from a fresh one.
+      # A self-hosted runner keeps its cache on its own disk between runs (shared by the repos it builds: CCACHE_BASEDIR
+      # makes the same pinned sources hit across them), and never uploads it.
       - name: ccache directory and key
         shell: bash
         run: |
-          mkdir -p .cache/ccache
-          echo "CCACHE_DIR=${{ github.workspace }}/.cache/ccache" >> "$GITHUB_ENV"
+          if [ "${{ runner.environment }}" = self-hosted ]; then
+            dir="$HOME/.cache/pp-ci-ccache"
+            echo "CCACHE_MAXSIZE=8G" >> "$GITHUB_ENV"
+          else
+            dir="${{ github.workspace }}/.cache/ccache"
+          fi
+          mkdir -p "$dir"
+          echo "CCACHE_DIR=$dir" >> "$GITHUB_ENV"
           echo "PP_RUNNER_IMAGE=${ImageOS:-self-hosted}-${ImageVersion:-none}" >> "$GITHUB_ENV"
       - name: Restore ccache
-        uses: actions/cache@v6
+        if: runner.environment == 'github-hosted'
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: ${{ runner.os }}-node-ccache-v1-${{ env.PP_RUNNER_IMAGE }}-${{ hashFiles('CMakeLists.txt', 'cmake/**/*.cmake', '.github/workflows/build.yml') }}
+          key: ${{ runner.os }}-node-ccache-v2-${{ env.PP_RUNNER_IMAGE }}-${{ github.run_id }}
           restore-keys: |
-            ${{ runner.os }}-node-ccache-v1-${{ env.PP_RUNNER_IMAGE }}-
-            ${{ runner.os }}-node-ccache-v1-
+            ${{ runner.os }}-node-ccache-v2-${{ env.PP_RUNNER_IMAGE }}-
+            ${{ runner.os }}-node-ccache-v2-
+      - name: ccache stats (pre-build)
+        shell: bash
+        run: |
+          ccache --zero-stats || true
+          ccache --show-stats || true
+
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPP_BROWSER_COMPILER_CACHE=ON
+        shell: bash
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPP_BROWSER_COMPILER_CACHE=ON ${{ matrix.cmake_args }}
       - name: Build
+        shell: bash
         run: cmake --build build -j "$(cmake -P cmake/HostCores.cmake)"
       - name: Test
-        run: ctest --test-dir build -j "$(cmake -P cmake/HostCores.cmake)" --output-on-failure
+        shell: bash
+        run: |
+          if [ "${{ runner.environment }}" = self-hosted ]; then
+            # A home of its own: on our Mac the runner is the Mac's user, whose ~/Library a test must not reach.
+            export HOME="$RUNNER_TEMP/test-home"
+            mkdir -p "$HOME"
+          fi
+          ctest --test-dir build -j "$(cmake -P cmake/HostCores.cmake)" --output-on-failure --no-tests=error
+
       - name: ccache stats
         if: always()
+        shell: bash
         run: ccache --show-stats || true
+      - name: Save ccache (main)
+        if: always() && runner.environment == 'github-hosted' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ${{ runner.os }}-node-ccache-v2-${{ env.PP_RUNNER_IMAGE }}-${{ github.run_id }}
 
   # The two editions as a release builds them (projects/node-relay NR2): packaged, their images, the default binary's
   # size, an L0 smoke of each image (not pushed), and any service set an operator builds.
