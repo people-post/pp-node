@@ -50,18 +50,21 @@ jobs:
           - os: ubuntu-24.04
             cmake_args: ""
             timeout: 60
-          - os: macos-15
+          - os: macos
             cmake_args: ""
             timeout: 60
           # A cold cache builds everything with MSVC, BoringSSL and the ledger included.
           - os: windows-2022
             cmake_args: "-DPP_NODE_BUILD_APPS=OFF"
             timeout: 90
-    runs-on: ${{ matrix.os }}
+    # macOS runs on our Mac (the org's LocalMac runners: CI_MAC_BUILD_LABELS; hosted macos-15 when unset), except a
+    # fork PR's: its code would run on that Mac as its user.
+    runs-on: ${{ matrix.os != 'macos' && matrix.os || ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.CI_MAC_BUILD_LABELS || '"macos-15"') || 'macos-15') }}
     timeout-minutes: ${{ matrix.timeout }}
     env:
       CCACHE_COMPRESSLEVEL: 5
       CCACHE_MAXSIZE: 2G
+      CCACHE_BASEDIR: ${{ github.workspace }}
     steps:
       - uses: actions/checkout@v7
 
@@ -74,9 +77,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build ccache pkg-config python3
 
+      # Our Mac has them already; brew would only try to upgrade them there.
       - name: Install deps (macOS)
         if: runner.os == 'macOS'
-        run: brew install ninja ccache
+        run: command -v ninja >/dev/null && command -v ccache >/dev/null || brew install ninja ccache
 
       # BoringSSL's x86 assembly (pp-cpp-crypto) is NASM on Windows. The Chocolatey feed drops requests now and then,
       # so the official build from nasm.us is the fallback, and the step fails here with the real reason.
@@ -133,13 +137,22 @@ jobs:
       # Only a push to main saves one, under a key of its own run: a key that hit exactly is never saved again, which
       # left the cache as it was when the CMake files last changed, and a pull request's cache serves only that pull
       # request. ccache itself tells a stale object from a fresh one.
+      # A self-hosted runner keeps its cache on its own disk between runs (shared by the repos it builds: CCACHE_BASEDIR
+      # makes the same pinned sources hit across them), and never uploads it.
       - name: ccache directory and key
         shell: bash
         run: |
-          mkdir -p .cache/ccache
-          echo "CCACHE_DIR=${{ github.workspace }}/.cache/ccache" >> "$GITHUB_ENV"
+          if [ "${{ runner.environment }}" = self-hosted ]; then
+            dir="$HOME/.cache/pp-ci-ccache"
+            echo "CCACHE_MAXSIZE=8G" >> "$GITHUB_ENV"
+          else
+            dir="${{ github.workspace }}/.cache/ccache"
+          fi
+          mkdir -p "$dir"
+          echo "CCACHE_DIR=$dir" >> "$GITHUB_ENV"
           echo "PP_RUNNER_IMAGE=${ImageOS:-self-hosted}-${ImageVersion:-none}" >> "$GITHUB_ENV"
       - name: Restore ccache
+        if: runner.environment == 'github-hosted'
         uses: actions/cache/restore@v6
         with:
           path: ${{ env.CCACHE_DIR }}
@@ -161,14 +174,20 @@ jobs:
         run: cmake --build build -j "$(cmake -P cmake/HostCores.cmake)"
       - name: Test
         shell: bash
-        run: ctest --test-dir build -j "$(cmake -P cmake/HostCores.cmake)" --output-on-failure --no-tests=error
+        run: |
+          if [ "${{ runner.environment }}" = self-hosted ]; then
+            # A home of its own: on our Mac the runner is the Mac's user, whose ~/Library a test must not reach.
+            export HOME="$RUNNER_TEMP/test-home"
+            mkdir -p "$HOME"
+          fi
+          ctest --test-dir build -j "$(cmake -P cmake/HostCores.cmake)" --output-on-failure --no-tests=error
 
       - name: ccache stats
         if: always()
         shell: bash
         run: ccache --show-stats || true
       - name: Save ccache (main)
-        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: always() && runner.environment == 'github-hosted' && github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v6
         with:
           path: ${{ env.CCACHE_DIR }}
