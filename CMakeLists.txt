@@ -7,6 +7,8 @@
 #   cmake --build build --target pp-node pp-node-plus
 #   ctest --test-dir build
 #
+# On Windows the capabilities and their tests only (-DPP_NODE_BUILD_APPS=OFF), as pp-dude builds them there.
+#
 # The binaries are under build/src/app/node, where pp-browser's build puts them too (the scripts and labs find them
 # there). pp-browser pins this repo and adds its folders to its own configure.
 cmake_minimum_required(VERSION 3.24)
@@ -21,8 +23,9 @@ set(PP_BROWSER_VERSION "10.2.0" CACHE STRING "Numeric pp-node version for CMake 
 set(PP_BROWSER_RELEASE_VERSION "" CACHE STRING "Full release version (e.g. 10.1.0-rc.1); empty: PP_BROWSER_VERSION")
 
 project(pp-node VERSION ${PP_BROWSER_VERSION} LANGUAGES CXX C)
-if(WIN32 OR CMAKE_SYSTEM_NAME MATCHES "iOS|Android")
-  message(FATAL_ERROR "pp-node builds on Linux and macOS")
+option(PP_NODE_BUILD_APPS "The pp-node binaries; OFF: the capabilities and their tests only" ON)
+if(CMAKE_SYSTEM_NAME MATCHES "iOS|Android" OR (WIN32 AND PP_NODE_BUILD_APPS))
+  message(FATAL_ERROR "pp-node builds on Linux and macOS (on Windows its capabilities only: -DPP_NODE_BUILD_APPS=OFF)")
 endif()
 
 set(PP_BROWSER_HEADLESS ON CACHE BOOL "Headless: pp-node draws nothing" FORCE)
@@ -33,4 +36,6 @@ include(PpCore) # pp-cpp-core: base, product, people, net, node and cmake/PpCapa
 include(PpNodeCapabilities)
 include(PpCapabilitiesRoot)
 
-add_subdirectory(apps/node ${CMAKE_BINARY_DIR}/src/app/node)
+if(PP_NODE_BUILD_APPS)
+  add_subdirectory(apps/node ${CMAKE_BINARY_DIR}/src/app/node)
+endif()

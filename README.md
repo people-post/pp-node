@@ -32,10 +32,12 @@ ctest --test-dir build
 
 The binaries are under `build/src/app/node`. `-DPP_CPP_CORE_SOURCE_DIR=<checkout>` (or `-DPP_SIBLINGS_DIR=..`) builds
 with a local pp-cpp-core or library. A packaged build and its image: `scripts/platform/pp_node_package_linux.sh all`.
+On Windows, `-DPP_NODE_BUILD_APPS=OFF` builds the capabilities (relay, mailbox, ledger) and their tests only, as
+pp-dude builds them there.
 
 pp-browser pins this repo and builds pp-node from it (its app lab runs pp-node beside the app).
 
 ## Contributing
 
 CI runs the capability gate, clang-format 23.1.5, the relay id and private-infra checks, the build and every test on
-Linux and macOS, and both editions packaged with their images. CODEOWNERS: Hongwei, Kenneth, Leo.
+Linux and macOS (on Windows, the capabilities and their tests), and both editions packaged with their images. CODEOWNERS: Hongwei, Kenneth, Leo.
