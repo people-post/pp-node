@@ -87,10 +87,12 @@ TEST_F(RelayOperatorTest, TheRequestNamesThisNodesPublicKeysAndKeepsItsSigningKe
   const std::string signing = request->getString("signing_public_key_b64").value_or("");
   ASSERT_EQ(Run({"request"}), 0);
   EXPECT_EQ(TryParseObject(out_.str())->getString("signing_public_key_b64").value_or(""), signing) << "made once";
+#if !defined(_WIN32) // POSIX modes: Windows' std::filesystem only emulates them (pp-dude builds these tests there too)
   EXPECT_EQ(fs::status(fs::path(node_.relay_dir) / relay::kRelaySigningSeedFileName).permissions() &
                 (fs::perms::group_all | fs::perms::others_all),
             fs::perms::none)
       << "0600";
+#endif
 }
 
 TEST_F(RelayOperatorTest, SelfCertifyMakesTheKeyOnceAndEachRunIsTheNextSequence) {
