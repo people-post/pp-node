@@ -4,6 +4,9 @@
 #
 # A service is a capability library that defines PP_NODE_HAS_<SERVICE> (PUBLIC), so the binary that links it starts it
 # (src/app/main.cpp). Its code is in its own namespace, which is what the symbol checks look for.
+#
+# Load it after the service targets exist (src/app does): the presets below read them (if(TARGET pp_node_ledger)),
+# and PP_NODE_SERVICES caches the result on the first configure.
 
 # Every service a node can be built with, in the capability order. For each: its library, what it needs, and what
 # tells its code apart in a symbol listing (a mangled-name fragment).

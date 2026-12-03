@@ -38,10 +38,11 @@ include(PpCapabilitiesRoot)
 
 # This repo's services (include/node/<service>/, src/<service>/). Core's root builds only its own modules.
 set(PP_NODE_ROOT "${_pp_root}")
-# Every helper this repository defines, loaded once and unconditionally (cpp-source-layout CS007); src/app also
-# includes the last two, as pp-dude's tree adds it on its own.
+# Every helper this repository defines, loaded once and unconditionally (cpp-source-layout CS007), but
+# PpNodeServices: it reads which service targets exist (the default edition's set: with the ledger when
+# pp_node_ledger is built) and caches it, so it loads after the services, in src/app. Loaded here, before them, it
+# cached an empty set and pp-node was built without its ledger (edition=custom; #38).
 include(PpNodeLibrary)
-include(PpNodeServices)
 include(PpNodeNoUiDeps)
 foreach(_pp_service relay mailbox ledger)
   if(_pp_service IN_LIST PP_CAPABILITIES_BUILT)
