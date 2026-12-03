@@ -79,11 +79,14 @@ std::string Dump(const pp::node::NodeConfig& c) {
   return pp::node::DumpJson(o);
 }
 
-/** The app's loader, projected to the node's keys: what pp-node read before it had a loader of its own. */
+/**
+ * The app's loader, projected to the node's keys: what pp-node read before it had a loader of its own. The app's
+ * Config is pp-dude's (`pbr`, its foundation/data/Config.h): this test is built only in its tree.
+ */
 std::string AppLoad(const std::string& path) {
   pp::node::ResetActiveBackendForTest();
   Args args(path);
-  auto app = pp::node::Config::Load(args.argc(), args.data(), pp::node::Config::Fallback::None);
+  auto app = pbr::Config::Load(args.argc(), args.data(), pbr::Config::Fallback::None);
   if (!app) {
     return "error: " + app.error().message;
   }
