@@ -16,7 +16,7 @@ cmake_minimum_required(VERSION 3.24)
 get_filename_component(_pp_root "${CMAKE_CURRENT_SOURCE_DIR}" ABSOLUTE)
 list(APPEND CMAKE_MODULE_PATH "${_pp_root}/cmake")
 include(CompilerCache)
-pp_browser_configure_compiler_cache()
+pp_node_configure_compiler_cache()
 
 # A release passes both from its tag (release.yml); a development build is this line's.
 set(PP_BROWSER_VERSION "10.2.0" CACHE STRING "Numeric pp-node version for CMake project()")
@@ -36,6 +36,18 @@ include(PpCore) # pp-cpp-core: base, product, people, net, node and cmake/PpCapa
 include(PpNodeCapabilities)
 include(PpCapabilitiesRoot)
 
+# This repo's services (include/node/<service>/, src/<service>/). Core's root builds only its own modules.
+set(PP_NODE_ROOT "${_pp_root}")
+include(PpNodeLibrary)
+foreach(_pp_service relay mailbox ledger)
+  if(_pp_service IN_LIST PP_CAPABILITIES_BUILT)
+    if(_pp_service STREQUAL "ledger" AND NOT PP_BROWSER_WITH_LEDGER)
+      continue()
+    endif()
+    add_subdirectory(src/${_pp_service})
+  endif()
+endforeach()
+
 if(PP_NODE_BUILD_APPS)
-  add_subdirectory(apps/node ${CMAKE_BINARY_DIR}/src/app/node)
+  add_subdirectory(src/app ${CMAKE_BINARY_DIR}/src/app/node)
 endif()

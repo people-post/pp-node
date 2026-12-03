@@ -1,4 +1,4 @@
-# Invoked as (pp_browser_add_symbol_check, cmake/PpBrowserNoUiDeps.cmake):
+# Invoked as (pp_node_add_symbol_check, cmake/PpNodeNoUiDeps.cmake):
 #   cmake -DPP_SYMBOLS_BINARY=... -DPP_SYMBOLS_NM=...
 #         -DPP_SYMBOLS_LABEL=... -DPP_SYMBOLS_FORBID=a,b -DPP_SYMBOLS_REQUIRE=c,d -DPP_SYMBOLS_WHY=... -P CheckSymbols.cmake
 # Patterns are plain substrings of the symbol listing (',' between them).

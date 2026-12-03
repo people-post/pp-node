@@ -7,9 +7,8 @@ It left [pp-dude](https://github.com/people-post/pp-dude) with its history
 
 | Path | What |
 |------|------|
-| [`apps/node/`](apps/node/) | The app: `pp-node`, `pp-node-plus` (one sources set, two service sets), their tests and lab tools (probes, load) |
-| [`capabilities/relay/`](capabilities/relay/) | The message relay, pp-node-plus's add-on ([projects/node-relay](projects/node-relay/)) |
-| [`capabilities/ledger/`](capabilities/ledger/) | The ledger role: a pp-ledger relay or miner on the node's mesh |
+| [`src/app/`](src/app/) | The app: `pp-node`, `pp-node-plus` (one sources set, two service sets), their tests and lab tools (probes, load) |
+| [`include/node/`](include/node/) + [`src/`](src/) | The services: `relay` (pp-node-plus), `mailbox`, `ledger` (a pp-ledger role). Headers are `"node/<service>/…"` |
 | [`packaging/pp-node/`](packaging/pp-node/) | The image, systemd unit, monitoring, the DHT / hard / relay labs |
 | [`docs/`](docs/) | [Build](docs/BUILD.md), [configuration](docs/CONFIGURATION.md), [releases](docs/RELEASE.md), [tests](docs/TESTING.md) |
 | [`scripts/`](scripts/) | Packaging (`platform/pp_node_package_linux.sh`), the node smokes (`test/pp_node_*`), checks |
@@ -18,7 +17,7 @@ The capabilities it builds on — base, product, people, net, node — are
 [pp-cpp-core](https://github.com/people-post/pp-cpp-core)'s, at the tag [`cmake/PpPins.cmake`](cmake/PpPins.cmake) pins
 with the other people-post libraries. A node's services are chosen at compile time
 ([`cmake/PpNodeServices.cmake`](cmake/PpNodeServices.cmake)): the presets `node` (`ledger`) and `plus` (`ledger`,
-`relay`), or any set.
+`relay`, `mailbox`), or any set.
 
 ## Build
 

@@ -70,6 +70,8 @@ jobs:
           filters: |
             platform:
               - 'apps/**'
+              - 'src/**'
+              - 'include/**'
               - 'capabilities/**'
               - 'config/**'
               - 'cmake/**'
