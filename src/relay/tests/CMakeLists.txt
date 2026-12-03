@@ -18,6 +18,8 @@ target_link_libraries(pp_node_relay_test PRIVATE
   SQLite::SQLite3
   GTest::gtest
   GTest::gtest_main)
+# The relay's private headers (src/relay/), as the library includes them.
+target_include_directories(pp_node_relay_test PRIVATE "${PP_NODE_ROOT}/src")
 # pp-specs' relay_sign_vectors.json at the pinned tag (PP_SPECS_VECTORS_DIR, pp-cpp-core's cmake/PpSpecs.cmake).
 target_compile_definitions(pp_node_relay_test PRIVATE
   PP_RELAY_SIGN_VECTORS_PATH="${PP_SPECS_VECTORS_DIR}/relay_sign_vectors.json")

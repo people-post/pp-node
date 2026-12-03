@@ -1,4 +1,4 @@
-#include "node/relay/RelayIdentity.h"
+#include "relay/RelayIdentity.h"
 
 #include "core/crypto/CryptoUtil.h"
 #include "core/crypto/MlDsa.h"

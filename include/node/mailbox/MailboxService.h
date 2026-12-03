@@ -17,7 +17,7 @@
 
 /**
  * The mailbox capability (projects/node-services SV007; node-relay NR3): a service the relay serves, in its own
- * namespace (pp::node::mailbox) like every node service.
+ * namespace (mailbox) like every node service.
  */
 namespace pp::node::mailbox {
 using namespace ::pp::core;

@@ -1,6 +1,6 @@
-#include "node/relay/RelayIdentity.h"
+#include "relay/RelayIdentity.h"
 
-#include "node/relay/RelayOperator.h"
+#include "relay/RelayOperator.h"
 
 #include <fstream>
 #include <iterator>

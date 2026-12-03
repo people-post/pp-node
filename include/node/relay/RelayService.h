@@ -20,7 +20,7 @@
 
 /**
  * The relay capability (projects/node-services SV007; node-relay NR001). A node service's code is in its own
- * namespace, pp::node::<service>: the symbol check that keeps a build's services out of the other build is made from the
+ * namespace, <service>: the symbol check that keeps a build's services out of the other build is made from the
  * service's name (apps/node/CMakeLists.txt), so moving a service between pp-node and pp-node-plus renames nothing here.
  */
 namespace pp::node::relay {

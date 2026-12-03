@@ -1,6 +1,6 @@
-#include "node/relay/RelayOperator.h"
+#include "relay/RelayOperator.h"
 
-#include "node/relay/RelayIdentity.h"
+#include "relay/RelayIdentity.h"
 
 #include "common/ValueJson.h"
 #include "core/crypto/CryptoUtil.h"

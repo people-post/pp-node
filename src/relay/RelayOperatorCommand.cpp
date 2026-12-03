@@ -2,9 +2,9 @@
 
 #include "core/net/RelayLink.h"
 
-#include "node/relay/RelayIdentity.h"
+#include "relay/RelayIdentity.h"
 #include "core/net/certificate/RelayOwnership.h"
-#include "node/relay/RelayOperator.h"
+#include "relay/RelayOperator.h"
 
 #include "common/ValueJson.h"
 

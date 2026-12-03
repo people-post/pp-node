@@ -1,7 +1,7 @@
 #include "node/relay/RelayService.h"
 
-#include "node/relay/RelayIdentity.h"
-#include "node/relay/RelayOperator.h"
+#include "relay/RelayIdentity.h"
+#include "relay/RelayOperator.h"
 
 #include "common/Utilities.h"
 

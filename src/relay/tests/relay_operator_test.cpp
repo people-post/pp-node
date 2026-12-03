@@ -1,5 +1,5 @@
-#include "node/relay/RelayIdentity.h"
-#include "node/relay/RelayOperator.h"
+#include "relay/RelayIdentity.h"
+#include "relay/RelayOperator.h"
 #include "node/relay/RelayOperatorCommand.h"
 
 #include "common/ValueJson.h"
