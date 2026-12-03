@@ -49,20 +49,24 @@ def source_roots() -> list[tuple[Path, str | None]]:
         for folder in sorted(CAPABILITIES.iterdir()):
             if (folder / "src").is_dir():
                 roots.append((folder / "src", folder.name))
+    include = ROOT / "include"
+    if include.is_dir():
+        roots.append((include, None))
     return roots
 ALLOWLIST = Path(__file__).with_name("capability_edges_allowlist.txt")
 
 # Capability → its paths under src/ (the longest matching prefix wins). DESIGN § Capabilities in the tree.
 GROUPS: dict[str, list[str]] = {
     # Mechanisms every capability uses (runtime core and crypto leave for pp-cpp-common / pp-cpp-crypto, P2).
-    "base": ["common", "foundation"],
+    "base": ["common", "foundation", "core/base", "core/types", "core/error", "core/runtime",
+             "core/diagnostics", "core/sockets", "core/tls", "core/crypto"],
     # The product's own base (rule 1, CR015): config and its file format, data paths, platform hooks, user-facing
     # text. The apps read it and pass capabilities values and ports.
-    "product": ["foundation/data", "foundation/platform", "foundation/i18n", "foundation/product"],
+    "product": ["foundation/data", "foundation/platform", "foundation/i18n", "foundation/product", "core/product"],
     # Identity (CR008): keys, cards, contacts, devices, the locker format.
-    "people": ["lib/people", "domain/peers", "common/directory"],
+    "people": ["lib/people", "domain/peers", "common/directory", "core/people"],
     # The Brief backend client (CR008): registration, directory, blobs, push. Deployment-specific.
-    "net": ["lib/net", "domain/registration"],
+    "net": ["lib/net", "domain/registration", "core/net"],
     # Public posts and the content store they share with attachments (CR009). Never above messaging.
     "social": ["lib/posts", "lib/content"],
     # Secure delivery (CR020): sessions, envelopes and their codecs, the control lane, the outbox, the relay's
@@ -76,15 +80,15 @@ GROUPS: dict[str, list[str]] = {
     "messaging": ["lib/messaging", "lib/voice", "domain/attachments", "feature/conversations"],
     "calls": ["lib/calls", "lib/call_audio", "common/media", "domain/call_media", "feature/calls"],
     "broadcast": ["lib/broadcast", "feature/broadcast"],
-    "node": ["domain/node"],
+    "node": ["domain/node", "core/node"],
     # The relay role, an add-on only pp-node-plus links (node-services SV007), and the services it serves.
-    "relay": ["domain/relay"],
-    "mailbox": ["domain/mailbox"],
+    "relay": ["domain/relay", "node/relay", "relay"],
+    "mailbox": ["domain/mailbox", "node/mailbox", "mailbox"],
     # pp-node's ledger role, a node service only pp-node links (CR027).
-    "ledger": ["domain/ledger"],
+    "ledger": ["domain/ledger", "node/ledger", "ledger"],
     # pp-node, the headless app (CR017): an app, so it reads the product's base; it picks people, net and node, and
     # pp-node-plus the add-ons (relay, mailbox) too.
-    "node_app": ["app/node"],
+    "node_app": ["app/node", "app"],
     # The app: shell, GUI, composition — and AI, the shell's planner rather than a capability (CR007).
     "app": ["app", "gui", "feature/product", "feature/presenters", "feature/settings", "lib/ui", "lib/ai", "lib/storage", "lib/scan", "feature/ai", "common/ui"],
 }
@@ -113,7 +117,7 @@ ALLOWED: dict[str, set[str]] = {
 }
 
 # Paths no capability owns: tools beside the node (probes, linked on their own).
-IGNORED = ["app/node/tools"]
+IGNORED = ["app/node/tools", "app/tools"]
 
 # Directories under these roots must each belong to a capability, so a new one cannot bypass the gate.
 MAPPED_ROOTS = ["lib", "domain", "feature"]
@@ -192,7 +196,7 @@ def count_edges_under(base: Path, edges: Counter, sites: dict[tuple[str, str], l
 
 
 TARGET_DEF = re.compile(
-    r"\b(?:pp_browser_add_\w+_library|add_library|add_executable)\(\s*([A-Za-z0-9_\-]+)")
+    r"\b(?:pp_node_add_library|pp_browser_add_\w+_library|add_library|add_executable)\(\s*([A-Za-z0-9_\-]+)")
 TARGET_NAME = re.compile(r"\b(pp[_-][A-Za-z0-9_\-]+)")
 QUOTED = re.compile(r'"[^"]*"')
 # Convenience bundles (src/CMakeLists.txt, src/lib/CMakeLists.txt): everything below the app, so the app's.
@@ -310,7 +314,8 @@ def standalone_mismatches() -> list[str]:
     table = {m.group(1): set(m.group(2).replace('""', "").split())
              for m in STANDALONE_BELOW.finditer(STANDALONE.read_text())}
     out = []
-    folders = sorted(folder.name for folder in CAPABILITIES.iterdir() if (folder / "src").is_dir())
+    # This repo's services. Their sources are src/<service>/; capabilities/<service>/ keeps docs only.
+    folders = ["ledger", "mailbox", "relay"]
     for name in folders:
         if name not in table:
             out.append(f"{name}: no PP_CAPABILITY_BELOW_{name}")

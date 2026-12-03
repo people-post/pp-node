@@ -6,7 +6,7 @@
 
 option(PP_BROWSER_COMPILER_CACHE "Use ccache (falling back to sccache on Windows) when available" OFF)
 
-function(pp_browser_configure_compiler_cache)
+function(pp_node_configure_compiler_cache)
   if(NOT PP_BROWSER_COMPILER_CACHE)
     return()
   endif()
@@ -29,7 +29,7 @@ function(pp_browser_configure_compiler_cache)
   message(STATUS "Compiler cache: ${PP_BROWSER_COMPILER_CACHE_NAME} (${PP_BROWSER_COMPILER_CACHE_BIN})")
 endfunction()
 
-function(pp_browser_finalize_compiler_cache)
+function(pp_node_finalize_compiler_cache)
   if(NOT PP_BROWSER_COMPILER_CACHE)
     return()
   endif()
@@ -52,4 +52,10 @@ function(pp_browser_finalize_compiler_cache)
       string(REPLACE "/Zi" "/Z7" ${_flag_var} "${${_flag_var}}")
     endforeach()
   endif()
+endfunction()
+
+# pp-cpp-core's PpCapabilitiesRoot calls this name. This file is the CompilerCache on the module path
+# when pp-node is the root (it is listed before core's cmake/).
+function(pp_core_finalize_compiler_cache)
+  pp_node_finalize_compiler_cache()
 endfunction()

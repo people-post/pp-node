@@ -3,23 +3,23 @@
 # in the config names a set: clients find a service by what a node advertises.
 #
 # A service is a capability library that defines PP_NODE_HAS_<SERVICE> (PUBLIC), so the binary that links it starts it
-# (apps/node/src/app/node/main.cpp). Its code is in its own namespace, which is what the symbol checks look for.
+# (src/app/main.cpp). Its code is in its own namespace, which is what the symbol checks look for.
 
 # Every service a node can be built with, in the capability order. For each: its library, what it needs, and what
 # tells its code apart in a symbol listing (a mangled-name fragment).
 set(PP_NODE_KNOWN_SERVICES ledger relay mailbox)
-set(PP_NODE_SERVICE_LIB_ledger pp_domain_ledger) # the ledger role (capabilities/ledger), PP_NODE_HAS_LEDGER
+set(PP_NODE_SERVICE_LIB_ledger pp_node_ledger) # the ledger role (capabilities/ledger), PP_NODE_HAS_LEDGER
 set(PP_NODE_SERVICE_NEEDS_ledger "")
-set(PP_NODE_SERVICE_SYMBOL_ledger "3pbr6ledger")
-set(PP_NODE_SERVICE_LIB_relay pp_domain_relay) # the relay role (capabilities/relay), PP_NODE_HAS_RELAY
+set(PP_NODE_SERVICE_SYMBOL_ledger "2pp4node6ledger")
+set(PP_NODE_SERVICE_LIB_relay pp_node_relay) # the relay role (capabilities/relay), PP_NODE_HAS_RELAY
 set(PP_NODE_SERVICE_NEEDS_relay "")
-set(PP_NODE_SERVICE_SYMBOL_relay "3pbr5relay")
-set(PP_NODE_SERVICE_LIB_mailbox pp_domain_mailbox) # a service the relay serves (capabilities/mailbox), PP_NODE_HAS_MAILBOX
+set(PP_NODE_SERVICE_SYMBOL_relay "2pp4node5relay")
+set(PP_NODE_SERVICE_LIB_mailbox pp_node_mailbox) # a service the relay serves (capabilities/mailbox), PP_NODE_HAS_MAILBOX
 set(PP_NODE_SERVICE_NEEDS_mailbox relay)
-set(PP_NODE_SERVICE_SYMBOL_mailbox "3pbr7mailbox")
+set(PP_NODE_SERVICE_SYMBOL_mailbox "2pp4node7mailbox")
 
 # The two sets we provide. The ledger is core, but only where it builds (PP_BROWSER_WITH_LEDGER; not on mobile).
-if(TARGET pp_domain_ledger)
+if(TARGET pp_node_ledger)
   set(PP_NODE_PRESET_node ledger)
 else()
   set(PP_NODE_PRESET_node "")
@@ -89,22 +89,22 @@ function(pp_add_node_binary target services)
   pp_node_services("${services}" OUT_LIBS _libs OUT_ALLOW _allow OUT_REQUIRE _require OUT_FORBID _forbid
     OUT_EDITION _edition)
   if(ARG_EXCLUDE_FROM_ALL)
-    add_executable(${target} EXCLUDE_FROM_ALL ${CMAKE_CURRENT_SOURCE_DIR}/src/app/node/main.cpp)
+    add_executable(${target} EXCLUDE_FROM_ALL ${CMAKE_CURRENT_SOURCE_DIR}/main.cpp)
   else()
-    add_executable(${target} ${CMAKE_CURRENT_SOURCE_DIR}/src/app/node/main.cpp)
+    add_executable(${target} ${CMAKE_CURRENT_SOURCE_DIR}/main.cpp)
   endif()
   string(JOIN "," _names ${services})
   string(JOIN "," _known ${PP_NODE_KNOWN_SERVICES})
   target_compile_definitions(${target} PRIVATE
     "PP_NODE_EDITION=\"${_edition}\"" "PP_NODE_SERVICE_NAMES=\"${_names}\"" "PP_NODE_KNOWN_SERVICE_NAMES=\"${_known}\"")
   target_link_libraries(${target} PRIVATE pp_app_node ${_libs})
-  pp_browser_apply_warnings(${target})
+  pp_core_apply_warnings(${target})
   # Fail configure / link if a PUBLIC_LIBS edge reintroduces SDL/RmlUi/GUI.
-  pp_browser_assert_no_ui_dependencies(${target})
+  pp_node_assert_no_ui_dependencies(${target})
   # First-party closure stays foundation / common / lib {people,net} / headless domain, and this set's services.
-  pp_browser_assert_node_link_allowlist(${target} EXTRA ${_allow})
-  pp_browser_add_no_ui_link_check(${target})
-  pp_browser_add_symbol_check(${target} FORBID ${_forbid} REQUIRE ${_require}
+  pp_node_assert_link_allowlist(${target} EXTRA ${_allow})
+  pp_node_add_no_ui_link_check(${target})
+  pp_node_add_symbol_check(${target} FORBID ${_forbid} REQUIRE ${_require}
     WHY "A node binary links exactly its services (PP_NODE_SERVICES / PP_NODE_PLUS_SERVICES, projects/node-relay NR001).")
   message(STATUS "${target}: ${_edition} (services: ${_names})")
 endfunction()

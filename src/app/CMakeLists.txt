@@ -1,0 +1,124 @@
+# pp-node, the headless node (capability-repos CR017, CR028): its two builds (pp-node, pp-node-plus), its tests and its lab
+# tools. This repo's root adds this folder (CMakeLists.txt), and pp-browser's configure adds it from this repo's pin;
+# both put its binaries under build/src/app/node.
+if(PP_BROWSER_IS_MOBILE)
+  return()
+endif()
+
+include(PpCoreWarnings)
+include(PpNodeNoUiDeps)
+
+# The node app's sources but main: both editions link them (projects/node-relay NR001).
+add_library(pp_app_node STATIC
+NodeAppProtocols.cpp
+NodeBootstrap.cpp
+NodeCompatFloor.cpp
+NodeConfigLoad.cpp
+NodeEnvOverlay.cpp
+NodeServiceAsks.cpp
+NodeHeartbeat.cpp
+NodeMeshPublish.cpp
+NodeMetrics.cpp
+NodeUpgradeNotice.cpp
+StatusHttpProtocol.cpp
+StatusHttpServer.cpp
+)
+# "app/…" from src/, "node/<service>/…" from include/. Not the repo root, so this target cannot see another app's sources.
+target_include_directories(pp_app_node PUBLIC
+  ${CMAKE_CURRENT_SOURCE_DIR}/..
+  ${PP_NODE_ROOT}/include
+)
+target_link_libraries(pp_app_node PUBLIC
+  pp_core_net_registration
+  pp_core_node
+  pp_mesh
+  pp_core_people
+  pp_core_net
+  pp_core_crypto
+  pp_core_product_data
+  pp_core_platform
+  pp_core_product
+  pp_core_runtime
+  pp_core_error
+  pp_core_base
+  pp_core_sockets
+  Threads::Threads
+  sodium
+  CURL::libcurl
+)
+pp_core_apply_warnings(pp_app_node)
+
+# The two node binaries, each with its set of services (cmake/PpNodeServices.cmake; projects/node-relay NR001):
+# pp-node, what everyone who helps the mesh runs (the ledger role), and pp-node-plus, with the add-ons (the relay).
+# -DPP_NODE_SERVICES=… / -DPP_NODE_PLUS_SERVICES=… build either with another set. A desktop tree builds pp-node-plus only
+# when asked (--target pp-node-plus); the headless build (the package script, CI's node-editions job) builds both.
+include(PpNodeServices)
+pp_add_node_binary(pp-node "${PP_NODE_SERVICES}")
+if(PP_BROWSER_HEADLESS)
+  pp_add_node_binary(pp-node-plus "${PP_NODE_PLUS_SERVICES}")
+else()
+  pp_add_node_binary(pp-node-plus "${PP_NODE_PLUS_SERVICES}" EXCLUDE_FROM_ALL)
+endif()
+
+install(TARGETS pp-node RUNTIME DESTINATION bin)
+
+# Lab / smoke tools (not shipped in the node image): the Amp probe and the stress lab's load generator. The app's
+# probes (pp-app-probe, pp-call-probe) are the app's, in src/app/probes.
+add_subdirectory(tools)
+
+if(PP_BROWSER_BUILD_TESTS)
+  add_executable(pp_node_test
+tests/status_http_protocol_test.cpp
+tests/node_config_test.cpp
+tests/node_env_overlay_test.cpp
+tests/node_service_asks_test.cpp
+tests/node_heartbeat_test.cpp
+tests/status_http_server_test.cpp
+tests/node_upgrade_notice_test.cpp
+tests/node_compat_floor_test.cpp
+tests/node_app_protocols_test.cpp
+NodeAppProtocols.cpp
+NodeCompatFloor.cpp
+NodeHeartbeat.cpp
+NodeUpgradeNotice.cpp
+StatusHttpProtocol.cpp
+StatusHttpServer.cpp
+NodeConfigLoad.cpp
+NodeEnvOverlay.cpp
+NodeServiceAsks.cpp
+  )
+  target_include_directories(pp_node_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/..
+    ${PP_NODE_ROOT}/include
+  )
+  target_link_libraries(pp_node_test PRIVATE
+    GTest::gtest
+    GTest::gtest_main
+    pp_core_product_data
+    pp_core_base
+    pp_core_tls
+    pp_core_net
+    pp_core_sockets
+    Threads::Threads
+  )
+  pp_core_apply_warnings(pp_node_test)
+  include(PpCoreTesting)
+  pp_core_add_gtest(pp_node_test)
+
+  # The node's loader against the app's (node_config_app_test): only where the app's config is built.
+  if(TARGET pp_foundation_data)
+    add_executable(pp_node_config_app_test
+tests/node_config_app_test.cpp
+NodeConfigLoad.cpp)
+    target_include_directories(pp_node_config_app_test PRIVATE
+      ${CMAKE_CURRENT_SOURCE_DIR}/..
+      ${PP_NODE_ROOT}/include)
+    target_link_libraries(pp_node_config_app_test PRIVATE
+      GTest::gtest
+      GTest::gtest_main
+      pp_foundation_data
+      pp_core_base)
+    pp_core_apply_warnings(pp_node_config_app_test)
+    pp_core_add_gtest(pp_node_config_app_test)
+  endif()
+endif()
