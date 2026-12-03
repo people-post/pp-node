@@ -28,5 +28,5 @@ pp_node_add_library(pp_node_relay
 target_compile_definitions(pp_node_relay PUBLIC PP_NODE_HAS_RELAY)
 
 if(PP_BROWSER_BUILD_TESTS)
-  add_subdirectory(tests)
+  pp_add_test_subdirectory(tests)
 endif()

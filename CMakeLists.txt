@@ -38,7 +38,11 @@ include(PpCapabilitiesRoot)
 
 # This repo's services (include/node/<service>/, src/<service>/). Core's root builds only its own modules.
 set(PP_NODE_ROOT "${_pp_root}")
+# Every helper this repository defines, loaded once and unconditionally (cpp-source-layout CS007); src/app also
+# includes the last two, as pp-dude's tree adds it on its own.
 include(PpNodeLibrary)
+include(PpNodeServices)
+include(PpNodeNoUiDeps)
 foreach(_pp_service relay mailbox ledger)
   if(_pp_service IN_LIST PP_CAPABILITIES_BUILT)
     if(_pp_service STREQUAL "ledger" AND NOT PP_BROWSER_WITH_LEDGER)

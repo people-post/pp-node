@@ -13,5 +13,5 @@ target_link_libraries(pp_node_ledger PRIVATE pp_server)
 target_compile_definitions(pp_node_ledger PUBLIC PP_NODE_HAS_LEDGER)
 
 if(PP_BROWSER_BUILD_TESTS)
-  add_subdirectory(tests)
+  pp_add_test_subdirectory(tests)
 endif()

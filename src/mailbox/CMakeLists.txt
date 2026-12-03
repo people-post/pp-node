@@ -17,5 +17,5 @@ pp_node_add_library(pp_node_mailbox
 target_compile_definitions(pp_node_mailbox PUBLIC PP_NODE_HAS_MAILBOX)
 
 if(PP_BROWSER_BUILD_TESTS)
-  add_subdirectory(tests)
+  pp_add_test_subdirectory(tests)
 endif()
