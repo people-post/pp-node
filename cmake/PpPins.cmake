@@ -14,5 +14,5 @@ pp_pin(pp-cpp-crypto  TAG v2.0.0)          # sodium, ML-KEM / ML-DSA, BoringSSL 
 pp_pin(pp-cpp-amp     TAG v7.0.0)          # the Amp links
 pp_pin(pp-cpp-mesh    TAG v11.0.0)         # the mesh host and its services
 pp_pin(pp-cpp-core    TAG v1.0.0)          # base, product, people, net, node (cmake/PpCore.cmake)
-pp_pin(pp-ledger      TAG v2.0.0)          # the ledger role (namespace pp::ledger)
+pp_pin(pp-ledger      TAG v2.0.0-rc.1)     # the ledger role (namespace pp::ledger); v2.0.0 once released (RL005)
 pp_pin(pp-specs       TAG v1.2.0)          # tests: the shared contracts' frozen vectors
