@@ -10,6 +10,7 @@ which keeps its own workflow for a 10.0.x fix); the first here is v10.1.0. The d
 | Branch | Tags | Workflow | Publishes |
 |--------|------|----------|-----------|
 | `release/X.Y` | `vX.Y.Z-rc.<n>`, `vX.Y.Z` | [`release.yml`](../.github/workflows/release.yml) | Linux tarball → GitHub Release; image `ghcr.io/<owner>/pp-node` |
+| `main` | `lib-vX.Y.Z` | none | nothing: a pin for the apps that link the services ([§ Library tags](#library-tags)) |
 
 ## Branching
 
@@ -18,9 +19,22 @@ which keeps its own workflow for a 10.0.x fix); the first here is v10.1.0. The d
 | **`main`** (default) | The integration line: every PR lands here ([build CI](../.github/workflows/build.yml)). No release tag goes on main |
 | **`release/X.Y`** | One per minor release, cut from main; takes `vX.Y.*-rc.<n>` and `vX.Y.*` tags. Fixes land on main first and are backported |
 
-**Dev pins:** between releases pp-browser pins pp-node at a `vX.Y.Z-dev.<n>` tag on main (its `cmake/PpPins.cmake`;
-`X.Y.Z` the release being made). A dev tag starts no workflow and is never released; tag the commit pp-browser needs
-and bump its pin in a pp-browser PR.
+## Library tags
+
+pp-node has two version lines on one `main` (decided 2026-12-03, Hongwei; as pp-ledger
+[RL013](https://github.com/people-post/pp-ledger/blob/main/projects/release/DECISIONS.md#rl013--the-library-has-its-own-tags-lib-vxyz-consumers-pin-those)):
+
+- **The library**: the services' public headers (`include/node/`), the targets `pp::node_<service>` and the
+  `pp::node` namespace that pp-dude links (and will run when a user helps others). Tagged `lib-vX.Y.Z` on `main` once
+  main's build passed: `git tag -a lib-vX.Y.Z <commit> -m "pp-node library X.Y.Z" && git push origin lib-vX.Y.Z`.
+  Semver on that API; nothing runs, nothing is published. It starts at `lib-v1.0.0`, the `include/node/` layout.
+- **The product**: the `pp-node` and `pp-node-plus` binaries and image, released as above (`release/X.Y`, candidates,
+  `vX.Y.Z`). The two numbers are independent; `release.yml` triggers on `v<digit>…` only, never on `lib-v*`.
+
+**Pins:** pp-dude's `main` pins any `lib-v*` tag. Its release branches pin only one whose commit a released `vX.Y.Z`
+contains (`git merge-base --is-ancestor lib-vA.B.C vX.Y.Z`), which its CI checks: an app ships only node code a
+release tested. When a release changes the library, its commit gets a `lib-v*` tag too. A ruleset keeps `lib-v*`
+tags from being moved or deleted. The `vX.Y.Z-dev.<n>` dev tags this replaces stay as history.
 
 ## Release candidate → release
 
