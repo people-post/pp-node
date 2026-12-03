@@ -23,6 +23,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y ripgrep
       - name: Capability edges (the order, includes and links)
         run: python3 scripts/check/check_capability_edges.py
+      - name: Test folders (only through pp_add_test_subdirectory)
+        run: python3 scripts/check/check_test_subdirs.py
       - name: Release relay id check (self-test)
         run: |
           # Its self-test reads pp-specs' relay certificate vectors, at the pinned tag (cmake/PpPins.cmake).
@@ -355,8 +357,47 @@ jobs:
   # The one check branch protection requires: every job passed or was skipped as planned. A build the changes job skips
   # reports no check of its own (a docs-only PR builds nothing, a scripts-only one Linux alone), so branch protection
   # asks for this one instead of each build, as in pp-dude.
+  # Every mode this repository supports, configured (not built), before a tag (cpp-source-layout CS010): the node with
+  # and without its tests (packaging builds without), and the libraries alone (what pp-dude links), with and without.
+  configure-modes:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build pkg-config python3
+      - name: Configure each mode
+        shell: bash
+        run: |
+          # name and arguments; the libraries are fetched once, into one folder all modes share.
+          modes=(
+            "the node, tests:-DPP_BROWSER_BUILD_TESTS=ON"
+            "the node, no tests (its packaging):-DPP_BROWSER_BUILD_TESTS=OFF"
+            "the libraries alone, tests:-DPP_NODE_BUILD_APPS=OFF -DPP_BROWSER_BUILD_TESTS=ON"
+            "the libraries alone, no tests:-DPP_NODE_BUILD_APPS=OFF -DPP_BROWSER_BUILD_TESTS=OFF"
+          )
+          failed=0
+          for i in "${!modes[@]}"; do
+            name="${modes[$i]%%:*}"
+            read -r -a args <<< "${modes[$i]#*:}"
+            echo "::group::${name}"
+            if cmake -S . -B "build-mode-$i" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+                -DFETCHCONTENT_BASE_DIR="$PWD/build-mode-deps" "${args[@]}"; then
+              echo "::endgroup::"
+            else
+              echo "::endgroup::"
+              echo "::error::configure failed: ${name}"
+              failed=1
+            fi
+          done
+          exit "$failed"
+
   required:
-    needs: [lint, changes, build, node-editions]
+    needs: [lint, changes, build, node-editions, configure-modes]
     if: always()
     runs-on: ubuntu-24.04
     steps:
