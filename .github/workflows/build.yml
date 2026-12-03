@@ -32,6 +32,10 @@ jobs:
         run: |
           ./scripts/check/check_private_infra.sh --self-test
           ./scripts/check/check_private_infra.sh
+      # pp-ledger RL013 / docs/RELEASE.md § Library tags: a release branch pins pp-ledger only at a library tag a released
+      # pp-ledger contains (RL005's "a release branch takes a pp-ledger release").
+      - name: Release pins (a release branch ships only tested pp-ledger library code)
+        run: ./scripts/check/check_release_pins.sh
       - name: pp-node dashboard is the generator's output
         run: python3 packaging/pp-node/monitoring/gen_grafana_dashboard.py | diff -u packaging/pp-node/monitoring/grafana-dashboard.json -
       - name: C++ formatting (clang-format 23.1.5)
