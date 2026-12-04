@@ -15,14 +15,17 @@ esac
 BUILD_DIR="${PP_NODE_BUILD_DIR:-${ROOT}/build-pp-node}"
 OUT_DIR="${PP_NODE_OUT_DIR:-${ROOT}/dist/${NAME}}"
 # Defaults come from CMakeLists.txt (the one place versions are set); CMake's
-# project() needs a numeric PP_BROWSER_VERSION, so there is no "dev" fallback.
+# project() needs a numeric PP_VERSION, so there is no "dev" fallback.
 cmake_default() {
   sed -n "s/^set($1 \"\([^\"]*\)\".*/\1/p" "${ROOT}/CMakeLists.txt" | head -1
 }
-RELEASE_VERSION="${PP_BROWSER_RELEASE_VERSION:-${PP_BROWSER_VERSION:-$(cmake_default PP_BROWSER_RELEASE_VERSION)}}"
+# PP_BROWSER_RELEASE_VERSION / PP_BROWSER_VERSION: the old names (cpp-source-layout CS011), read for one release.
+PP_RELEASE_VERSION="${PP_RELEASE_VERSION:-${PP_BROWSER_RELEASE_VERSION:-}}"
+PP_VERSION="${PP_VERSION:-${PP_BROWSER_VERSION:-}}"
+RELEASE_VERSION="${PP_RELEASE_VERSION:-${PP_VERSION:-$(cmake_default PP_RELEASE_VERSION)}}"
 # CMakeLists.txt's release version is empty when it is the numeric one.
-RELEASE_VERSION="${RELEASE_VERSION:-$(cmake_default PP_BROWSER_VERSION)}"
-PROJECT_VERSION="${PP_BROWSER_VERSION:-${RELEASE_VERSION%%-*}}"
+RELEASE_VERSION="${RELEASE_VERSION:-$(cmake_default PP_VERSION)}"
+PROJECT_VERSION="${PP_VERSION:-${RELEASE_VERSION%%-*}}"
 JOBS="${PP_NODE_JOBS:-$(nproc 2>/dev/null || echo 2)}"
 
 usage() {
@@ -40,7 +43,7 @@ Environment:
   PP_NODE_SERVICES / PP_NODE_PLUS_SERVICES
                       the services built into each (;-list, e.g. "ledger;relay;mailbox"; default: the node and plus
                       presets, cmake/PpNodeServices.cmake). A set that is neither preset reports edition custom
-  PP_BROWSER_VERSION / PP_BROWSER_RELEASE_VERSION  version strings (default:
+  PP_VERSION / PP_RELEASE_VERSION  version strings (default:
                       the values in CMakeLists.txt)
   PP_NODE_BUILD_DIR   build tree (default: ./build-pp-node)
   PP_NODE_OUT_DIR     output dir (default: ./dist/pp-node, ./dist/pp-node-plus)
@@ -73,11 +76,11 @@ do_configure() {
   cmake -B "${BUILD_DIR}" -S "${ROOT}" \
     -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
-    -DPP_BROWSER_HEADLESS=ON \
-    -DPP_BROWSER_BUILD_TESTS=OFF \
-    -DPP_BROWSER_COMPILER_CACHE=ON \
-    -DPP_BROWSER_VERSION="${PROJECT_VERSION}" \
-    -DPP_BROWSER_RELEASE_VERSION="${RELEASE_VERSION}" \
+    -DPP_HEADLESS=ON \
+    -DPP_BUILD_TESTS=OFF \
+    -DPP_COMPILER_CACHE=ON \
+    -DPP_VERSION="${PROJECT_VERSION}" \
+    -DPP_RELEASE_VERSION="${RELEASE_VERSION}" \
     -DPP_API_URL_PROD="${PP_API_URL_PROD:-}" \
     -DPP_API_URL_STAGING="${PP_API_URL_STAGING:-}" \
     -DPP_API_URL_DEV="${PP_API_URL_DEV:-}" \

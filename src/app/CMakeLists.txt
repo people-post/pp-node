@@ -1,7 +1,7 @@
 # pp-node, the headless node (capability-repos CR017, CR028): its two builds (pp-node, pp-node-plus), its tests and its lab
 # tools. This repo's root adds this folder (CMakeLists.txt), and pp-browser's configure adds it from this repo's pin;
 # both put its binaries under build/src/app/node.
-if(PP_BROWSER_IS_MOBILE)
+if(PP_IS_MOBILE)
   return()
 endif()
 
@@ -54,7 +54,7 @@ pp_core_apply_warnings(pp_app_node)
 # when asked (--target pp-node-plus); the headless build (the package script, CI's node-editions job) builds both.
 include(PpNodeServices)
 pp_add_node_binary(pp-node "${PP_NODE_SERVICES}")
-if(PP_BROWSER_HEADLESS)
+if(PP_HEADLESS)
   pp_add_node_binary(pp-node-plus "${PP_NODE_PLUS_SERVICES}")
 else()
   pp_add_node_binary(pp-node-plus "${PP_NODE_PLUS_SERVICES}" EXCLUDE_FROM_ALL)
@@ -66,7 +66,7 @@ install(TARGETS pp-node RUNTIME DESTINATION bin)
 # probes (pp-app-probe, pp-call-probe) are the app's, in src/app/probes.
 add_subdirectory(tools)
 
-if(PP_BROWSER_BUILD_TESTS)
+if(PP_BUILD_TESTS)
   add_executable(pp_node_test
 tests/status_http_protocol_test.cpp
 tests/node_config_test.cpp

@@ -187,7 +187,7 @@ std::optional<pp::node::logging::Level> NodeLogLevel(const std::string& name, co
 
 /**
  * The node's pp-ledger role, if asked for (--ledger-role): it runs on the node's mesh runtime and stops
- * before the mesh. Without the ledger in this build (PP_BROWSER_WITH_LEDGER=OFF) asking for one fails.
+ * before the mesh. Without the ledger in this build (PP_WITH_LEDGER=OFF) asking for one fails.
  */
 class LedgerRoleSlot {
 public:
@@ -205,7 +205,7 @@ public:
     return {};
 #else
     (void)dir;
-    return pp::node::Error("this pp-node is built without the ledger role (PP_BROWSER_WITH_LEDGER=OFF)");
+    return pp::node::Error("this pp-node is built without the ledger role (PP_WITH_LEDGER=OFF)");
 #endif
   }
 
