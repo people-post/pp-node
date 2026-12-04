@@ -52,11 +52,11 @@ tags from being moved or deleted. The `vX.Y.Z-dev.<n>` dev tags this replaces st
 A hotfix is the same from the affected release branch: `v10.1.1-rc.1`, then `v10.1.1` on its commit. The guard refuses
 `vX.Y.Z-rc.<n>` once `vX.Y.Z` exists, any other tag form, and a tag whose commit is not on `release/X.Y`.
 
-The version comes from the tag (passed as `PP_BROWSER_RELEASE_VERSION`); `PP_BROWSER_VERSION` in
+The version comes from the tag (passed as `PP_RELEASE_VERSION`); `PP_VERSION` in
 [`CMakeLists.txt`](../CMakeLists.txt) matters only to dev builds; when a minor's release branch is cut, raise it on main to the next minor.
 
 **Internal build:** Actions → **release** → Run workflow with a ref on main (refused otherwise). It builds
-`X.Y.Z-dev.<sha>` (X.Y.Z is `PP_BROWSER_VERSION` in [`CMakeLists.txt`](../CMakeLists.txt): the line main is building), pushes that image, runs the L0 smoke, and tags the commit `node-internal/<YYYY-MM-DD>.<n>` (UTC
+`X.Y.Z-dev.<sha>` (X.Y.Z is `PP_VERSION` in [`CMakeLists.txt`](../CMakeLists.txt): the line main is building), pushes that image, runs the L0 smoke, and tags the commit `node-internal/<YYYY-MM-DD>.<n>` (UTC
 date, `n` the next free that day). No GitHub Release.
 
 ## Workflow

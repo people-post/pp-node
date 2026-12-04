@@ -140,13 +140,13 @@ endfunction()
 # reachable from root_target fails configure — widening the node is a deliberate edit here.
 # Each node binary passes its services' libraries as EXTRA (cmake/PpNodeServices.cmake): a binary cannot link a
 # service outside its set.
-set(PP_BROWSER_NODE_LINK_ALLOWLIST
+set(PP_NODE_LINK_ALLOWLIST
   "^pp_app_node$"
   "^pp_core_(types|base|error|error_curl|runtime|diagnostics|sockets|tls|crypto|product|platform|product_data|people|people_types|net|net_cert|net_registration|node)$"
   "^pp_mesh(_(types|shared|reachability|dht|discovery|circuit|media_relay|host|reach|connectivity|media_plane))?$"
   "^pp_(common|crypto)$"
   "^pp_amp_"
-  # pp-ledger, behind pp_node_ledger (capabilities/ledger, PP_BROWSER_WITH_LEDGER)
+  # pp-ledger, behind pp_node_ledger (capabilities/ledger, PP_WITH_LEDGER)
   "^pp_(server|client|network|ledger|ledger_common|ledger_amp|consensus|chain|chain_types|operation)$")
 
 # pp_node_assert_link_allowlist(<target> [EXTRA <regex>...]): EXTRA widens the allowlist for this target only.
@@ -155,7 +155,7 @@ function(pp_node_assert_link_allowlist root_target)
     message(FATAL_ERROR "pp_node_assert_link_allowlist: not a target: ${root_target}")
   endif()
   cmake_parse_arguments(ARG "" "" "EXTRA" ${ARGN})
-  set(_allow ${PP_BROWSER_NODE_LINK_ALLOWLIST} ${ARG_EXTRA})
+  set(_allow ${PP_NODE_LINK_ALLOWLIST} ${ARG_EXTRA})
 
   _pp_node_collect_link_edges(${root_target} _edges)
   set(_hits "")
@@ -184,7 +184,7 @@ function(pp_node_assert_link_allowlist root_target)
       "Link edges:\n  ${_hit_text}\n"
       "The node may link foundation *_core, common, pp_lib_{people,net}, "
       "pp_domain_{registration,node}, Amp, pp-cpp-mesh and pp-ledger, and its services' libraries "
-      "(PP_NODE_SERVICES). See PP_BROWSER_NODE_LINK_ALLOWLIST in "
+      "(PP_NODE_SERVICES). See PP_NODE_LINK_ALLOWLIST in "
       "cmake/PpNodeNoUiDeps.cmake and pp-node's docs/BUILD.md.")
   endif()
 endfunction()
@@ -261,10 +261,10 @@ function(pp_node_add_no_ui_link_check target)
 
   add_custom_command(TARGET ${target} POST_BUILD
     COMMAND ${CMAKE_COMMAND}
-      -DPP_BROWSER_NO_UI_BINARY=$<TARGET_FILE:${target}>
-      -DPP_BROWSER_NO_UI_SYMTOOL=${_pp_symtool}
-      -DPP_BROWSER_NO_UI_SYMTOOL_KIND=${_pp_symtool_kind}
-      -DPP_BROWSER_NO_UI_LABEL=${target}
+      -DPP_NO_UI_BINARY=$<TARGET_FILE:${target}>
+      -DPP_NO_UI_SYMTOOL=${_pp_symtool}
+      -DPP_NO_UI_SYMTOOL_KIND=${_pp_symtool_kind}
+      -DPP_NO_UI_LABEL=${target}
       -P ${PP_NODE_CMAKE_DIR}/CheckNoUiSymbols.cmake
     COMMENT "Checking ${target} for UI/SDL symbols"
     VERBATIM)

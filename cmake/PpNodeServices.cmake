@@ -21,7 +21,7 @@ set(PP_NODE_SERVICE_LIB_mailbox pp_node_mailbox) # a service the relay serves (c
 set(PP_NODE_SERVICE_NEEDS_mailbox relay)
 set(PP_NODE_SERVICE_SYMBOL_mailbox "2pp4node7mailbox")
 
-# The two sets we provide. The ledger is core, but only where it builds (PP_BROWSER_WITH_LEDGER; not on mobile).
+# The two sets we provide. The ledger is core, but only where it builds (PP_WITH_LEDGER; not on mobile).
 if(TARGET pp_node_ledger)
   set(PP_NODE_PRESET_node ledger)
 else()
@@ -54,7 +54,7 @@ function(pp_node_services services)
     endforeach()
     if(NOT TARGET ${PP_NODE_SERVICE_LIB_${_service}})
       message(FATAL_ERROR "node services: ${_service} is not built here (${PP_NODE_SERVICE_LIB_${_service}}; "
-        "the ledger needs PP_BROWSER_WITH_LEDGER=ON)")
+        "the ledger needs PP_WITH_LEDGER=ON)")
     endif()
     list(APPEND _libs ${PP_NODE_SERVICE_LIB_${_service}})
     list(APPEND _allow "^${PP_NODE_SERVICE_LIB_${_service}}$")

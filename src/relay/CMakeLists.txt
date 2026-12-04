@@ -1,5 +1,5 @@
 include(PpNodeLibrary)
-set(PP_BROWSER_CAPABILITY relay)
+set(PP_CAPABILITY relay)
 
 # The relay role, an add-on of pp-node-plus (projects/node-services SV007): with it on, the node is a relay. The relay
 # protocol's Amp binding, its calls' router, the check of signed calls, the relay's certificate (relay_identity), and
@@ -27,6 +27,6 @@ pp_node_add_library(pp_node_relay
 # Whichever node build links the service starts it (src/app/main.cpp), as PP_NODE_HAS_LEDGER does the ledger's.
 target_compile_definitions(pp_node_relay PUBLIC PP_NODE_HAS_RELAY)
 
-if(PP_BROWSER_BUILD_TESTS)
+if(PP_BUILD_TESTS)
   pp_add_test_subdirectory(tests)
 endif()

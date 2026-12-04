@@ -9,7 +9,7 @@
 include_guard(GLOBAL)
 
 # This tree's root (its assets, third_party/, scripts/, android/), whichever root CMakeLists.txt configured it.
-get_filename_component(PP_BROWSER_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+get_filename_component(PP_NODE_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 
 pp_pin_make_available(pp-cpp-core FILES_ONLY)
 pp_pin_source_dir(pp-cpp-core PP_CPP_CORE_DIR)
