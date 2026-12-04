@@ -218,7 +218,7 @@ int Link(const Args& args, const OperatorNode& node, std::ostream& out, std::ost
     return 1;
   }
   const std::vector<std::string>& given = args.addrs.empty() ? node.advertise_addrs : args.addrs;
-  const RelayLink link{
+  const NodeRelayLink link{
       .peer_id = node.peer_id, .relay_id = (*certificate)->relay_id, .addrs = RelayDialHints(node.peer_id, given)};
   auto text = EncodeRelayLink(link);
   if (!text) {
