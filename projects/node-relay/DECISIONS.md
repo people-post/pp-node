@@ -241,7 +241,9 @@ account's other services); org support designed now (no user yet; the three rule
 
 **Date:** 2026-11-30  
 **Status:** Accepted (Hongwei, 2026-11-30: operators need convenient ways beside the app, "which is for non technical
-users")  
+users"); amended 2026-12-04 by pp-specs cards SC009 and SC006: the request is a `relay-host` card (`.ppcard`, `--name`)
+signed by the relay's signing key, with its fingerprint said to compare, and `install` also takes a `.ppcert` — current
+in docs/CONFIGURATION.md § Certifying the relay  
 **Decision:** A pp-node-plus relay proves who it is with a version 2 certificate (pp-specs CERTIFICATE_V2.md) its
 operator set signs for its keys. Three commands, run with the node stopped and its PIN as for a start:
 - **`pp-node operator request [--out <file>]`**: the relay's public keys (the node's identity key as the transport key,

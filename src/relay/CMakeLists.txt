@@ -23,6 +23,7 @@ pp_node_add_library(pp_node_relay
     pp_core_net_cert
     pp_core_net
   PRIVATE_LIBS
+    pp_core_people_card
     SQLite::SQLite3)
 # Whichever node build links the service starts it (src/app/main.cpp), as PP_NODE_HAS_LEDGER does the ledger's.
 target_compile_definitions(pp_node_relay PUBLIC PP_NODE_HAS_RELAY)

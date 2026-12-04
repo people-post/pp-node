@@ -23,8 +23,6 @@ using namespace ::pp::core;
 
 /** An operator key file (`kind` pp-relay-operator-key, as pp-relay-apis' relay-operator.mjs writes it). */
 inline constexpr const char kOperatorKeyKind[] = "pp-relay-operator-key";
-/** The node's request (`kind` pp-relay-operator-request): its public keys, for whoever signs its certificate. */
-inline constexpr const char kOperatorRequestKind[] = "pp-relay-operator-request";
 /** In `<profile dir>/relay/`: the installed certificate (the default of `node.relay.certificate`). */
 inline constexpr const char kRelayCertificateFileName[] = "relay.cert";
 /** In `<profile dir>/relay/`: the relay's signing key, a base64 32-byte seed (mode 0600), as a relay's secret is. */
@@ -72,8 +70,15 @@ Roe<std::optional<OperatorKey>> ReadRelaySigningKey(const std::string& relay_dir
 Roe<core::ProviderBytesSigner> RelayReceiptSigner(const std::string& relay_dir,
                                                   const core::RelayCertificate& certificate);
 
-/** The request file: `{kind, version: 1, note, peer_id, transport_public_key_b64, signing_public_key_b64, bindings}`. */
-Object OperatorRequest(const RelayHostKeys& keys);
+/** The request card's name when none is given: "relay " and the start of the PeerId. */
+std::string DefaultRequestCardName(const std::string& peer_id);
+/**
+ * The node's request, for whoever signs its certificate: a `.ppcard` (pp-specs contracts/sharing/CARD.md § relay-host,
+ * cards SC009) named `name`, with one `relay-host` entry for `keys` and the Amp binding, signed at `now_ms` by the
+ * relay's signing key `signing` (which must be `keys.signing_typed`'s). Public keys only. The file's JSON.
+ */
+Roe<std::string> OperatorRequestCard(const std::string& name, const RelayHostKeys& keys, const OperatorKey& signing,
+                                     int64_t now_ms);
 
 /**
  * The next certificate of a 1-of-1 relay, signed by `key`: version 2, the Amp binding, no origin, for `keys`, at
@@ -97,7 +102,13 @@ struct InstalledCertificate {
 };
 
 /**
- * Installs the certificate in `text` (a certificate file's text, or its base64) as `<relay_dir>/relay.cert`: read as
+ * A certificate's base64 from a file a host is given: a `.ppcert` (pp-specs contracts/sharing/FILES.md, kind
+ * `relay-certificate`; another kind is refused), else the text form (`#` lines, then base64) or the base64 alone.
+ */
+Roe<std::string> RelayCertificateBase64FromAnyFile(const std::string& text);
+
+/**
+ * Installs the certificate in `text` (a `.ppcert`, a certificate file's text, or its base64) as `<relay_dir>/relay.cert`: read as
  * the node reads it at start (version 2, this node's `peer_id`, the Amp binding), and against the one installed: never
  * a lower sequence or another certificate at the same sequence, and another relay id only with `allow_new_relay_id`.
  * Written whole or not at all (a temporary file, then renamed).

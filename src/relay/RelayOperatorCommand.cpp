@@ -7,6 +7,7 @@
 #include "relay/RelayOperator.h"
 
 #include "common/ValueJson.h"
+#include "core/people/card/Card.h"
 
 #include <filesystem>
 #include <fstream>
@@ -24,6 +25,7 @@ struct Args {
   std::string command;
   std::vector<std::string> positional;
   std::optional<std::string> out;
+  std::optional<std::string> name;
   std::optional<std::string> operator_key;
   std::optional<std::string> owner;
   std::vector<std::string> addrs;
@@ -44,6 +46,8 @@ Args Parse(const std::vector<std::string>& args) {
     };
     if (a == "--out") {
       parsed.out = value();
+    } else if (a == "--name") {
+      parsed.name = value();
     } else if (a == "--operator-key") {
       parsed.operator_key = value();
     } else if (a == "--owner") {
@@ -107,18 +111,37 @@ int Request(const Args& args, const OperatorNode& node, std::ostream& out, std::
     err << signing.error().message << "\n";
     return 1;
   }
-  const std::string text =
-      DumpJson(OperatorRequest(RelayHostKeys{node.transport_typed, *signing, node.peer_id}), 2) + "\n";
+  auto key = ReadRelaySigningKey(node.relay_dir);
+  if (!key || !*key) {
+    err << (key ? "the relay's signing key is missing" : key.error().message) << "\n";
+    return 1;
+  }
+  const std::string name = args.name.value_or(DefaultRequestCardName(node.peer_id));
+  auto card = OperatorRequestCard(name, RelayHostKeys{node.transport_typed, *signing, node.peer_id}, **key, Now(node));
+  if (!card) {
+    err << card.error().message << "\n";
+    return 1;
+  }
+  auto fingerprint = TypedKeyFingerprint(*signing);
+  if (!fingerprint) {
+    err << fingerprint.error().message << "\n";
+    return 1;
+  }
+  const std::string compare = "Its fingerprint is " + *fingerprint +
+                              ": read it to the relay's operators, who compare it before they certify this relay.\n";
   if (!args.out) {
-    out << text;
+    out << *card;
+    err << compare;
     return 0;
   }
   std::ofstream file(*args.out, std::ios::binary | std::ios::trunc);
-  if (!(file << text)) {
+  if (!(file << *card)) {
     err << "cannot write " << *args.out << "\n";
     return 1;
   }
-  out << "Wrote the request to " << *args.out << " (public keys only): give it to the relay's operators.\n";
+  out << "Wrote the request card " << *args.out << " (public keys only, signed by this relay's signing key): give it "
+      << "to the relay's operators.\n"
+      << compare;
   return 0;
 }
 
@@ -240,9 +263,12 @@ int Link(const Args& args, const OperatorNode& node, std::ostream& out, std::ost
 
 std::string OperatorUsage() {
   return "Usage: pp-node operator <command> [options]   (the node stopped; its PIN as for a start)\n"
-         "  request [--out <file>]       this relay's public keys, for its operators to certify\n"
+         "  request [--out <file>.ppcard] [--name <name>]\n"
+         "                               this relay's public keys as a card signed by its signing key, for its\n"
+         "                               operators to certify; its fingerprint, for them to compare\n"
          "  install <file> [--new-relay-id]\n"
-         "                               check a certificate and install it (served as relay_identity)\n"
+         "                               check a certificate (.ppcert, or the text form) and install it (served as\n"
+         "                               relay_identity)\n"
          "  self-certify --operator-key <file> [--owner account:…] [--new-relay-id]\n"
          "                               one person, one key: sign the next certificate and install it\n"
          "                               (the key file is made the first time; keep it off the machine)\n"
