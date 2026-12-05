@@ -84,10 +84,18 @@ pp-node-plus certifies its relay (projects/node-relay NR012):
 ```bash
 pp-node-plus operator self-certify --operator-key ~/relay-operator.json --owner account:…
                                                                            # one person: make the key, sign, install
-pp-node-plus operator request --out request.json                           # for the operator app, or another signer
-pp-node-plus operator install relay.cert                                    # what it signed
+pp-node-plus operator request --out relay.ppcard                           # for the operator app, or another signer
+pp-node-plus operator install relay.ppcert                                  # what it signed
 pp-node-plus operator link --addr /ip4/203.0.113.7/udp/443/adp/2            # the link for the app's "Add a relay"
 ```
+
+`request` writes the relay's public keys as a card (`.ppcard`, one `relay-host` entry; pp-specs
+[`contracts/sharing/CARD.md`](https://github.com/people-post/pp-specs/blob/main/contracts/sharing/CARD.md)) named
+`--name` (default "relay" and the start of its PeerId; 1 to 64 characters), signed by the relay's signing key, to a new
+file (`--out` never overwrites) or stdout, and says that key's
+fingerprint: read it to the operators, who compare it before they sign. `install` takes the certificate as a `.ppcert`
+(pp-specs [`contracts/sharing/FILES.md`](https://github.com/people-post/pp-specs/blob/main/contracts/sharing/FILES.md),
+kind `relay-certificate`) or in its text form (`#` lines, then base64).
 
 `link` prints the relay's link, `pp-relay-v1:…` (pp-specs [`contracts/relay/LINK.md`](https://github.com/people-post/pp-specs/blob/main/contracts/relay/LINK.md)),
 alone on stdout: its relay id and PeerId from the installed certificate, and up to four address hints, `--addr` or

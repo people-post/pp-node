@@ -137,10 +137,11 @@ later services are capabilities of their own that plug into it ([node-services S
 ### 8a. Its certificate: `pp-node operator` (NR012)
 
 The relay's certificate (version 2, the Amp binding, no `https://` origin) is signed by its operator set for the
-node's identity key and the relay's signing key. `pp-node operator request` prints those public keys; the operator app
-or `self-certify` (one person, a 1-of-1 set) signs; `pp-node operator install` puts the result in
-`<profile dir>/relay/relay.cert`, which the relay serves as `relay_identity`. The files are pp-specs
-`contracts/relay/OPERATOR_FILES.md`.
+node's identity key and the relay's signing key. `pp-node operator request` writes those public keys as a
+`relay-host` card signed by the relay's signing key, with its fingerprint to compare; the operator app or
+`self-certify` (one person, a 1-of-1 set) signs; `pp-node operator install` puts the result (a `.ppcert`, or the text
+form) in `<profile dir>/relay/relay.cert`, which the relay serves as `relay_identity`. The files are pp-specs
+`contracts/relay/OPERATOR_FILES.md`, `contracts/sharing/CARD.md` and `contracts/sharing/FILES.md` (cards SC006, SC009).
 
 ### 9. Phones: the push gateway (later)
 

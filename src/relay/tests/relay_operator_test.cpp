@@ -8,6 +8,8 @@
 #include "core/crypto/TypedBlob.h"
 #include "core/net/RelayLink.h"
 #include "core/net/certificate/RelayOwnership.h"
+#include "core/people/card/Card.h"
+#include "core/people/card/SharedFile.h"
 
 #include "crypto/PeerId.h"
 
@@ -82,18 +84,45 @@ protected:
 
 } // namespace
 
-// projects/node-relay NR012: the request carries the node's public keys only, and the signing key stays the same.
-TEST_F(RelayOperatorTest, TheRequestNamesThisNodesPublicKeysAndKeepsItsSigningKey) {
-  ASSERT_EQ(Run({"request"}), 0) << err_.str();
-  const auto request = TryParseObject(out_.str());
-  ASSERT_TRUE(request.has_value()) << out_.str();
-  EXPECT_EQ(request->getString("kind").value_or(""), relay::kOperatorRequestKind);
-  EXPECT_EQ(request->getString("peer_id").value_or(""), node_.peer_id);
-  EXPECT_EQ(request->getString("transport_public_key_b64").value_or(""), Base64Encode(node_.transport_typed));
-  EXPECT_EQ(out_.str().find("seed"), std::string::npos) << "no secret in a request";
-  const std::string signing = request->getString("signing_public_key_b64").value_or("");
-  ASSERT_EQ(Run({"request"}), 0);
-  EXPECT_EQ(TryParseObject(out_.str())->getString("signing_public_key_b64").value_or(""), signing) << "made once";
+// projects/node-relay NR012, pp-specs cards SC009: the request is a card of the node's public keys only, signed by the
+// relay's signing key, which stays the same.
+TEST_F(RelayOperatorTest, TheRequestIsACardOfThisNodesKeysSignedByItsSigningKey) {
+  ASSERT_EQ(Run({"request", "--name", "home relay"}), 0) << err_.str();
+  const std::string text = out_.str();
+  EXPECT_EQ(text.find("seed"), std::string::npos) << "no secret in a request";
+  auto read = ReadCardFile(text, kNow);
+  ASSERT_TRUE(read) << read.error().message;
+  EXPECT_EQ(read->card.name, "home relay");
+  ASSERT_EQ(read->card.entries.size(), 1u);
+  const auto* host = std::get_if<CardRelayHost>(&read->card.entries.front());
+  ASSERT_NE(host, nullptr) << "a relay-host entry";
+  EXPECT_TRUE(host->SignedByHolder());
+  EXPECT_EQ(host->peer_id, node_.peer_id);
+  EXPECT_EQ(host->transport_key, node_.transport_typed);
+  EXPECT_EQ(host->bindings, std::vector<std::string>{"amp"});
+  EXPECT_EQ(host->signing_key, *relay::LoadOrCreateRelaySigningKey(node_.relay_dir));
+  EXPECT_NE(err_.str().find(*TypedKeyFingerprint(host->signing_key)), std::string::npos)
+      << "the fingerprint to compare";
+
+  std::string renamed = text;
+  renamed.replace(renamed.find("home relay"), 10, "work relay");
+  EXPECT_FALSE(ReadCardFile(renamed, kNow)) << "signed under its name";
+
+  const fs::path file = root_ / "keys" / "request.ppcard";
+  ASSERT_EQ(Run({"request", "--out", file.string()}), 0) << err_.str();
+  auto again = ReadCardFile(ReadAll(file), kNow);
+  ASSERT_TRUE(again) << again.error().message;
+  EXPECT_EQ(again->card.name, relay::DefaultRequestCardName(node_.peer_id));
+  EXPECT_EQ(std::get<CardRelayHost>(again->card.entries.front()).signing_key, host->signing_key) << "made once";
+  const std::string written = ReadAll(file);
+  EXPECT_EQ(Run({"request", "--out", file.string(), "--name", "other"}), 1) << "never over another file";
+  EXPECT_NE(err_.str().find("exists"), std::string::npos) << err_.str();
+  EXPECT_EQ(ReadAll(file), written);
+
+  // A name a card cannot carry: refused, nothing written.
+  EXPECT_EQ(Run({"request", "--name", ""}), 1);
+  EXPECT_EQ(Run({"request", "--name", std::string(65, 'r')}), 1);
+  EXPECT_NE(err_.str().find("1 to 64"), std::string::npos) << err_.str();
 #if !defined(_WIN32) // POSIX modes: Windows' std::filesystem only emulates them (pp-dude builds these tests there too)
   EXPECT_EQ(fs::status(fs::path(node_.relay_dir) / relay::kRelaySigningSeedFileName).permissions() &
                 (fs::perms::group_all | fs::perms::others_all),
@@ -167,6 +196,18 @@ TEST_F(RelayOperatorTest, InstallTakesACertificateFileAndNeverALowerOne) {
   EXPECT_EQ(Run({"install", file.string()}), 1);
   EXPECT_NE(err_.str().find("never lower"), std::string::npos) << err_.str();
   EXPECT_EQ(Installed()->body.sequence, 2u);
+
+  // As a `.ppcert` (pp-specs contracts/sharing/FILES.md): the same certificate in its file.
+  const std::string three = *relay::SelfCertifyRelay(*key, keys, Installed().get(), kNow);
+  const fs::path shared = root_ / "keys" / "relay.ppcert";
+  std::ofstream(shared) << CertificateFileJson(
+      {.kind = kCertificateKindRelay, .note = "three", .certificate = *Base64Decode(three)});
+  ASSERT_EQ(Run({"install", shared.string()}), 0) << err_.str();
+  EXPECT_EQ(Installed()->body.sequence, 3u);
+  std::ofstream(shared, std::ios::trunc) << CertificateFileJson(
+      {.kind = kCertificateKindBeacon, .note = "", .certificate = *Base64Decode(three)});
+  EXPECT_EQ(Run({"install", shared.string()}), 1);
+  EXPECT_NE(err_.str().find("not a relay certificate"), std::string::npos) << err_.str();
 }
 
 TEST_F(RelayOperatorTest, ACertificateOfAnotherNodeIsRefused) {

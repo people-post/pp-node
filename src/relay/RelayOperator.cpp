@@ -6,6 +6,8 @@
 #include "core/crypto/CryptoUtil.h"
 #include "core/crypto/MlDsa.h"
 #include "core/crypto/TypedBlob.h"
+#include "core/people/card/Card.h"
+#include "core/people/card/SharedFile.h"
 
 #include <sodium.h>
 
@@ -223,16 +225,31 @@ Roe<core::ProviderBytesSigner> RelayReceiptSigner(const std::string& relay_dir,
       });
 }
 
-Object OperatorRequest(const RelayHostKeys& keys) {
-  Object request;
-  request.set("kind", kOperatorRequestKind);
-  request.set("version", int64_t{1});
-  request.set("note", "A pp-node-plus relay's public keys, for its operators to certify (no secret in this file).");
-  request.set("peer_id", keys.peer_id);
-  request.set("transport_public_key_b64", Base64Encode(keys.transport_typed));
-  request.set("signing_public_key_b64", Base64Encode(keys.signing_typed));
-  request.set("bindings", Object::array({Value(std::string("amp"))}));
-  return request;
+std::string DefaultRequestCardName(const std::string& peer_id) {
+  return "relay " + peer_id.substr(0, 12);
+}
+
+Roe<std::string> OperatorRequestCard(const std::string& name, const RelayHostKeys& keys, const OperatorKey& signing,
+                                     const int64_t now_ms) {
+  if (signing.typed_public_key != keys.signing_typed) {
+    return Error("the request is signed by the relay's own signing key, not another");
+  }
+  CardRelayHost host;
+  host.peer_id = keys.peer_id;
+  host.transport_key = keys.transport_typed;
+  host.signing_key = keys.signing_typed;
+  host.bindings = {"amp"};
+  host.issued_at = now_ms;
+  auto signed_host = SignCardRelayHost(name, std::move(host), [&signing](const ByteVector& bytes) {
+    return MlDsa::Sign(signing.pair.secret_key, bytes);
+  });
+  if (!signed_host) {
+    return signed_host.error();
+  }
+  Card card;
+  card.name = name;
+  card.entries.emplace_back(std::move(*signed_host));
+  return CardFileJson(card);
 }
 
 Roe<std::string> SelfCertifyRelay(const OperatorKey& key, const RelayHostKeys& keys, const core::RelayCertificate* held,
@@ -292,6 +309,21 @@ std::string CertificateBase64FromFileText(const std::string& text) {
   return b64;
 }
 
+Roe<std::string> RelayCertificateBase64FromAnyFile(const std::string& text) {
+  const size_t first = text.find_first_not_of(" \t\r\n");
+  if (first == std::string::npos || text[first] != '{') {
+    return CertificateBase64FromFileText(text);
+  }
+  auto file = ReadCertificateFile(text);
+  if (!file) {
+    return file.error();
+  }
+  if (file->kind != kCertificateKindRelay) {
+    return Error("a " + file->kind + " file, not a relay certificate");
+  }
+  return Base64Encode(file->certificate);
+}
+
 std::string CertificateFileText(const core::RelayCertificate& certificate) {
   std::string text;
   text += "# A pp-node-plus relay's certificate " + std::to_string(certificate.body.sequence) + " (version " +
@@ -310,7 +342,11 @@ Roe<InstalledCertificate> InstallRelayCertificate(const std::string& text, const
     return made.error();
   }
   const std::string path = (fs::path(relay_dir) / kRelayCertificateFileName).string();
-  auto offered = ReadRelayCertificateText(text, peer_id, now_ms, "the certificate offered");
+  auto b64 = RelayCertificateBase64FromAnyFile(text);
+  if (!b64) {
+    return Error("the certificate offered: " + b64.error().message);
+  }
+  auto offered = ReadRelayCertificateText(*b64, peer_id, now_ms, "the certificate offered");
   if (!offered) {
     return offered.error();
   }
