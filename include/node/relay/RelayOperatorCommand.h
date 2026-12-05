@@ -34,7 +34,7 @@ std::string OperatorUsage();
  * Runs `pp-node operator <command> [args]` (projects/node-relay NR012) with the node's keys open:
  *
  *   request [--out <file>] [--name <name>]      the request card (`relay-host`, public keys only, signed by the
- *                                               relay's signing key), to stdout or <file>; its fingerprint
+ *                                               relay's signing key), to stdout or a new <file>; its fingerprint
  *   install <file> [--new-relay-id]             check and install a certificate (`.ppcert`, or the text form) as
  *                                               <profile dir>/relay/relay.cert
  *   self-certify --operator-key <file> [--owner account:…] [--new-relay-id]

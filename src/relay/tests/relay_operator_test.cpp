@@ -114,6 +114,15 @@ TEST_F(RelayOperatorTest, TheRequestIsACardOfThisNodesKeysSignedByItsSigningKey)
   ASSERT_TRUE(again) << again.error().message;
   EXPECT_EQ(again->card.name, relay::DefaultRequestCardName(node_.peer_id));
   EXPECT_EQ(std::get<CardRelayHost>(again->card.entries.front()).signing_key, host->signing_key) << "made once";
+  const std::string written = ReadAll(file);
+  EXPECT_EQ(Run({"request", "--out", file.string(), "--name", "other"}), 1) << "never over another file";
+  EXPECT_NE(err_.str().find("exists"), std::string::npos) << err_.str();
+  EXPECT_EQ(ReadAll(file), written);
+
+  // A name a card cannot carry: refused, nothing written.
+  EXPECT_EQ(Run({"request", "--name", ""}), 1);
+  EXPECT_EQ(Run({"request", "--name", std::string(65, 'r')}), 1);
+  EXPECT_NE(err_.str().find("1 to 64"), std::string::npos) << err_.str();
 #if !defined(_WIN32) // POSIX modes: Windows' std::filesystem only emulates them (pp-dude builds these tests there too)
   EXPECT_EQ(fs::status(fs::path(node_.relay_dir) / relay::kRelaySigningSeedFileName).permissions() &
                 (fs::perms::group_all | fs::perms::others_all),

@@ -134,7 +134,12 @@ int Request(const Args& args, const OperatorNode& node, std::ostream& out, std::
     err << compare;
     return 0;
   }
-  std::ofstream file(*args.out, std::ios::binary | std::ios::trunc);
+  // Never over another file, as every tool of the cards program writes (pp-specs contracts/sharing).
+  if (fs::exists(*args.out)) {
+    err << *args.out << " exists: the request is written to a new file only\n";
+    return 1;
+  }
+  std::ofstream file(*args.out, std::ios::binary);
   if (!(file << *card)) {
     err << "cannot write " << *args.out << "\n";
     return 1;
@@ -265,7 +270,7 @@ std::string OperatorUsage() {
   return "Usage: pp-node operator <command> [options]   (the node stopped; its PIN as for a start)\n"
          "  request [--out <file>.ppcard] [--name <name>]\n"
          "                               this relay's public keys as a card signed by its signing key, for its\n"
-         "                               operators to certify; its fingerprint, for them to compare\n"
+         "                               operators to certify (a new file); its fingerprint, for them to compare\n"
          "  install <file> [--new-relay-id]\n"
          "                               check a certificate (.ppcert, or the text form) and install it (served as\n"
          "                               relay_identity)\n"
