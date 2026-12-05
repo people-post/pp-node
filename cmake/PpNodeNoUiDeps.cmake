@@ -147,7 +147,7 @@ set(PP_NODE_LINK_ALLOWLIST
   "^pp_(common|crypto)$"
   "^pp_amp_"
   # pp-ledger, behind pp_node_ledger (capabilities/ledger, PP_WITH_LEDGER)
-  "^pp_(server|client|network|ledger|ledger_common|ledger_amp|consensus|chain|chain_types|operation)$")
+  "^pp_(server|client|network|ledger|ledger_common|ledger_amp|ledger_build_info|consensus|chain|chain_types|operation)$")
 
 # pp_node_assert_link_allowlist(<target> [EXTRA <regex>...]): EXTRA widens the allowlist for this target only.
 function(pp_node_assert_link_allowlist root_target)
