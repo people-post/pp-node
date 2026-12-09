@@ -8,14 +8,16 @@ It left [pp-dude](https://github.com/people-post/pp-dude) with its history
 | Path | What |
 |------|------|
 | [`src/app/`](src/app/) | The app: `pp-node`, `pp-node-plus` (one sources set, two service sets), their tests and lab tools (probes, load) |
-| [`include/node/`](include/node/) + [`src/`](src/) | The services: `relay` (pp-node-plus), `mailbox`, `ledger` (a pp-ledger role). Headers are `"node/<service>/…"` |
+| [`include/node/`](include/node/) + [`src/`](src/) | What a node hosts for the mesh (`hosting`, capability `node`) and the services: `relay` (pp-node-plus), `mailbox`, `ledger` (a pp-ledger role). Headers are `"node/<folder>/…"` |
 | [`packaging/pp-node/`](packaging/pp-node/) | The image, systemd unit, monitoring, the DHT / hard / relay labs |
 | [`docs/`](docs/) | [Build](docs/BUILD.md), [configuration](docs/CONFIGURATION.md), [releases](docs/RELEASE.md), [tests](docs/TESTING.md) |
 | [`scripts/`](scripts/) | Packaging (`platform/pp_node_package_linux.sh`), the node smokes (`test/pp_node_*`), checks |
 
-The capabilities it builds on — base, product, people, net, node — are
+The capabilities it builds on — base, product, people, net — are
 [pp-cpp-core](https://github.com/people-post/pp-cpp-core)'s, at the tag [`cmake/PpPins.cmake`](cmake/PpPins.cmake) pins
-with the other people-post libraries. A node's services are chosen at compile time
+with the other people-post libraries. The `node` capability (what a node hosts) is this repo's since core v3.0.0, and
+the mesh and Amp are added here ([`cmake/PpCppMesh.cmake`](cmake/PpCppMesh.cmake),
+[`cmake/PpCppAmp.cmake`](cmake/PpCppAmp.cmake); pp-dude capability-repos CR031 step 7). A node's services are chosen at compile time
 ([`cmake/PpNodeServices.cmake`](cmake/PpNodeServices.cmake)): the presets `node` (`ledger`) and `plus` (`ledger`,
 `relay`, `mailbox`), or any set.
 
