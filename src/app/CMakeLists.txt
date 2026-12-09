@@ -30,7 +30,7 @@ target_include_directories(pp_app_node PUBLIC
 )
 target_link_libraries(pp_app_node PUBLIC
   pp_core_net_registration
-  pp_core_node
+  pp_node_hosting
   pp_mesh
   pp_core_people
   pp_core_net

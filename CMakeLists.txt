@@ -1,7 +1,8 @@
 # pp-node (people-post, pp-browser projects/capability-repos CR027, CR028): the headless mesh node — its two builds
 # (pp-node, pp-node-plus; projects/node-relay NR001), its add-on and ledger services (capabilities/relay,
-# capabilities/mailbox, capabilities/ledger), its packaging, tests and lab tools. The capabilities it builds on (base, product, people, net,
-# node) are pp-cpp-core's, at the pin (cmake/PpPins.cmake). Linux and macOS:
+# capabilities/mailbox, capabilities/ledger), what a node hosts for the mesh (node: src/hosting), its packaging, tests and
+# lab tools. The capabilities it builds on (base, product, people, net) are pp-cpp-core's, at the pin
+# (cmake/PpPins.cmake); the mesh and Amp are added here (cmake/PpCppMesh.cmake, cmake/PpCppAmp.cmake). Linux and macOS:
 #
 #   cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 #   cmake --build build --target pp-node pp-node-plus
@@ -32,11 +33,12 @@ set(PP_HEADLESS ON CACHE BOOL "Headless: pp-node draws nothing" FORCE)
 set(PP_APP_ROOT "${_pp_root}") # pp-node's relay certificates (config/relay-certs) and its commit
 set(PP_CAPABILITIES_DEFAULT "product;node;relay;mailbox;ledger")
 include(PpPins)
-include(PpCore) # pp-cpp-core: base, product, people, net, node and cmake/PpCapabilitiesRoot.cmake
+include(PpCore) # pp-cpp-core: base, product, people, net and cmake/PpCapabilitiesRoot.cmake
 include(PpNodeCapabilities)
 include(PpCapabilitiesRoot)
 
-# This repo's services (include/node/<service>/, src/<service>/). Core's root builds only its own modules.
+# This repo's libraries (include/node/<folder>/, src/<folder>/): what a node hosts (capability node, folder hosting)
+# and its services. Core's root builds only its own modules.
 set(PP_NODE_ROOT "${_pp_root}")
 # Every helper this repository defines, loaded once and unconditionally (cpp-source-layout CS007), but
 # PpNodeServices: it reads which service targets exist (the default edition's set: with the ledger when
@@ -44,12 +46,17 @@ set(PP_NODE_ROOT "${_pp_root}")
 # cached an empty set and pp-node was built without its ledger (edition=custom; #38).
 include(PpNodeLibrary)
 include(PpNodeNoUiDeps)
-foreach(_pp_service relay mailbox ledger)
-  if(_pp_service IN_LIST PP_CAPABILITIES_BUILT)
-    if(_pp_service STREQUAL "ledger" AND NOT PP_WITH_LEDGER)
+set(_pp_node_folder_node hosting)
+foreach(_pp_capability node relay mailbox ledger)
+  if(_pp_capability IN_LIST PP_CAPABILITIES_BUILT)
+    if(_pp_capability STREQUAL "ledger" AND NOT PP_WITH_LEDGER)
       continue()
     endif()
-    add_subdirectory(src/${_pp_service})
+    if(DEFINED _pp_node_folder_${_pp_capability})
+      add_subdirectory(src/${_pp_node_folder_${_pp_capability}})
+    else()
+      add_subdirectory(src/${_pp_capability})
+    endif()
   endif()
 endforeach()
 

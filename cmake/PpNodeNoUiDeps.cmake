@@ -136,13 +136,15 @@ endfunction()
 
 # pp-node's first-party closure: foundation (headless *_core), common, the node's lib peers
 # (people / net), pp-cpp-mesh (not its test harness), headless domain modules, the node app's own
-# sources, the Amp / common / crypto siblings and pp-ledger (the ledger role). Any other pp_* target
+# sources and what a node hosts (pp_node_hosting), the Amp / common / crypto siblings and pp-ledger (the ledger
+# role). Any other pp_* target
 # reachable from root_target fails configure — widening the node is a deliberate edit here.
 # Each node binary passes its services' libraries as EXTRA (cmake/PpNodeServices.cmake): a binary cannot link a
 # service outside its set.
 set(PP_NODE_LINK_ALLOWLIST
   "^pp_app_node$"
-  "^pp_core_(types|base|error|error_curl|runtime|diagnostics|sockets|tls|crypto|product|platform|product_data|people|people_types|people_card|net|net_cert|net_registration|node)$"
+  "^pp_node_hosting$"
+  "^pp_core_(types|base|error|error_curl|runtime|diagnostics|sockets|tls|crypto|product|platform|product_data|people|people_types|people_card|net|net_cert|net_registration)$"
   "^pp_mesh(_(types|shared|reachability|dht|discovery|circuit|media_relay|host|reach|connectivity|media_plane))?$"
   "^pp_(common|crypto)$"
   "^pp_amp_"

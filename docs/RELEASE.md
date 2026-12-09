@@ -24,8 +24,8 @@ which keeps its own workflow for a 10.0.x fix); the first here is v10.1.0. The d
 pp-node has two version lines on one `main` (decided 2026-12-03, Hongwei; as pp-ledger
 [RL013](https://github.com/people-post/pp-ledger/blob/main/projects/release/DECISIONS.md#rl013--the-library-has-its-own-tags-lib-vxyz-consumers-pin-those)):
 
-- **The library**: the services' public headers (`include/node/`), the targets `pp::node_<service>` and the
-  `pp::node` namespace that pp-dude links (and will run when a user helps others). Tagged `lib-vX.Y.Z` on `main` once
+- **The library**: the public headers of what a node hosts and of the services (`include/node/`), the targets
+  `pp::node_hosting` (from `lib-v1.6.0`) and `pp::node_<service>`, and the `pp::node` namespace that pp-dude links (and will run when a user helps others). Tagged `lib-vX.Y.Z` on `main` once
   main's build passed: `git tag -a lib-vX.Y.Z <commit> -m "pp-node library X.Y.Z" && git push origin lib-vX.Y.Z`.
   Semver on that API; nothing runs, nothing is published. It starts at `lib-v1.0.0`, the `include/node/` layout.
 - **The product**: the `pp-node` and `pp-node-plus` binaries and image, released as above (`release/X.Y`, candidates,

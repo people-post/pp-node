@@ -11,8 +11,9 @@ target_link_libraries) is a link from that folder's capability to the target's, 
 the allowlist names those as "link from -> to count".
 
 The standalone build's table for this tree's capability folders (cmake/PpBrowserCapabilities.cmake, CR023 step 4: what
-each builds on) must match the order here. pp-cpp-core's five (base, product, people, net, node; CR027) are not in this
-tree: its own gate holds them, and includes of their paths from here are classified by GROUPS as before.
+each builds on) must match the order here. pp-cpp-core's five (base, product, people, payment, net; CR027) are not in
+this tree: its own gate holds them, and includes of their paths from here are classified by GROUPS as before. node is
+this tree's since core v3.0.0 (pp-dude capability-repos CR031 step 7).
 
 Usage: scripts/check/check_capability_edges.py [--list | --lib-edges]
   --list       prints every cross-capability edge (includes, then links)
@@ -80,7 +81,8 @@ GROUPS: dict[str, list[str]] = {
     "messaging": ["lib/messaging", "lib/voice", "domain/attachments", "feature/conversations"],
     "calls": ["lib/calls", "lib/call_audio", "common/media", "domain/call_media", "feature/calls"],
     "broadcast": ["lib/broadcast", "feature/broadcast"],
-    "node": ["domain/node", "core/node"],
+    # What a node hosts for the mesh (src/hosting): pp-node's since pp-cpp-core v3.0.0 (pp-dude CR031 step 7).
+    "node": ["domain/node", "node/hosting", "hosting"],
     # The relay role, an add-on only pp-node-plus links (node-services SV007), and the services it serves.
     "relay": ["domain/relay", "node/relay", "relay"],
     "mailbox": ["domain/mailbox", "node/mailbox", "mailbox"],
@@ -314,8 +316,9 @@ def standalone_mismatches() -> list[str]:
     table = {m.group(1): set(m.group(2).replace('""', "").split())
              for m in STANDALONE_BELOW.finditer(STANDALONE.read_text())}
     out = []
-    # This repo's services. Their sources are src/<service>/; capabilities/<service>/ keeps docs only.
-    folders = ["ledger", "mailbox", "relay"]
+    # This repo's capabilities: node (src/hosting) and the services (src/<service>/); capabilities/<name>/ keeps docs
+    # only.
+    folders = ["ledger", "mailbox", "node", "relay"]
     for name in folders:
         if name not in table:
             out.append(f"{name}: no PP_CAPABILITY_BELOW_{name}")

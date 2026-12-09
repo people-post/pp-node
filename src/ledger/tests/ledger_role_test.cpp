@@ -14,6 +14,9 @@
 #include <sodium.h>
 
 #include <algorithm>
+#include <atomic>
+#include <memory>
+#include <optional>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -72,6 +75,10 @@ protected:
         std::filesystem::temp_directory_path() / ("pp-node-ledger-role-test-" + std::to_string(std::random_device{}()));
     auto stack = MakeStack(hub_, pp::adp::IpEndpoint::V4(10, 6, 0, 1, 1000), &listen_);
     ASSERT_NE(stack, nullptr);
+    // As a started node: it takes peers' dials and refuses opens of protocols nothing serves (a bare attach does
+    // neither).
+    stack->Runtime().SetAcceptInbound(true);
+    stack->Runtime().SetRefuseUnhandledOpens(true);
     // Its own MeshPump, as in pp-node: the ledger's thread posts onto a driven io lane.
     ASSERT_TRUE(
         static_cast<bool>(mesh_.AttachAmpStack(std::move(stack), listen_, mesh::MeshHost::AttachDrive::MeshPump)));
@@ -81,12 +88,50 @@ protected:
     std::error_code ec;
     std::filesystem::remove_all(dir_, ec);
   }
-  /** Whether the mesh advertises every one of the ledger's protocols (read on its io lane). */
+  /**
+   * Whether a peer that links to the node now hears every one of the ledger's protocols in its offer (the peer's
+   * MeshHost::RemoteCapability). A new peer each time: the offer is exchanged once per link.
+   */
   bool AdvertisesTheLedger() {
-    std::vector<std::string> advertised;
-    mesh_.Amp()->Runtime().WithIoLock([&]() { advertised = mesh_.Amp()->Links().LocalCapability().protocols; });
+    std::string listen;
+    auto stack = MakeStack(hub_, pp::adp::IpEndpoint::V4(10, 6, 0, next_peer_++, 1000), &listen);
+    if (!stack) {
+      ADD_FAILURE() << "no stack for the peer";
+      return false;
+    }
+    mesh::MeshHost peer{mesh::MeshExecutors{}, MetricsRegistry::Global()};
+    if (!peer.AttachAmpStack(std::move(stack), listen, mesh::MeshHost::AttachDrive::MeshPump)) {
+      ADD_FAILURE() << "the peer did not attach";
+      return false;
+    }
+    const std::string node = mesh_.LocalPeerId();
+    std::optional<pp::amp::CapabilityPayload> offer;
+    {
+      auto guest = peer.AmpGuest();
+      if (!guest || !guest->RegisterEndpoint(node, listen_)) {
+        ADD_FAILURE() << "the peer cannot dial the node";
+        peer.Stop();
+        return false;
+      }
+      // An open of a protocol the node does not serve: it dials, the link exchanges offers, the node refuses it.
+      auto port = guest->Port("/pp-node/test/offer-probe/1.0.0", pp::amp::ChannelPolicy{});
+      auto answered = std::make_shared<std::atomic<bool>>(false);
+      port->Open(node, 5s, {}, [answered](pp::amp::PortOpenRoe) { answered->store(true); });
+      const auto until = std::chrono::steady_clock::now() + 10s;
+      while (!(offer = peer.RemoteCapability(node)) && std::chrono::steady_clock::now() < until) {
+        std::this_thread::sleep_for(10ms);
+      }
+      while (!answered->load() && std::chrono::steady_clock::now() < until) {
+        std::this_thread::sleep_for(10ms);
+      }
+    } // the port goes before the peer's runtime
+    peer.Stop();
+    if (!offer) {
+      ADD_FAILURE() << "the peer heard no offer from the node";
+      return false;
+    }
     for (const std::string& id : ::pp::ledger::network::AmpLedgerServer::protocolIds()) {
-      if (std::find(advertised.begin(), advertised.end(), id) == advertised.end()) {
+      if (std::find(offer->protocols.begin(), offer->protocols.end(), id) == offer->protocols.end()) {
         return false;
       }
     }
@@ -103,6 +148,8 @@ protected:
   std::shared_ptr<pp::adp::MemoryDatagramHub> hub_ = pp::adp::MemoryDatagramIo::MakeHub();
   std::filesystem::path dir_;
   std::string listen_;
+  /** The next peer's host byte (10.6.0.x): each AdvertisesTheLedger links from a new one. */
+  uint8_t next_peer_ = 20;
   mesh::MeshHost mesh_{mesh::MeshExecutors{}, MetricsRegistry::Global()};
 };
 
