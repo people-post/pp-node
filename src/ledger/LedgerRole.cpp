@@ -41,7 +41,10 @@ Roe<void> LedgerRole::Start(mesh::MeshHost& mesh, Options options) {
   if (impl_->runner) {
     return Error("ledger role already started");
   }
-  if (!mesh.Amp()) {
+  // The ledger takes the mesh's guest view only (pp-ledger lib-v2.0.0; pp-cpp-mesh MeshHost::AmpGuest): none while Amp
+  // is down.
+  auto guest = mesh.AmpGuest();
+  if (!guest) {
     return Error("ledger role: the mesh is not started");
   }
   std::error_code ec;
@@ -54,8 +57,7 @@ Roe<void> LedgerRole::Start(mesh::MeshHost& mesh, Options options) {
   run.role =
       options.role == Role::Miner ? ::pp::ledger::RoleRunner::Role::Miner : ::pp::ledger::RoleRunner::Role::Relay;
   run.workDir = std::move(options.work_dir);
-  run.host = ::pp::ledger::network::HostedAmpRuntime::Host{&mesh.Amp()->Runtime(),
-                                                           [&mesh]() { return mesh.AmpListenMultiaddr(); }};
+  run.host = ::pp::ledger::network::HostedAmpRuntime::Host{*guest, [&mesh]() { return mesh.AmpListenMultiaddr(); }};
   // The mesh refuses opens for protocols nothing serves: advertise the ledger's only while bound.
   run.onListening = [&mesh, impl = impl_.get(), advertise = options.advertise](const bool listening) {
     impl->listening = listening;

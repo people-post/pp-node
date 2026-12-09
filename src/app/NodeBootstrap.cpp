@@ -18,7 +18,6 @@
 #include "core/tls/RelayClientHeader.h"
 #include "core/product/Platform.h"
 #include "core/net/ClientCompat.h"
-#include "core/node/NodeMeshServices.h"
 #include "common/runtime/AppRuntime.h"
 #include "common/runtime/AppRuntime.h"
 #include "common/Logger.h"
@@ -27,6 +26,7 @@
 #include <filesystem>
 #include <utility>
 #include "node/Names.h"
+#include "node/hosting/NodeMeshServices.h"
 
 namespace pp::node {
 using namespace ::pp::core;
@@ -187,7 +187,7 @@ Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options) {
     return started.error();
   }
   if (mesh_cfg.mesh_enabled) {
-    if (!mesh->Amp()) {
+    if (mesh->LocalPeerId().empty()) {
       log.error << "amp stack failed: " << mesh->AmpLastError();
       AppRuntime::Shutdown();
       secrets->UnregisterDekConsumer(identity);
@@ -202,10 +202,7 @@ Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options) {
 
   result.mesh = std::move(mesh);
 
-  std::string peer_id;
-  if (result.mesh->Amp()) {
-    peer_id = result.mesh->Amp()->LocalPeerId();
-  }
+  const std::string peer_id = result.mesh->LocalPeerId(); // empty while Amp is down
   const std::string listen = [&]() -> std::string {
     if (!result.mesh) {
       return "(none)";
