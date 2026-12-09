@@ -2,8 +2,10 @@
 
 #include "amp/link/Types.h"
 #include "core/types/ProtocolIds.h"
-#include "mesh/dht/AmpDhtProtocol.h"
+#include "mesh/dht/DhtTypes.h"
 #include "mesh/discovery/DirectoryTypes.h"
+#include "mesh/host/AmpLinkConfig.h"
+#include "mesh/host/MeshHostViews.h"
 #include "mesh/l4/shared/L4ProtocolIds.h"
 #include "mesh/reachability/Reachability.h"
 #include "mesh/reachability/dial_back/DialBackTypes.h"
@@ -13,9 +15,6 @@
 #include "core/product/BuildInfo.h"
 
 #include <chrono>
-#include <utility>
-#include <mutex>
-#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -62,32 +61,6 @@ const std::vector<MetricLabelKey> kChannelProtocolLabels = {
     {mesh::kDatagramRelayProtocolId, "datagram_relay"},
 };
 
-/**
- * The link table's counts, taken on the io lane and read by the scrape: the scrape thread never waits for the lane's
- * turn (pp-browser #816). Each scrape posts the next count and reports the one before, so the counts are a scrape
- * interval old (zeros before the first).
- */
-struct LaneCounts {
-  std::mutex mu;
-  size_t links = 0;
-  std::unordered_map<std::string, size_t> open_channels;
-};
-
-/** The last counts, and the next posted to the lane. */
-std::pair<size_t, std::unordered_map<std::string, size_t>> LastLaneCounts(pp::amp::MeshRuntime& runtime) {
-  static const auto counts = std::make_shared<LaneCounts>();
-  // A task the runtime runs only while it lives: its link manager is there too.
-  runtime.PostToIo([&links = runtime.Links(), counts = counts]() {
-    auto open = links.CountOpenChannelsByProtocol();
-    const size_t total = links.CountLinks();
-    std::lock_guard lock(counts->mu);
-    counts->open_channels = std::move(open);
-    counts->links = total;
-  });
-  std::lock_guard lock(counts->mu);
-  return {counts->links, counts->open_channels};
-}
-
 void CollectChannels(MetricsRegistry& r, const std::unordered_map<std::string, size_t>& open) {
   const char* help = "Open Amp L3 channels across all links, by protocol.";
   for (const auto& [label, count] : FixedLabelCounts(open, kChannelProtocolLabels)) {
@@ -95,18 +68,21 @@ void CollectChannels(MetricsRegistry& r, const std::unordered_map<std::string, s
   }
 }
 
+/**
+ * Everything from one operator snapshot (pp-cpp-mesh v11.2, pp-dude CR031 step 7b): no Amp, relay server or DHT
+ * pointer. The scrape runs on the status HTTP thread, never on the io lane, as OperatorSnapshot asks. While Amp is down
+ * the snapshot is empty: the services read 0 and the reachability `unknown` (the engine a stopped mesh keeps is a fresh
+ * one, so that is what the old read gave too), and the Amp series are not updated.
+ */
 void CollectMesh(MetricsRegistry& r, mesh::MeshHost& mesh) {
-  const char* capability = "Services this node serves (1 = serving).";
-  const bool circuit =
-      mesh.AmpCircuitServer() && mesh.AmpCircuitServer()->IsStarted() && mesh.AmpCircuitServer()->ServeInbound();
-  const bool media = mesh.AmpMediaRelayServer() && mesh.AmpMediaRelayServer()->IsStarted() &&
-                     mesh.AmpMediaRelayServer()->ServeInbound();
-  const bool dht = mesh.AmpDht() && mesh.AmpDht()->IsStarted();
-  r.Gauge("pp_node_capability", capability, {{"service", "circuit_relay"}}).Set(circuit ? 1 : 0);
-  r.Gauge("pp_node_capability", capability, {{"service", "media_relay"}}).Set(media ? 1 : 0);
-  r.Gauge("pp_node_capability", capability, {{"service", "dht"}}).Set(dht ? 1 : 0);
+  const mesh::MeshOperatorSnapshot snap = mesh.OperatorSnapshot();
 
-  const mesh::ReachabilitySnapshot reach = mesh.Reachability().Snapshot();
+  const char* capability = "Services this node serves (1 = serving).";
+  r.Gauge("pp_node_capability", capability, {{"service", "circuit_relay"}}).Set(snap.serving.circuit_relay ? 1 : 0);
+  r.Gauge("pp_node_capability", capability, {{"service", "media_relay"}}).Set(snap.serving.media_relay ? 1 : 0);
+  r.Gauge("pp_node_capability", capability, {{"service", "dht"}}).Set(snap.serving.dht ? 1 : 0);
+
+  const mesh::ReachabilitySnapshot& reach = snap.reachability;
   const char* status = "Reachability verdict (1 = current).";
   for (const mesh::ReachabilityStatus s :
        {mesh::ReachabilityStatus::Unknown, mesh::ReachabilityStatus::Checking, mesh::ReachabilityStatus::Reachable,
@@ -122,10 +98,15 @@ void CollectMesh(MetricsRegistry& r, mesh::MeshHost& mesh) {
   r.Gauge("pp_reachability_signal", signal, {{"signal", "public_ipv4"}}).Set(sig.has_public_listen_ip ? 1 : 0);
   r.Gauge("pp_reachability_signal", signal, {{"signal", "global_ipv6"}}).Set(sig.has_global_ipv6 ? 1 : 0);
 
-  if (auto* amp = mesh.Amp()) {
-    const auto [links, open_channels] = LastLaneCounts(amp->Runtime());
-    r.Gauge("pp_link_active", "Amp links in the link table.").Set(static_cast<double>(links));
-    const pp::adp::EndpointStats traffic = amp->Runtime().GetEndpoint().Stats(); // atomics: any thread
+  if (snap.running) {
+    const char* role = "The role the mesh runs as: its link table and Amp's budgets (1 = current).";
+    for (const mesh::MeshRole each : {mesh::MeshRole::Desktop, mesh::MeshRole::Phone, mesh::MeshRole::ServingNode}) {
+      r.Gauge("pp_node_role", role, {{"role", mesh::MeshRoleName(each)}}).Set(snap.role == each ? 1 : 0);
+    }
+    // The link count is live; the open channels are as the io lane last counted them (each scrape asks for the next),
+    // so they are a scrape interval old (zeros before the first).
+    r.Gauge("pp_link_active", "Amp links in the link table.").Set(static_cast<double>(snap.links));
+    const pp::adp::EndpointStats& traffic = snap.datagrams;
     const char* datagrams = "Amp UDP datagrams, by direction.";
     const char* bytes = "Amp UDP datagram bytes, by direction.";
     const char* reliable = "Amp reliable packets: first sends, retransmits, and given up after the retry cap.";
@@ -138,15 +119,25 @@ void CollectMesh(MetricsRegistry& r, mesh::MeshHost& mesh) {
     r.Counter("pp_amp_reliable_packets_total", reliable, {{"event", "sent"}}).Mirror(traffic.reliable_sent);
     r.Counter("pp_amp_reliable_packets_total", reliable, {{"event", "retransmitted"}}).Mirror(traffic.retransmits);
     r.Counter("pp_amp_reliable_packets_total", reliable, {{"event", "lost"}}).Mirror(traffic.reliable_lost);
-    CollectChannels(r, open_channels);
+    const pp::amp::PeerLinkBudgetStats& budgets = snap.budgets;
+    const char* refused =
+        "What Amp's per-peer budgets turned away or held, by reason (datagrams, channel opens, rekeys).";
+    r.Counter("pp_amp_budget_refusals_total", refused, {{"reason", "over_source"}}).Mirror(budgets.over_source);
+    r.Counter("pp_amp_budget_refusals_total", refused, {{"reason", "over_association"}})
+        .Mirror(budgets.over_association);
+    r.Counter("pp_amp_budget_refusals_total", refused, {{"reason", "opens_refused"}}).Mirror(budgets.opens_refused);
+    r.Counter("pp_amp_budget_refusals_total", refused, {{"reason", "rekeys_held"}}).Mirror(budgets.rekeys_held);
+    r.Counter("pp_amp_budget_refusals_total", refused, {{"reason", "rekey_acks_ignored"}})
+        .Mirror(budgets.rekey_acks_ignored);
+    CollectChannels(r, snap.open_channels_by_protocol);
   }
 
-  if (mesh::CircuitClientCoordinator* client = mesh.AmpCircuitClient()) {
+  if (snap.parked_relays) {
     r.Gauge("pp_circuit_parked_relays", "Relays holding a reservation for this node (rendezvous parking).")
-        .Set(static_cast<double>(client->ParkedRelayCount()));
+        .Set(static_cast<double>(*snap.parked_relays));
   }
-  if (mesh::CircuitRelayServer* server = mesh.AmpCircuitServer()) {
-    const mesh::CircuitRelayRuntimeStats load = server->RuntimeStats();
+  if (snap.circuit_relay) {
+    const mesh::CircuitRelayRuntimeStats& load = *snap.circuit_relay;
     const char* tunnels = "Circuit relay tunnels open, by state.";
     r.Gauge("pp_circuit_relay_tunnels", tunnels, {{"state", "bridged"}}).Set(static_cast<double>(load.active_bridges));
     r.Gauge("pp_circuit_relay_tunnels", tunnels, {{"state", "setup"}}).Set(static_cast<double>(load.pending_tunnels));
@@ -156,16 +147,16 @@ void CollectMesh(MetricsRegistry& r, mesh::MeshHost& mesh) {
         .Mirror(load.bytes_relayed);
   }
 
-  if (mesh::MediaRelayServer* server = mesh.AmpMediaRelayServer()) {
-    const mesh::MediaRelayRuntimeStats load = server->RuntimeStats();
+  if (snap.media_relay) {
+    const mesh::MediaRelayRuntimeStats& load = *snap.media_relay;
     r.Gauge("pp_media_relay_sessions", "Hosted media relay sessions with participants.")
         .Set(static_cast<double>(load.active_sessions));
     r.Gauge("pp_media_relay_participants", "Participants across hosted media relay sessions.")
         .Set(static_cast<double>(load.active_participants));
   }
 
-  if (mesh::AmpDhtProtocol* protocol = mesh.AmpDht()) {
-    const mesh::DhtOpsStats ops = protocol->Stats();
+  if (snap.dht) {
+    const mesh::DhtOpsStats& ops = *snap.dht;
     const char* inbound = "DHT requests served, by op.";
     r.Gauge("pp_dht_records", "DHT records cached.").Set(static_cast<double>(ops.cached_records));
     r.Counter("pp_dht_inbound_requests_total", inbound, {{"op", "find_peer"}}).Mirror(ops.inbound_find_peer);
