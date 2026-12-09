@@ -23,7 +23,7 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
     return {};
   }
   const auto deps = mesh.ChatDeps();
-  if (!mesh.Amp() || !deps) {
+  if (!mesh.IsRunning() || !deps) {
     return Error("relay: the mesh is not started");
   }
   // The certificate set, else the one `pp-node operator install` put in the role's folder (NR012).

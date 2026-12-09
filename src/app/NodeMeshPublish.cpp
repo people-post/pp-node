@@ -2,7 +2,7 @@
 #include "app/NodeEnvOverlay.h"
 #include "core/product/DevTools.h"
 
-#include "amp/L1/Types.h"
+#include "mesh/host/MeshHost.h"
 #include "core/product/AppVersion.h"
 
 #include "core/net/RegistrationClient.h"
@@ -40,7 +40,7 @@ Roe<bool> PublishOrRenewMeshNodeListing(const NodeConfig& config, IdentityStore&
   publish.capabilities.media_relay = config.mesh.capabilities.media_relay;
   publish.capabilities.dht = config.mesh.capabilities.dht;
   publish.capabilities.ledger_gateway = config.mesh.capabilities.ledger_gateway;
-  publish.amp_wire = pp::adp::kWireVersion;
+  publish.amp_wire = mesh::MeshHost::WireVersions().amp_wire;
   publish.node_version = AppVersionString();
 
   std::string nick = nickname;

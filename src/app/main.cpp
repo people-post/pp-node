@@ -557,17 +557,17 @@ pp::node::StatusHttpSnapshot MakeSnapshot(pp::node::NodeBootstrapResult& boot) {
     } else {
       snap.listen_multiaddr = boot.mesh->AmpListenMultiaddr();
     }
-    if (boot.mesh->Amp()) {
-      snap.peer_id = boot.mesh->Amp()->LocalPeerId();
-    }
-    snap.circuit_relay = boot.mesh->AmpCircuitServer() && boot.mesh->AmpCircuitServer()->IsStarted() &&
-                         boot.mesh->AmpCircuitServer()->ServeInbound();
-    snap.media_relay = boot.mesh->AmpMediaRelayServer() && boot.mesh->AmpMediaRelayServer()->IsStarted() &&
-                       boot.mesh->AmpMediaRelayServer()->ServeInbound();
-    snap.dht = boot.mesh->AmpDht() && boot.mesh->AmpDht()->IsStarted();
-    snap.reachability_json = boot.mesh->Reachability().FormatOpsStatusJson();
-    if (boot.mesh->AmpDht()) {
-      snap.dht_json = boot.mesh->AmpDht()->FormatOpsStatusJson();
+    // The mesh's host methods (pp-cpp-mesh v11.2; pp-dude CR031 step 7c), each safe while Amp is down.
+    snap.peer_id = boot.mesh->LocalPeerId(); // empty while down: /status leaves peer_id out
+    const pp::node::mesh::MeshServing serving = boot.mesh->Serving();
+    snap.circuit_relay = serving.circuit_relay;
+    snap.media_relay = serving.media_relay;
+    snap.dht = serving.dht;
+    snap.reachability_json = boot.mesh->ReachabilityOpsStatusJson();
+    // "{}" is the mesh's answer while the DHT is down (a running one always says more): /status leaves dht_stats out
+    // then, as it did before.
+    if (std::string dht = boot.mesh->DhtOpsStatusJson(); dht != "{}") {
+      snap.dht_json = std::move(dht);
     }
   }
   return snap;
@@ -789,6 +789,8 @@ int main(int argc, char** argv) {
     pp::node::StatusHttpActions actions;
     if (const char* lab_find = std::getenv("PP_NODE_LAB_DHT_FIND"); lab_find && std::string(lab_find) == "1") {
       actions.dht_find = [boot_ptr](const std::string& peer_id) {
+        // The one AmpDht() read left: the mesh has no host method for a DHT lookup. Lab only; it goes with the
+        // pointer at pp-cpp-mesh v12 (a host lookup method then, or the lab suite drops it; pp-dude CR031 step 7c).
         auto* dht = boot_ptr->mesh ? boot_ptr->mesh->AmpDht() : nullptr;
         if (!dht || !dht->IsStarted()) {
           return false;

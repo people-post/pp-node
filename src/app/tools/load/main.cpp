@@ -194,7 +194,8 @@ struct Peer {
     stack->Pump();
     stack->Tick();
   }
-  pp::amp::PeerLinkManager& Links() { return stack->Links(); }
+  /** Amp's supported surface (docs/HOST_API.md in pp-cpp-amp): no link manager, link or mux. */
+  pp::amp::AmpRuntime& Runtime() { return stack->Runtime(); }
 };
 
 pp::Roe<std::unique_ptr<Peer>> MakePeer(const bool accept_inbound) {
@@ -225,7 +226,7 @@ pp::Roe<std::unique_ptr<Peer>> MakePeer(const bool accept_inbound) {
   }
   peer->stack = std::move(*stack);
   peer->stack->Start();
-  peer->stack->GetEndpoint().SetAcceptEnabled(accept_inbound);
+  peer->Runtime().SetAcceptInbound(accept_inbound);
   return peer;
 }
 
@@ -260,12 +261,12 @@ private:
 
 /** Associates `peer` with the hop and calls `then(ok)` (on the worker's thread, from a Pump). */
 void Associate(Peer& peer, const std::string& hop_ma, std::function<void(bool)> then) {
-  if (auto reg = peer.Links().RegisterEndpoint("hop", hop_ma); !reg) {
+  if (auto reg = peer.Runtime().RegisterEndpoint("hop", hop_ma); !reg) {
     then(false);
     return;
   }
-  peer.Links().EnsureAssociation(
-      "hop", [then = std::move(then)](pp::amp::PeerLinkManager::LinkRoe assoc) { then(static_cast<bool>(assoc)); });
+  peer.Runtime().EnsureAssociation(
+      "hop", [then = std::move(then)](pp::amp::LinkRoe assoc) { then(static_cast<bool>(assoc)); });
 }
 
 /**
@@ -326,7 +327,7 @@ public:
             parked_ = false;
             g_stats.parked.fetch_sub(1);
           }
-          if (!peer_->Links().IsConnected("hop")) {
+          if (!peer_->Runtime().IsConnected("hop")) {
             linked_ = false; // the node went away: dial it again next round
           }
         },
@@ -536,29 +537,24 @@ public:
 
 private:
   static void Send(pp::amp::ChannelSession& session, const std::vector<uint8_t>& payload) {
-    if (session.EnqueueOutbound(payload)) {
+    if (session.Send(payload)) {
       g_stats.tx_frames.fetch_add(1);
       g_stats.tx_bytes.fetch_add(payload.size());
     }
   }
 
   void ArmTarget() {
-    target_->Links().SetProtocolHandler(
+    target_->Runtime().SetProtocolHandler(
         kLoadBridgeProtocol, [this](pp::amp::LinkHandle handle, const std::string&, const uint32_t channel_id) {
-          target_->Links().WithLiveLink(handle, [&](pp::amp::PeerLink& link) {
-            if (!link.Mux()) {
-              return;
-            }
-            auto session = std::make_shared<pp::amp::ChannelSession>();
-            session->Bind(*link.Mux(), channel_id, pp::amp::CircuitTunnelChannelPolicy(),
-                          [](pp::Roe<std::vector<uint8_t>> frame) {
-                            if (frame) {
-                              NoteReceived(*frame);
-                            }
-                            return static_cast<bool>(frame);
-                          });
+          if (auto session = target_->Runtime().BindChannel(handle, channel_id, pp::amp::CircuitTunnelChannelPolicy(),
+                                                            [](pp::Roe<std::vector<uint8_t>> frame) {
+                                                              if (frame) {
+                                                                NoteReceived(*frame);
+                                                              }
+                                                              return static_cast<bool>(frame);
+                                                            })) {
             target_session_ = std::move(session);
-          });
+          }
         });
   }
 

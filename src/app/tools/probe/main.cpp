@@ -226,8 +226,8 @@ struct AmpPeer {
     }
   }
 
-  pp::amp::MeshRuntime& Runtime() { return stack->Runtime(); }
-  pp::amp::PeerLinkManager& Links() { return stack->Links(); }
+  /** Amp's supported surface (docs/HOST_API.md in pp-cpp-amp): no link manager, link or mux. */
+  pp::amp::AmpRuntime& Runtime() { return stack->Runtime(); }
 };
 
 void PumpPeers(const std::vector<AmpPeer*>& peers) {
@@ -286,14 +286,14 @@ pp::Roe<std::unique_ptr<AmpPeer>> MakeAmpPeer(const pp::adp::IpEndpoint& bind_ep
   }
   peer->stack = std::move(*stack);
   peer->stack->Start();
-  peer->stack->GetEndpoint().SetAcceptEnabled(accept_inbound);
+  peer->Runtime().SetAcceptInbound(accept_inbound);
 
   auto listen = pp::amp::FormatAdpMultiaddr(peer->stack->LocalEndpoint(), peer->peer_id);
   if (!listen) {
     return listen.error();
   }
   peer->listen_ma = *listen;
-  peer->Links().SetLocalListenMultiaddrs({peer->listen_ma});
+  peer->Runtime().SetLocalListenMultiaddrs({peer->listen_ma});
   return peer;
 }
 
@@ -377,29 +377,26 @@ struct AsyncWait {
 
 void ArmProbeBridgeTarget(AmpPeer& target, std::mutex& mu, bool& got, std::vector<uint8_t>& payload,
                           std::vector<std::shared_ptr<pp::amp::ChannelSession>>& keep_alive) {
-  target.Links().SetProtocolHandler(
+  target.Runtime().SetProtocolHandler(
       kProbeBridgeProtocol,
       [&](pp::amp::LinkHandle handle, const std::string& /*remote_peer_id*/, const uint32_t channel_id) {
-        // Keep ChannelSession alive — Bind installs weak_ptr mux handlers; discarding the
+        // Keep ChannelSession alive — the bind installs weak_ptr mux handlers; discarding the
         // shared_ptr drops DATA immediately (L1 payload never observed).
-        target.Links().WithLiveLink(handle, [&](pp::amp::PeerLink& link) {
-          if (!link.Mux()) {
-            return;
-          }
-          auto session = std::make_shared<pp::amp::ChannelSession>();
-          session->Bind(*link.Mux(), channel_id, pp::amp::CircuitTunnelChannelPolicy(),
-                        [&](pp::Roe<std::vector<uint8_t>> frame) {
-                          if (!frame) {
-                            return false;
-                          }
-                          std::lock_guard lock(mu);
-                          payload = *frame;
-                          got = true;
-                          return true;
-                        });
-          std::lock_guard lock(mu);
-          keep_alive.push_back(std::move(session));
-        });
+        auto session = target.Runtime().BindChannel(handle, channel_id, pp::amp::CircuitTunnelChannelPolicy(),
+                                                    [&](pp::Roe<std::vector<uint8_t>> frame) {
+                                                      if (!frame) {
+                                                        return false;
+                                                      }
+                                                      std::lock_guard lock(mu);
+                                                      payload = *frame;
+                                                      got = true;
+                                                      return true;
+                                                    });
+        if (!session) {
+          return; // the link went before its channel was bound
+        }
+        std::lock_guard lock(mu);
+        keep_alive.push_back(std::move(session));
       });
 }
 
@@ -409,7 +406,7 @@ int RunReserve(const std::string& hop_ma) {
     std::cerr << "error: client amp start: " << client.error().message << "\n";
     return 1;
   }
-  if (auto reg = (*client)->Links().RegisterEndpoint("hop", hop_ma); !reg) {
+  if (auto reg = (*client)->Runtime().RegisterEndpoint("hop", hop_ma); !reg) {
     std::cerr << "error: register hop: " << reg.error().message << "\n";
     return 1;
   }
@@ -423,7 +420,7 @@ int RunReserve(const std::string& hop_ma) {
     std::atomic<bool> warm_done{false};
     std::atomic<bool> warm_ok{false};
     std::string warm_detail;
-    (*client)->Links().EnsureAssociation("hop", [&](pp::amp::PeerLinkManager::LinkRoe assoc) {
+    (*client)->Runtime().EnsureAssociation("hop", [&](pp::amp::LinkRoe assoc) {
       if (assoc) {
         warm_ok.store(true, std::memory_order_release);
       } else {
@@ -478,7 +475,7 @@ int RunL1(const std::string& hop_ma, const std::string& advertise_host) {
   std::vector<std::shared_ptr<pp::amp::ChannelSession>> target_sessions;
   ArmProbeBridgeTarget(**target, target_mu, target_got, target_payload, target_sessions);
 
-  if (auto reg = (*client)->Links().RegisterEndpoint("hop", hop_ma); !reg) {
+  if (auto reg = (*client)->Runtime().RegisterEndpoint("hop", hop_ma); !reg) {
     std::cerr << "error: register hop: " << reg.error().message << "\n";
     return 1;
   }
@@ -536,7 +533,7 @@ int RunL1(const std::string& hop_ma, const std::string& advertise_host) {
     }
 
     const std::vector<uint8_t> payload = {'p', 'r', 'o', 'b', 'e'};
-    if (!wait.result->session->EnqueueOutbound(payload)) {
+    if (!wait.result->session->Send(payload)) {
       std::cerr << "error: circuit bridge write failed\n";
       return 1;
     }
@@ -582,11 +579,11 @@ int RunMediaFanout(const std::string& hop_ma) {
     return 1;
   }
 
-  if (auto reg = (*a)->Links().RegisterEndpoint("hop", hop_ma); !reg) {
+  if (auto reg = (*a)->Runtime().RegisterEndpoint("hop", hop_ma); !reg) {
     std::cerr << "error: client-a register hop: " << reg.error().message << "\n";
     return 1;
   }
-  if (auto reg = (*b)->Links().RegisterEndpoint("hop", hop_ma); !reg) {
+  if (auto reg = (*b)->Runtime().RegisterEndpoint("hop", hop_ma); !reg) {
     std::cerr << "error: client-b register hop: " << reg.error().message << "\n";
     return 1;
   }
@@ -747,7 +744,7 @@ MediaCapResult RunMediaCapOnce(const std::string& hop_ma, int attachers) {
     pumps.push_back(c->peer.get());
     c->relay = std::make_unique<pp::mesh::MediaRelayClientCoordinator>(c->peer->Runtime());
     c->relay->Start();
-    if (auto reg = c->peer->Links().RegisterEndpoint("hop", hop_ma); !reg) {
+    if (auto reg = c->peer->Runtime().RegisterEndpoint("hop", hop_ma); !reg) {
       std::cerr << "error: client-" << i << " register hop: " << reg.error().message << "\n";
       result.hop_died = true;
       result.attached = attached;
@@ -871,7 +868,7 @@ int RunCircuitCapOnce(const std::string& hop_ma, const std::string& advertise_ho
   }
   auto circuit = std::make_unique<pp::mesh::CircuitClientCoordinator>((*client)->Runtime());
   circuit->Start();
-  if (auto reg = (*client)->Links().RegisterEndpoint("hop", hop_ma); !reg) {
+  if (auto reg = (*client)->Runtime().RegisterEndpoint("hop", hop_ma); !reg) {
     std::cerr << "error: register hop: " << reg.error().message << "\n";
     return 1;
   }
@@ -910,7 +907,7 @@ int RunCircuitCapOnce(const std::string& hop_ma, const std::string& advertise_ho
     }
 
     const std::vector<uint8_t> payload = {'c', 'a', 'p', static_cast<uint8_t>('0' + (i % 10))};
-    if (!wait.result->session->EnqueueOutbound(payload)) {
+    if (!wait.result->session->Send(payload)) {
       std::cerr << "warn: bridge-" << i << " write failed\n";
       continue;
     }
@@ -1026,7 +1023,7 @@ int RunBridgeTarget(const std::string& advertise_host, const std::string& ready_
   }
   std::string target_ma = RewriteListenHost((*target)->listen_ma, advertise_host);
   // Advertise a dialable LAN MA on ch0 so hop book learns PeerId→MA (seed-only).
-  (*target)->Links().SetLocalListenMultiaddrs({target_ma});
+  (*target)->Runtime().SetLocalListenMultiaddrs({target_ma});
   if (!WriteReadyFile(ready_file, (*target)->peer_id, target_ma)) {
     std::cerr << "error: write ready-file " << ready_file << "\n";
     return 1;
@@ -1035,14 +1032,14 @@ int RunBridgeTarget(const std::string& advertise_host, const std::string& ready_
 
   const std::vector<AmpPeer*> pumps = {target->get()};
   if (!warm_hop_ma.empty()) {
-    if (auto reg = (*target)->Links().RegisterEndpoint("hop", warm_hop_ma); !reg) {
+    if (auto reg = (*target)->Runtime().RegisterEndpoint("hop", warm_hop_ma); !reg) {
       std::cerr << "error: register warm-hop: " << reg.error().message << "\n";
       return 1;
     }
     std::atomic<bool> warm_done{false};
     std::atomic<bool> warm_ok{false};
     std::string warm_detail;
-    (*target)->Links().EnsureAssociation("hop", [&](pp::amp::PeerLinkManager::LinkRoe assoc) {
+    (*target)->Runtime().EnsureAssociation("hop", [&](pp::amp::LinkRoe assoc) {
       if (assoc) {
         warm_ok.store(true, std::memory_order_release);
       } else {
@@ -1115,7 +1112,7 @@ int RunBridgeViaHop(const std::string& hop_ma, const std::string& target_file, c
     std::cerr << "error: client amp start: " << client.error().message << "\n";
     return 1;
   }
-  if (auto reg = (*client)->Links().RegisterEndpoint("hop", hop_ma); !reg) {
+  if (auto reg = (*client)->Runtime().RegisterEndpoint("hop", hop_ma); !reg) {
     std::cerr << "error: register hop: " << reg.error().message << "\n";
     return 1;
   }
@@ -1147,7 +1144,7 @@ int RunBridgeViaHop(const std::string& hop_ma, const std::string& target_file, c
     return 1;
   }
   const std::vector<uint8_t> payload = {'p', 'r', 'o', 'b', 'e'};
-  if (!wait.result->session->EnqueueOutbound(payload)) {
+  if (!wait.result->session->Send(payload)) {
     std::cerr << "error: circuit bridge write failed\n";
     return 1;
   }
@@ -1183,7 +1180,7 @@ int RunDirectExpectFail(const std::string& stale_ma) {
     return 1;
   }
   const std::string peer_key = parsed->peer_id;
-  if (auto reg = (*client)->Links().RegisterEndpoint(peer_key, stale_ma); !reg) {
+  if (auto reg = (*client)->Runtime().RegisterEndpoint(peer_key, stale_ma); !reg) {
     std::cerr << "error: register stale endpoint: " << reg.error().message << "\n";
     return 1;
   }
@@ -1191,7 +1188,7 @@ int RunDirectExpectFail(const std::string& stale_ma) {
   std::atomic<bool> done{false};
   std::atomic<bool> associated{false};
   std::string detail;
-  (*client)->Links().EnsureAssociation(peer_key, [&](pp::amp::PeerLinkManager::LinkRoe assoc) {
+  (*client)->Runtime().EnsureAssociation(peer_key, [&](pp::amp::LinkRoe assoc) {
     if (assoc) {
       associated.store(true, std::memory_order_release);
     } else {
@@ -1221,7 +1218,7 @@ int RunMediaRecv(const std::string& hop_ma, const std::string& call_id, const in
     std::cerr << "error: media-recv amp start: " << peer.error().message << "\n";
     return 1;
   }
-  if (auto reg = (*peer)->Links().RegisterEndpoint("hop", hop_ma); !reg) {
+  if (auto reg = (*peer)->Runtime().RegisterEndpoint("hop", hop_ma); !reg) {
     std::cerr << "error: register hop: " << reg.error().message << "\n";
     return 1;
   }
@@ -1296,7 +1293,7 @@ int RunMediaSend(const std::string& hop_ma, const std::string& call_id, const in
     std::cerr << "error: media-send amp start: " << peer.error().message << "\n";
     return 1;
   }
-  if (auto reg = (*peer)->Links().RegisterEndpoint("hop", hop_ma); !reg) {
+  if (auto reg = (*peer)->Runtime().RegisterEndpoint("hop", hop_ma); !reg) {
     std::cerr << "error: register hop: " << reg.error().message << "\n";
     return 1;
   }
