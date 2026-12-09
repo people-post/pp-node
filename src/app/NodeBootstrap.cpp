@@ -171,6 +171,9 @@ Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options) {
   }
   // Org seed: circuit / media_relay / DHT hosted per capability, directory always (N018).
   ApplyNodeHosting(mesh_cfg, config->mesh, ResolveMeshRole(config->mesh) == MeshRole::Node);
+  // A node serves others: said, not left for the mesh to infer from what it hosts (pp-dude capability-repos CR031
+  // cleanups). Its preset — the link table, Amp's budgets, the lane's turn budget — is the serving node's.
+  mesh_cfg.role = mesh::MeshRole::ServingNode;
   // pp-node drives reachability probes from its run loop (--status / periodic refresh).
   mesh_cfg.start_reachability_probe = false;
   mesh_cfg.mesh_enabled =
