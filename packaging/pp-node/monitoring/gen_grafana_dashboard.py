@@ -239,6 +239,15 @@ ts("RTT p50 / p95",
      H + " p95")], unit="s")
 end_row(8)
 
+row("Traffic classes")
+ts("Amp bytes by traffic class",
+   [(f"sum by (host_name, deployment_environment, class) (rate(pp_amp_traffic_bytes_total{{{SEL}}}[$__rate_interval]))",
+     H + " {{class}}")], unit="Bps", stack=True)
+ts("Send-queue wait p95 by class (ms, since start)",
+   [(f'max by (host_name, deployment_environment, class) (pp_amp_traffic_queue_delay_ms{{{SEL},quantile="0.95"}})',
+     H + " {{class}}")], unit="ms")
+end_row(12)
+
 row("Relays")
 ts("Media relay", [(f"pp_media_relay_sessions{{{SEL}}}", H + " sessions"),
                    (f"pp_media_relay_participants{{{SEL}}}", H + " participants")])
