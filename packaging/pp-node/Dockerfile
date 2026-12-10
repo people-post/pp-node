@@ -21,7 +21,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --chmod=755 pp-node /usr/local/bin/pp-node
 COPY --chown=pp-node:pp-node config.json.example /etc/pp-node/config.json
 
-# Numeric, so a runtime that enforces runAsNonRoot can see it is not root (PB-061).
+# Numeric, so a runtime that enforces runAsNonRoot can see it is not root.
 USER 101
 WORKDIR /var/lib/pp-node
 VOLUME ["/var/lib/pp-node"]
@@ -37,7 +37,7 @@ EXPOSE 18518
 
 # Provide secrets and deploy overlays via env — never bake a PIN into the image.
 # Precedence: CLI → env → this config file → defaults. See docs/CONFIGURATION.md.
-#   PP_BROWSER_PIN              (required)
+#   PP_PIN              (required)
 #   PP_NODE_AMP_UDP_PORT        e.g. 443 (org seed) or 18517 (local compose)
 #   PP_NODE_DATA_DIR            e.g. /var/lib/pp-node
 #   PP_NODE_BOOTSTRAP_PEERS     comma-separated Amp ADP multiaddrs

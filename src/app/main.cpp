@@ -1,4 +1,5 @@
 #include "app/NodeAppProtocols.h"
+#include "core/base/ProductIdentity.h"
 #include "app/NodeBootstrap.h"
 #include "app/NodeCompatFloor.h"
 #include "app/NodeEnvOverlay.h"
@@ -130,7 +131,7 @@ void PrintUsage(const char* argv0) {
             << "Precedence: CLI flags → environment → config file → defaults.\n"
             << "\n"
             << "Options:\n"
-            << "  --config <path>       Config JSON (or PP_BROWSER_CONFIG). None: defaults + environment\n"
+            << "  --config <path>       Config JSON (or PP_CONFIG). None: defaults + environment\n"
             << "                        (never the desktop app's config of the same user)\n"
             << "  --status              Print reachability JSON and exit (nr ops)\n"
             << "  --status-addr <addr>  HTTP admin bind (default 127.0.0.1:18518).\n"
@@ -138,7 +139,7 @@ void PrintUsage(const char* argv0) {
             << "                       Empty string disables. Env: PP_NODE_STATUS_ADDR\n"
             << "  --status-token <tok>  Optional Bearer token for /healthz, /status and /metrics.\n"
             << "                       Env: PP_NODE_STATUS_TOKEN\n"
-            << "  --pin <pin>           Profile PIN (or PP_BROWSER_PIN) — required\n"
+            << "  --pin <pin>           Profile PIN (or PP_PIN) — required\n"
             << "  --ledger-role <role>  Run a pp-ledger relay or miner on this node's mesh (relay|miner;\n"
             << "                        or PP_NODE_LEDGER_ROLE)\n"
             << "  --ledger-dir <path>   Its work directory: config.json, keys, data (or PP_NODE_LEDGER_DIR;\n"
@@ -645,6 +646,9 @@ int RunOperator(int argc, char** argv) {
 } // namespace
 
 int main(int argc, char** argv) {
+  // The per-user folder core names its paths by: "pp-browser", as every pp-node so far, so a node's data stays where it
+  // is (the default data dir is beside the app's, `<folder>/pp-node`). Before anything reads a path.
+  pp::core::SetProductIdentity({.dir_name = "pp-browser"});
   if (argc >= 2 && std::strcmp(argv[1], "operator") == 0) {
     return RunOperator(argc, argv);
   }
@@ -785,7 +789,7 @@ int main(int argc, char** argv) {
     pp::node::StatusHttpAuthConfig auth;
     auth.bearer_token = status_token;
     if (status_token.empty() && !pp::node::IsLoopbackStatusBindHost(bind->host)) {
-      // PB-027: anyone who reaches the port reads /status and /metrics. A firewall may be all that
+      // Anyone who reaches the port reads /status and /metrics. A firewall may be all that
       // stands in front of it; set PP_NODE_STATUS_TOKEN (a refusal here is planned once deploys do).
       root.warning << "status HTTP on " << bind->host << " without a token: set PP_NODE_STATUS_TOKEN";
     }

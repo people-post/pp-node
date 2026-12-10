@@ -25,20 +25,20 @@ Release CI runs **L0** against the pushed image. Run L0/L1/L2 locally against co
 
 ## Local driver (preferred)
 
-The lab driver, `scripts/test/pp_local_test.sh` in the app that pins this repo, starts/stops the **relay-smoke** hop and runs L0–L2 / N-CAP (and optional unit/call/cap/soak/chaos/call-hop/mix suites). Individual `pp_*_smoke.sh` scripts remain for CI when the hop is already up.
+The lab driver of the app that pins this repo starts/stops the **relay-smoke** hop and runs L0–L2 / N-CAP (and optional unit/call/cap/soak/chaos/call-hop/mix suites). Individual `pp_*_smoke.sh` scripts remain for CI when the hop is already up.
 
 ```bash
 # After packaging dist/pp-node/docker (see BUILD.md):
-./scripts/test/pp_local_test.sh run --suite node     # up hop + L0/L1/fanout/cap N=4; hop stays up
-./scripts/test/pp_local_test.sh run --suite cap      # media sweep 4,8,12,16 + circuit-cap
-./scripts/test/pp_local_test.sh run --suite soak     # 120s churn (PP_NODE_SOAK_SEC=3600 weekly)
-./scripts/test/pp_local_test.sh run --suite chaos    # kill-client / restart / pause
-./scripts/test/pp_local_test.sh run --suite call-hop # B-CALL-HOP thin client
-./scripts/test/pp_local_test.sh run --suite msg-call-hop # chat during hop call (same pair)
-./scripts/test/pp_local_test.sh run --suite mix      # B-MIX + N-MIX + same-session hop chat (nightly)
-./scripts/test/pp_local_test.sh status
-./scripts/test/pp_local_test.sh stop                 # keep volume
-./scripts/test/pp_local_test.sh clear                # down -v
+<lab driver> run --suite node     # up hop + L0/L1/fanout/cap N=4; hop stays up
+<lab driver> run --suite cap      # media sweep 4,8,12,16 + circuit-cap
+<lab driver> run --suite soak     # 120s churn (PP_NODE_SOAK_SEC=3600 weekly)
+<lab driver> run --suite chaos    # kill-client / restart / pause
+<lab driver> run --suite call-hop # B-CALL-HOP thin client
+<lab driver> run --suite msg-call-hop # chat during hop call (same pair)
+<lab driver> run --suite mix      # B-MIX + N-MIX + same-session hop chat (nightly)
+<lab driver> status
+<lab driver> stop                 # keep volume
+<lab driver> clear                # down -v
 ```
 
 Do **not** run [`docker-compose.yml`](docker-compose.yml) and [`docker-compose.relay-smoke.yml`](docker-compose.relay-smoke.yml) at once — both publish host **18517/18518**.
@@ -48,7 +48,7 @@ Do **not** run [`docker-compose.yml`](docker-compose.yml) and [`docker-compose.r
 ```bash
 # Local dogfood container (status published on host :18518)
 docker compose -f packaging/pp-node/docker-compose.yml up -d --build
-# or L2-oriented hop (what pp_local_test.sh uses):
+# or L2-oriented hop (what the lab driver uses):
 docker compose -f packaging/pp-node/docker-compose.relay-smoke.yml up -d --build
 
 # Probe binary (desktop build tree)

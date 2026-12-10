@@ -4,9 +4,9 @@
 
 The node's test purposes. The tiers and layers, and the app's purposes (`B-*`), are the app's. Every test here runs
 in CI (`ctest`); the smokes are this repo's `scripts/test/pp_node_*`, run by the lab driver of the app that pins this
-repo, `scripts/test/pp_local_test.sh` (`--suite …` below), which builds or finds this repo at its pin (`PP_NODE_ROOT`
-for a checkout). The hard-lab and mix smokes (`pp_hard_*_smoke.sh`, `pp_mix_hop_smoke.sh`) are the app's too, beside
-its driver. The hard lab's app-side rows (`B-HARD-*`) stay listed here with the lab they share.
+repo (`--suite …` below), which builds or finds this repo at its pin (`PP_NODE_ROOT` for a checkout). The hard-lab
+and mix smokes below (force, link, discovery, NAT, mix) are the app's too, beside its driver. The hard lab's app-side
+rows (`B-HARD-*`) stay listed here with the lab they share.
 
 ## Purpose catalog — pp-node (`N-*`)
 
@@ -46,14 +46,14 @@ Full hard-lab ladder (waves 1–7, BW/NAT/mix/soak IDs): [HARD_LAB.md](../packag
 | N-CAP-CIRCUIT | **Covered** (soft scaffold) | `pp-node-probe --mode circuit-cap` + [`scripts/test/pp_node_circuit_cap_smoke.sh`](../scripts/test/pp_node_circuit_cap_smoke.sh). Soft SLO: 100% for M≤**M₀=4**; larger M informational. In-process: `ConcurrentBridges`. |
 | N-SOAK | **Covered** (scaffold) | `pp-node-probe --mode media-soak` + [`scripts/test/pp_node_soak_smoke.sh`](../scripts/test/pp_node_soak_smoke.sh); driver `--suite soak`. Default **120s**; weekly `PP_NODE_SOAK_SEC=3600`. Fail on hop death or 3 consecutive attach failures. |
 | N-CHAOS | **Covered** (scaffold) | [`scripts/test/pp_node_chaos_smoke.sh`](../scripts/test/pp_node_chaos_smoke.sh); driver `--suite chaos`. Kill client mid-attach; `docker restart`; pause/unpause. In-flight streams need not survive restart. |
-| N-MIX | **Covered** (scaffold) | `scripts/test/pp_mix_hop_smoke.sh`: call-hop×2 ∥ N-FANOUT ∥ circuit-cap **M=2**. Combined load stays under N₀=8. Not chaos / cap sweep / soak. Driver `--suite mix`. |
-| N-HARD-FORCE | **Scaffold** | [`docker-compose.hard-lab.yml`](../packaging/pp-node/docker-compose.hard-lab.yml) + `scripts/test/pp_hard_force_smoke.sh`; driver `--suite hard`. Isolation + circuit + media via hop. |
-| N-HARD-LOSSY | **Scaffold** | `pp_hard_link_smoke.sh` `--profile lossy`; driver `--suite hard-w2`. Netem both peer legs; N-HARD-FORCE under impairment; one retry. |
-| N-HARD-ASYM | **Scaffold** | `pp_hard_link_smoke.sh --profile asym`; `--suite hard-w2`. Netem peer-a only. |
-| N-HARD-BW | **Scaffold** | `pp_hard_link_smoke.sh --profile bw`; `--suite hard-w2`. `tbf` both legs; B-HARD-CALL under cap. |
-| N-HARD-STALE-ADDR | **Scaffold** | `pp_hard_disco_smoke.sh` `--profile stale-addr`; `--suite hard-w3`. Stale direct fails; hop path with real MA. |
-| N-HARD-SEED-ONLY | **Scaffold** | `pp_hard_disco_smoke.sh --profile seed-only`; `--suite hard-w3`. Warm-hop + PeerId-only StartBridge. |
-| N-HARD-CGNAT-ISH | **Scaffold** | [`docker-compose.hard-lab-cgnat.yml`](../packaging/pp-node/docker-compose.hard-lab-cgnat.yml) + `pp_hard_nat_smoke.sh`; driver `--suite hard-w5`. Dual SNAT; hop public-only; A↛B + hop↛peer-private asserts. |
+| N-MIX | **Covered** (scaffold) | The mix smoke: call-hop×2 ∥ N-FANOUT ∥ circuit-cap **M=2**. Combined load stays under N₀=8. Not chaos / cap sweep / soak. Driver `--suite mix`. |
+| N-HARD-FORCE | **Scaffold** | [`docker-compose.hard-lab.yml`](../packaging/pp-node/docker-compose.hard-lab.yml) + the force smoke; driver `--suite hard`. Isolation + circuit + media via hop. |
+| N-HARD-LOSSY | **Scaffold** | The link smoke `--profile lossy`; driver `--suite hard-w2`. Netem both peer legs; N-HARD-FORCE under impairment; one retry. |
+| N-HARD-ASYM | **Scaffold** | The link smoke `--profile asym`; `--suite hard-w2`. Netem peer-a only. |
+| N-HARD-BW | **Scaffold** | The link smoke `--profile bw`; `--suite hard-w2`. `tbf` both legs; B-HARD-CALL under cap. |
+| N-HARD-STALE-ADDR | **Scaffold** | The discovery smoke `--profile stale-addr`; `--suite hard-w3`. Stale direct fails; hop path with real MA. |
+| N-HARD-SEED-ONLY | **Scaffold** | The discovery smoke `--profile seed-only`; `--suite hard-w3`. Warm-hop + PeerId-only StartBridge. |
+| N-HARD-CGNAT-ISH | **Scaffold** | [`docker-compose.hard-lab-cgnat.yml`](../packaging/pp-node/docker-compose.hard-lab-cgnat.yml) + the NAT smoke; driver `--suite hard-w5`. Dual SNAT; hop public-only; A↛B + hop↛peer-private asserts. |
 | B-HARD-CALL-NAT | **Scaffold** | Phase-1: answerer `--warm-hop --min-rx-frames`; offerer `--via-hop --peer-id-only`. Status port **18628**. |
 | B-HARD-CALL-NAT-PRODUCT / -DIRTY | **Retired** | Probe-local reach copies (`--reach product|bridge`, removed) — replaced by the COLD phases on the product `PeerReachCoordinator`. |
 | B-HARD-CALL-NAT-STACK | **Green target** | Phase-4: `--product-stack` CallUiBackend StartCall/Accept/Leave + real Amp CallStack Wire (no BindTestMediaPath mocks). |

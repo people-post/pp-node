@@ -22,7 +22,7 @@ services:
     container_name: pp-hard-lab-hop
     restart: unless-stopped
     environment:
-      PP_BROWSER_PIN: ${PP_BROWSER_PIN:-local-test-pin}
+      PP_PIN: ${PP_PIN:-local-test-pin}
       PP_NODE_AMP_UDP_PORT: ${PP_NODE_AMP_UDP_PORT:-18517}
       PP_NODE_DATA_DIR: /var/lib/pp-node
       PP_NODE_STATUS_ADDR: ${PP_NODE_STATUS_ADDR:-0.0.0.0:18518}

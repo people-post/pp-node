@@ -14,7 +14,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 NODE_BIN="${PP_NODE_BIN:-${ROOT}/build/src/app/node/pp-node}"
-PIN="${PP_BROWSER_PIN:-local-test-pin}"
+PIN="${PP_PIN:-local-test-pin}"
 TIMEOUT_SEC="${PP_NODE_DHT_SMOKE_TIMEOUT_SEC:-45}"
 PORT_A="${PP_NODE_DHT_SMOKE_PORT_A:-19117}"
 PORT_B="${PP_NODE_DHT_SMOKE_PORT_B:-19127}"
@@ -114,7 +114,7 @@ LOG_B="${WORKDIR}/node-b.log"
 echo "DHT lab workdir: ${WORKDIR}"
 echo "starting node A (UDP ${PORT_A}, status ${STATUS_A})"
 
-PP_BROWSER_PIN="${PIN}" \
+PP_PIN="${PIN}" \
 PP_NODE_DATA_DIR="${DIR_A}" \
 PP_NODE_AMP_UDP_PORT="${PORT_A}" \
 PP_NODE_STATUS_ADDR="${STATUS_A}" \
@@ -144,7 +144,7 @@ BOOTSTRAP_A="${LISTEN_A/0.0.0.0/127.0.0.1}"
 echo "node A peer=${PEER_A} bootstrap=${BOOTSTRAP_A}"
 
 echo "starting node B (UDP ${PORT_B}, status ${STATUS_B}, bootstrap=A)"
-PP_BROWSER_PIN="${PIN}" \
+PP_PIN="${PIN}" \
 PP_NODE_DATA_DIR="${DIR_B}" \
 PP_NODE_AMP_UDP_PORT="${PORT_B}" \
 PP_NODE_STATUS_ADDR="${STATUS_B}" \

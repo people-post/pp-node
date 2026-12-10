@@ -11,7 +11,7 @@ namespace pp::node {
 using namespace ::pp::core;
 
 /**
- * pp-node's own config loader: the file `--config` / PP_BROWSER_CONFIG names (none: the defaults; never the desktop
+ * pp-node's own config loader: the file `--config` / PP_CONFIG names (none: the defaults; never the desktop
  * app's file), read for the node's keys only. It settles the backend as the app does (the
  * file's `backend.env`, a custom backend's services, the build's compiled backends; latched process-wide) and keeps the
  * app's rules: defaults merged with the file key by key, a built-in backend's registration over the file's, a newer
@@ -19,7 +19,7 @@ using namespace ::pp::core;
  */
 Roe<NodeConfig> LoadNodeConfig(int argc, char** argv);
 
-/** The file LoadNodeConfig reads: `--config <path>`, else PP_BROWSER_CONFIG; empty when none is named. */
+/** The file LoadNodeConfig reads: `--config <path>`, else PP_CONFIG; empty when none is named. */
 std::string NodeConfigPath(int argc, char** argv);
 
 /**

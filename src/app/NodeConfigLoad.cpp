@@ -1,5 +1,7 @@
 #include "app/NodeConfigLoad.h"
 
+#include "core/base/RenamedEnv.h"
+
 #include "core/base/BoundedRead.h"
 #include "common/Logger.h"
 #include "core/types/PlatformLimits.h"
@@ -43,7 +45,7 @@ std::string NodeConfigPath(int argc, char** argv) {
       return argv[i + 1];
     }
   }
-  if (const char* env = std::getenv("PP_BROWSER_CONFIG")) {
+  if (const char* env = pp::core::ReadRenamedEnv("PP_CONFIG", "PP_BROWSER_CONFIG")) {
     return env;
   }
   return {};

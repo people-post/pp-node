@@ -1,6 +1,6 @@
-# Pins: the people-post libraries a build compiles against, each at a release tag (projects/capability-repos
-# CR012). The list is the app's (cmake/PpPins.cmake, read once by the root CMakeLists.txt); this file is the
-# mechanism, which a repo that keeps its own list (a capabilities repo, pp-ledger-apps) copies beside it.
+# Pins: the people-post libraries a build compiles against, each at a release tag. The list is the app's
+# (cmake/PpPins.cmake, read once by the root CMakeLists.txt); this file is the mechanism, which a repo that keeps its
+# own list (a capabilities repo, an app) copies beside it.
 #
 #   pp_pin(pp-cpp-common TAG v1.5.1 [REPOSITORY <url>])
 #     records a pin. Its cache variables are named after the repo, upper case, '-' → '_':
@@ -16,7 +16,7 @@
 #
 # Sibling mode: -DPP_SIBLINGS_DIR=<dir> (relative to the repo root, e.g. `..`) builds every pin from <dir>/<repo>, a
 # checkout beside the repo, so a library change and the app build together without a release. A pin with no
-# checkout there is fetched at its tag. Never in a packaged build (PB-001: a release compiles its pinned tags).
+# checkout there is fetched at its tag. Never in a packaged build (a release compiles its pinned tags).
 
 include(FetchContent)
 
@@ -119,7 +119,7 @@ function(pp_pin_make_available name)
   endif()
   pp_pin_prefix("${name}" _p)
   # Once per build, as FetchContent_MakeAvailable: a library's own CMake may include the same cmake/Pp<Lib>.cmake
-  # again (pp-ledger includes PpCppCrypto, which resolves to this tree's).
+  # again (a library that includes PpCppCrypto itself resolves to this tree's).
   get_property(_done GLOBAL PROPERTY PP_PIN_SOURCE_DIR_${_p} SET)
   if(_done)
     return()
@@ -138,7 +138,7 @@ function(pp_pin_make_available name)
     endif()
   elseif(PP_SIBLINGS_DIR)
     if(PP_PACKAGED_BUILD)
-      message(FATAL_ERROR "PP_SIBLINGS_DIR is for development: a packaged build compiles the pinned tags (PB-001)")
+      message(FATAL_ERROR "PP_SIBLINGS_DIR is for development: a packaged build compiles the pinned tags")
     endif()
     get_filename_component(_siblings "${PP_SIBLINGS_DIR}" ABSOLUTE BASE_DIR "${PP_PINS_REPO_ROOT}")
     if(EXISTS "${_siblings}/${name}/${_marker}")

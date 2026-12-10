@@ -19,9 +19,6 @@ OUT_DIR="${PP_NODE_OUT_DIR:-${ROOT}/dist/${NAME}}"
 cmake_default() {
   sed -n "s/^set($1 \"\([^\"]*\)\".*/\1/p" "${ROOT}/CMakeLists.txt" | head -1
 }
-# PP_BROWSER_RELEASE_VERSION / PP_BROWSER_VERSION: the old names (cpp-source-layout CS011), read for one release.
-PP_RELEASE_VERSION="${PP_RELEASE_VERSION:-${PP_BROWSER_RELEASE_VERSION:-}}"
-PP_VERSION="${PP_VERSION:-${PP_BROWSER_VERSION:-}}"
 RELEASE_VERSION="${PP_RELEASE_VERSION:-${PP_VERSION:-$(cmake_default PP_RELEASE_VERSION)}}"
 # CMakeLists.txt's release version is empty when it is the numeric one.
 RELEASE_VERSION="${RELEASE_VERSION:-$(cmake_default PP_VERSION)}"

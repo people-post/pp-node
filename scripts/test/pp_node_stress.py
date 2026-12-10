@@ -88,7 +88,7 @@ def start_node(args, work):
         node_config["mesh"]["capacity"] = capacity
     with open(config, "w") as f:
         json.dump(node_config, f)
-    env = dict(os.environ, PP_BROWSER_PIN="stress-lab", PP_NODE_DATA_DIR=data,
+    env = dict(os.environ, PP_PIN="stress-lab", PP_NODE_DATA_DIR=data,
                PP_NODE_AMP_UDP_PORT=str(args.port), PP_NODE_STATUS_ADDR="127.0.0.1:%d" % (args.port + 1),
                PP_NODE_BOOTSTRAP_PEERS=LAB_BOOTSTRAP)
     log = open(os.path.join(work, "node.log"), "a")
