@@ -1,5 +1,6 @@
 #include "app/NodeMetrics.h"
 
+#include "amp/L3/TrafficClass.h"
 #include "amp/link/Types.h"
 #include "core/types/ProtocolIds.h"
 #include "mesh/dht/DhtTypes.h"
@@ -14,8 +15,10 @@
 #include "core/product/AppVersion.h"
 #include "core/product/BuildInfo.h"
 
+#include <algorithm>
 #include <chrono>
 #include <string>
+#include <utility>
 #include <unordered_map>
 #include <vector>
 #include "node/Names.h"
@@ -74,6 +77,30 @@ void CollectChannels(MetricsRegistry& r, const std::unordered_map<std::string, s
  * the snapshot is empty: the services read 0 and the reachability `unknown` (the engine a stopped mesh keeps is a fresh
  * one, so that is what the old read gave too), and the Amp series are not updated.
  */
+// What the links sent by traffic class (pp-specs traffic-classes TC012): whether priorities work shows in the frames
+// that waited and in how long (each class's median and 95th percentile, from Amp's histogram's bucket bounds).
+void CollectTraffic(MetricsRegistry& r, const pp::amp::TrafficStats& traffic) {
+  const char* frames =
+      "Amp frames by traffic class: sent, of those waited in the send queue, refused, deadline dropped.";
+  const char* bytes = "Amp frame bytes sent, by traffic class.";
+  const char* delay = "How long a class's frames waited to be sent (ms; bucket bound), by quantile, since start.";
+  for (size_t i = 0; i < pp::amp::kTrafficClassCount; ++i) {
+    const auto cls = static_cast<pp::amp::TrafficClass>(i);
+    const std::string name = pp::amp::TrafficClassName(cls);
+    const pp::amp::TrafficClassStats& c = traffic.Of(cls);
+    r.Counter("pp_amp_traffic_frames_total", frames, {{"class", name}, {"event", "sent"}}).Mirror(c.frames);
+    r.Counter("pp_amp_traffic_frames_total", frames, {{"class", name}, {"event", "waited"}}).Mirror(c.waited);
+    r.Counter("pp_amp_traffic_frames_total", frames, {{"class", name}, {"event", "refused"}}).Mirror(c.refused);
+    r.Counter("pp_amp_traffic_frames_total", frames, {{"class", name}, {"event", "deadline_dropped"}})
+        .Mirror(c.deadline_drops);
+    r.Counter("pp_amp_traffic_bytes_total", bytes, {{"class", name}}).Mirror(c.bytes);
+    for (const auto& [q, label] : {std::pair{0.5, "0.5"}, std::pair{0.95, "0.95"}}) {
+      r.Gauge("pp_amp_traffic_queue_delay_ms", delay, {{"class", name}, {"quantile", label}})
+          .Set(static_cast<double>(std::max<int64_t>(0, c.DelayQuantileMs(q))));
+    }
+  }
+}
+
 void CollectMesh(MetricsRegistry& r, mesh::MeshHost& mesh) {
   const mesh::MeshOperatorSnapshot snap = mesh.OperatorSnapshot();
 
@@ -146,6 +173,7 @@ void CollectMesh(MetricsRegistry& r, mesh::MeshHost& mesh) {
     r.Counter("pp_amp_budget_refusals_total", refused, {{"reason", "rekeys_held"}}).Mirror(budgets.rekeys_held);
     r.Counter("pp_amp_budget_refusals_total", refused, {{"reason", "rekey_acks_ignored"}})
         .Mirror(budgets.rekey_acks_ignored);
+    CollectTraffic(r, snap.traffic);
     CollectChannels(r, snap.open_channels_by_protocol);
   }
 
