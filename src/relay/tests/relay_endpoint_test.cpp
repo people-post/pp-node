@@ -3,7 +3,6 @@
 #include "common/ValueJson.h"
 #include "amp/L3/ChannelPolicy.h"
 #include "common/metrics/MetricsRegistry.h"
-#include "mesh/connectivity/MeshConnectivity.h"
 #include "mesh/host/MeshHost.h"
 #include "mesh/testing/host_testing.h"
 #include "mesh/testing/mesh_test_harness.h"
@@ -36,23 +35,16 @@ protected:
     ASSERT_TRUE(static_cast<bool>(created));
     h_ = std::move(*created);
     // The harness's B accepts inbound links: B is the relay, A the client. B's stack runs under a mesh host, as in
-    // pp-node, driven by the harness (runtime_b stays its runtime); its connectivity makes the relay's port. The host
-    // has no executors: the calls run inline, on B's lane.
+    // pp-node, driven by the harness (runtime_b stays its runtime); the relay serves on Amp's port from its guest
+    // view. The host has no executors: the calls run inline, on B's lane.
     ASSERT_TRUE(static_cast<bool>(mesh::test::AttachAmpStack(host_b_, std::move(h_->stack_b), h_->ma_b)));
-    mesh::MeshConnectivityDeps deps;
-    deps.mesh = [this]() { return &host_b_; };
-    connectivity_b_.SetDeps(std::move(deps));
-    connectivity_b_.Wire();
     ASSERT_TRUE(static_cast<bool>(h_->runtime_a->RegisterEndpoint("relay", h_->ma_b)));
     ASSERT_TRUE(static_cast<bool>(h_->runtime_b->RegisterEndpoint("client", h_->ma_a)));
   }
 
   void TearDown() override {
-    // The product's order (pp-cpp-mesh THREADING.md § Shutdown order): the ports go before the runtime.
-    connectivity_b_.InvalidateAsyncOps();
+    // The endpoints (and their ports) went with each test's body, before the runtime: the product's order.
     host_b_.Stop();
-    connectivity_b_.ResetAfterMeshStop();
-    connectivity_b_.Clear();
   }
 
   /** A asks B one call by hand, as any client would (AMP.md: one channel, one request, one answer). */
@@ -64,7 +56,6 @@ protected:
   std::unique_ptr<mesh::test::AmpMeshHarness> h_;
   MetricsRegistry metrics_;
   mesh::MeshHost host_b_{mesh::MeshExecutors{}, metrics_};
-  mesh::MeshConnectivity connectivity_b_;
 };
 
 relay::RelayCallRouter Router() {
@@ -82,7 +73,7 @@ relay::RelayCallRouter Router() {
 // pp-specs contracts/relay/AMP.md: the first frame back answers the request, with the caller the session proved.
 TEST_F(RelayEndpointTest, ACallIsAnsweredOnItsChannelAndTheChannelEnds) {
   relay::RelayEndpoint endpoint;
-  ASSERT_TRUE(static_cast<bool>(endpoint.Start(connectivity_b_, Router())));
+  ASSERT_TRUE(static_cast<bool>(endpoint.Start(host_b_, Router())));
   const auto replies = Ask(R"({"op":"whoami","body":{}})");
   ASSERT_TRUE(replies.opened);
   ASSERT_EQ(replies.frames.size(), 1u);
@@ -95,7 +86,7 @@ TEST_F(RelayEndpointTest, ACallIsAnsweredOnItsChannelAndTheChannelEnds) {
 
 TEST_F(RelayEndpointTest, ACallItDoesNotServeIsAnsweredNeverMetWithSilence) {
   relay::RelayEndpoint endpoint;
-  ASSERT_TRUE(static_cast<bool>(endpoint.Start(connectivity_b_, Router())));
+  ASSERT_TRUE(static_cast<bool>(endpoint.Start(host_b_, Router())));
   const auto replies = Ask(R"({"op":"future_call","body":{}})");
   ASSERT_EQ(replies.frames.size(), 1u);
   const auto answer = TryParseObject(replies.frames.front());
@@ -106,7 +97,7 @@ TEST_F(RelayEndpointTest, ACallItDoesNotServeIsAnsweredNeverMetWithSilence) {
 
 TEST_F(RelayEndpointTest, AfterStopNothingIsServed) {
   relay::RelayEndpoint endpoint;
-  ASSERT_TRUE(static_cast<bool>(endpoint.Start(connectivity_b_, Router())));
+  ASSERT_TRUE(static_cast<bool>(endpoint.Start(host_b_, Router())));
   endpoint.Stop();
   EXPECT_FALSE(endpoint.Serving());
   const auto replies = Ask(R"({"op":"whoami","body":{}})");
@@ -125,7 +116,7 @@ TEST_F(RelayEndpointTest, AHeldCallKeepsItsChannelAndItsFramesArrive) {
     return std::optional<relay::RelayAnswer>{};
   });
   relay::RelayEndpoint endpoint;
-  ASSERT_TRUE(static_cast<bool>(endpoint.Start(connectivity_b_, std::move(router))));
+  ASSERT_TRUE(static_cast<bool>(endpoint.Start(host_b_, std::move(router))));
   const auto replies = Ask(R"({"op":"hold","body":{}})");
   ASSERT_EQ(replies.frames.size(), 1u);
   EXPECT_EQ(TryParseObject(replies.frames.front())->getString("op").value_or(""), "mail");
@@ -146,9 +137,10 @@ TEST(RelayEndpointPolicyTest, TheInboundPolicyIsTheOneTheRelayAlwaysServedWith) 
   EXPECT_EQ(policy.keepalive, control.keepalive);
 }
 
-TEST(RelayEndpointPolicyTest, AConnectivityNotWiredToAMeshServesNothing) {
-  mesh::MeshConnectivity unwired;
+TEST(RelayEndpointPolicyTest, AMeshNotStartedServesNothing) {
+  MetricsRegistry metrics;
+  mesh::MeshHost not_started{mesh::MeshExecutors{}, metrics};
   relay::RelayEndpoint endpoint;
-  EXPECT_FALSE(static_cast<bool>(endpoint.Start(unwired, relay::RelayCallRouter{})));
+  EXPECT_FALSE(static_cast<bool>(endpoint.Start(not_started, relay::RelayCallRouter{})));
   EXPECT_FALSE(endpoint.Serving());
 }

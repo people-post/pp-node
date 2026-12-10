@@ -8,7 +8,7 @@
 #include "node/Names.h"
 
 namespace pp::mesh {
-class MeshConnectivity;
+class MeshHost;
 } // namespace pp::mesh
 
 namespace pp::node::relay {
@@ -23,13 +23,13 @@ using namespace ::pp::core;
  * A held call (`watch`, AMP.md) keeps its channel open instead: its handler keeps the RelayStream and sends on it
  * later; the endpoint pings it every 30 s while it is open. A channel that sends no request within 8 s is closed.
  *
- * It serves through the mesh's port for the protocol (MeshConnectivity::Port → MeshPort::Serve; lib-v2.0.0, pp-dude
- * capability-repos CR031 step 9: the MeshChatDeps form left with the mesh's chat port). The port binds each inbound
- * channel with InboundPolicy(), the policy the relay always served with, so a released client sees the same channel.
+ * It serves through Amp's port on the mesh's node (MeshHost::AmpGuest → ProtocolPort::Serve; lib-v2.0.0, pp-dude
+ * capability-repos CR031 step 9: the MeshChatDeps form left with the mesh's chat port). It only answers, never
+ * reaches anyone, so it takes "a protocol on a link" — no reach layer. The port binds each inbound channel with
+ * InboundPolicy(), the policy the relay always served with, so a released client sees the same channel.
  *
  * Start serves before the protocol is advertised (the mesh refuses opens nothing serves); Stop stops serving. Both are
- * setup and teardown, on an app thread (never the mesh's io lane), while the mesh runs: Stop before the connectivity's
- * InvalidateAsyncOps and MeshHost::Stop. It serves a copy of the router taken at Start: a call still running on a
+ * setup and teardown, on an app thread (never the mesh's io lane), while the mesh runs: Stop before MeshHost::Stop. It serves a copy of the router taken at Start: a call still running on a
  * worker after Stop uses only that copy, so each handler must keep alive what it uses (a shared store, not a reference
  * to its service).
  */
@@ -41,12 +41,12 @@ public:
   RelayEndpoint& operator=(const RelayEndpoint&) = delete;
 
   /**
-   * Serve the relay protocol on `connectivity`'s wired mesh: its port for `/pp/rpc/relay/1.0.0`, its io lane (answers,
-   * the request timeout, a held call's pings) and its `work` executor (the calls; inline when it has none). An error
-   * when the connectivity is not wired (no mesh, or Amp down) or another port of the mesh serves the protocol already.
-   * The connectivity must outlive the endpoint's Stop.
+   * Serve the relay protocol on `mesh`'s node: Amp's port for `/pp/rpc/relay/1.0.0` (from its guest view), its io lane
+   * (answers, the request timeout, a held call's pings) and its `work` executor (the calls; inline when it has none).
+   * An error when Amp is down or another port of the node serves the protocol already. The mesh must keep running
+   * until the endpoint's Stop.
    */
-  Roe<void> Start(mesh::MeshConnectivity& connectivity, RelayCallRouter router);
+  Roe<void> Start(mesh::MeshHost& mesh, RelayCallRouter router);
   /**
    * The policy each inbound channel is bound with: the control JSON policy, read more than once (InboundReplyPolicy),
    * with no read timeout (a held call receives nothing after its request; the request's own timeout is 8 s).

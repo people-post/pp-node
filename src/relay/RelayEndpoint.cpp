@@ -3,8 +3,9 @@
 #include "common/Executor.h"
 #include "common/SerialExecutor.h"
 #include "common/ValueJson.h"
-#include "mesh/connectivity/MeshConnectivity.h"
-#include "mesh/connectivity/MeshPort.h"
+#include "amp/link/AmpGuest.h"
+#include "amp/link/ProtocolPort.h"
+#include "mesh/host/MeshHost.h"
 #include "mesh/l4/shared/InboundReply.h"
 
 #include "amp/L3/ChannelPolicy.h"
@@ -77,8 +78,8 @@ private:
 } // namespace
 
 struct RelayEndpoint::State {
-  std::shared_ptr<mesh::MeshPort> port;
-  /** The mesh's io lane: it outlives its runtime safely (a task posted after the runtime went runs nowhere). */
+  std::shared_ptr<pp::amp::ProtocolPort> port;
+  /** The node's io lane: it outlives its runtime safely (a task posted after the runtime went runs nowhere). */
   std::shared_ptr<pp::SerialExecutor> lane;
   /** Where the calls run; null: inline (a mesh with no `work` executor). */
   std::shared_ptr<pp::Executor> work;
@@ -110,17 +111,21 @@ pp::amp::ChannelPolicy RelayEndpoint::InboundPolicy() {
   return policy;
 }
 
-Roe<void> RelayEndpoint::Start(mesh::MeshConnectivity& connectivity, RelayCallRouter router) {
+Roe<void> RelayEndpoint::Start(mesh::MeshHost& mesh, RelayCallRouter router) {
   if (state_) {
     return Error("relay endpoint already serving");
   }
-  auto state = std::make_shared<State>();
-  state->port = connectivity.Port(core::kRpcRelayProtocolId, InboundPolicy());
-  state->lane = connectivity.Lane();
-  if (!state->port || !state->lane) {
-    return Error("relay endpoint: the mesh is not wired");
+  const auto guest = mesh.AmpGuest();
+  if (!guest) {
+    return Error("relay endpoint: the mesh is not started");
   }
-  state->work = connectivity.WorkExecutor();
+  auto state = std::make_shared<State>();
+  state->port = guest->Port(core::kRpcRelayProtocolId, InboundPolicy());
+  state->lane = guest->IoExecutor();
+  if (!state->port || !state->lane) {
+    return Error("relay endpoint: the mesh is not started");
+  }
+  state->work = mesh.Executors().work;
   state->router = std::move(router);
   const std::weak_ptr<State> weak = state;
   const bool served = state->port->Serve([weak](pp::amp::PortChannel inbound) {

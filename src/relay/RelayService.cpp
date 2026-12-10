@@ -89,13 +89,7 @@ Roe<void> RelayService::Serve() {
   if (!mesh_->IsRunning() || mesh_->LocalPeerId().empty()) {
     return Error("relay: the mesh is not started");
   }
-  connectivity_ = std::make_unique<mesh::MeshConnectivity>();
-  mesh::MeshConnectivityDeps deps;
-  deps.mesh = [mesh = mesh_]() { return mesh; };
-  connectivity_->SetDeps(std::move(deps));
-  connectivity_->Wire();
-  if (auto served = endpoint_.Start(*connectivity_, calls_); !served) {
-    Unwire();
+  if (auto served = endpoint_.Start(*mesh_, calls_); !served) {
     return served;
   }
   Advertise({core::kRpcRelayProtocolId});
@@ -107,7 +101,6 @@ void RelayService::Stop() {
     Advertise({});
     endpoint_.Stop();
   }
-  Unwire();
   started_ = false;
   metrics_.Reset();
   upkeep_.Stop();
@@ -119,15 +112,6 @@ void RelayService::Stop() {
   certificate_.reset();
   calls_ = RelayCallRouter{};
   mesh_ = nullptr;
-}
-
-void RelayService::Unwire() {
-  if (!connectivity_) {
-    return;
-  }
-  connectivity_->InvalidateAsyncOps(); // the port first: Amp's port needs its runtime
-  connectivity_->Clear();
-  connectivity_.reset();
 }
 
 std::optional<std::string> RelayService::Failure() const {
