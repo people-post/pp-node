@@ -1,4 +1,4 @@
-// pp-node-load: many clients against one pp-node, for the stress lab (docs/ops/STRESS_LAB.md).
+// pp-node-load: many clients against one pp-node, for the stress lab.
 //
 // Each simulated client is its own Amp peer (its own identity and UDP socket), as a phone is. Three kinds:
 //   park     phones parked on the node: associate, reserve, renew every --renew seconds (the app's round)
@@ -87,7 +87,7 @@ struct Stats {
   std::atomic<uint64_t> link_fail{0};
   /** Links made again after one was lost (a node restart, a dead path): the storm's size. */
   std::atomic<uint64_t> relinked{0};
-  /** Rounds a client skipped because the node said full (as N033 clients do). */
+  /** Rounds a client skipped because the node said full (as clients do). */
   std::atomic<uint64_t> skipped_full{0};
   std::atomic<uint64_t> parked{0};
   std::atomic<uint64_t> reserve_ok{0};
@@ -300,7 +300,7 @@ public:
       Link();
       return;
     }
-    // As the app's park does (N033): a relay that said full or draining, and still fresh, is skipped for the round —
+    // As the app's park does: a relay that said full or draining, and still fresh, is skipped for the round —
     // unless this client holds a reservation there, whose renewal it takes.
     if (!opts_.ignore_full && !parked_ &&
         peer_->book.RefusesNew("hop", MeshService::Park, pp::mesh::PeerLoadBook::NowMs())) {
@@ -731,7 +731,7 @@ void PrintUsage(const char* argv0) {
             << " --hop <adp-multiaddr-with-p2p> [--mode park|calls|bridges] [--clients N] [--ramp N/s]\n"
                "       [--duration S] [--threads T] [--renew S] [--calls K --members M] [--pairs P]\n"
                "       [--audio-kbps A] [--video-kbps V] [--fps F] [--tag T]\n"
-               "Many clients against one pp-node (docs/ops/STRESS_LAB.md). One JSON line a second.\n";
+               "Many clients against one pp-node. One JSON line a second.\n";
 }
 
 bool ParseArgs(int argc, char** argv, Options& o) {

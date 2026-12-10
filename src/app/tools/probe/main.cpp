@@ -75,7 +75,7 @@ void PrintUsage(const char* argv0) {
             << "  direct-expect-fail     hard-lab: dial --stale-ma and require failure (N-HARD-STALE-ADDR)\n"
             << "  media-recv             hard-lab: quote/attach/subscribe; wait one frame\n"
             << "  media-send             hard-lab: quote/attach; send frames until recv ack or timeout\n"
-            << "  reserve                dial hop + StartReserve (verify op=reserve on live Brief)\n"
+            << "  reserve                dial hop + StartReserve (verify op=reserve on a live backend)\n"
             << "\n"
             << "When the hop runs in Docker, pass --advertise-host for circuit dial-back\n"
             << "(e.g. docker0 bridge 172.17.0.1), not 127.0.0.1.\n"

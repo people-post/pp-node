@@ -59,7 +59,7 @@ node-services [NS014](https://github.com/people-post/pp-specs/blob/main/programs
 | Transcoding, inference | Help | Compute | plus | later | new |
 
 The push gateway is not a node service: it is the org's bridge to the platforms' push services, called by a mailbox
-(NR001). Presence is answered to an audience only (pp-browser privacy P011), by whatever already reaches that
+(NR001). Presence is answered to an audience only, by whatever already reaches that
 audience (the mailbox, the mesh), not by a service of its own.
 
 ## 3. The form every service fills in
@@ -80,7 +80,7 @@ Designed once, so a new service is a page, not a design
 | **Redundancy** | One provider, several, or a threshold | delivery `first` or `all` ([NR009](../node-relay/DECISIONS.md)) |
 | **Exit** | How a user leaves with their data | nothing to take: delivered records are on devices |
 | **Abuse and revocation** | How a user, an invite or content is cut off | revoke the invite |
-| **Advertising** | The `features` the node lists and its load level (pp-browser p2p-mesh N032, N033) | the relay protocol on the Amp binding ([NR002](../node-relay/DECISIONS.md)) |
+| **Advertising** | The `features` the node lists and its load level | the relay protocol on the Amp binding ([NR002](../node-relay/DECISIONS.md)) |
 | **Compatibility** | Versioning of its protocol | pp-specs `contracts/relay/` |
 
 ## 4. Services the ledger needs

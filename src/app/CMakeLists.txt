@@ -1,6 +1,6 @@
-# pp-node, the headless node (capability-repos CR017, CR028): its two builds (pp-node, pp-node-plus), its tests and its lab
-# tools. This repo's root adds this folder (CMakeLists.txt), and pp-browser's configure adds it from this repo's pin;
-# both put its binaries under build/src/app/node.
+# pp-node, the headless node: its two builds (pp-node, pp-node-plus), its tests and its lab tools. This repo's root adds
+# this folder (CMakeLists.txt), and the configure of an app that pins this repo adds it from the pin; both put its
+# binaries under build/src/app/node.
 if(PP_IS_MOBILE)
   return()
 endif()

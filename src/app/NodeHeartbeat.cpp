@@ -118,8 +118,7 @@ NodeHeartbeat::Outcome NodeHeartbeat::Send(const HeartbeatState state, const lon
   auto signature = deps_.sign(id.account_id, id.peer_id, state_name, timestamp);
   if (!signature) {
     if (signature.error().message != sign_failure_) {
-      sign_failure_ =
-          signature.error().message; // e.g. the relay does not match its address (MR008): stopped until it does
+      sign_failure_ = signature.error().message; // e.g. the relay does not match its address: stopped until it does
       log.error << "heartbeat not sent: " << sign_failure_;
     }
     RecordOutcome(Outcome::HttpError);
@@ -158,7 +157,7 @@ NodeHeartbeat::Outcome NodeHeartbeat::Send(const HeartbeatState state, const lon
   }
 
   if (status >= 400 && deps_.refused && !parsed.code.empty()) {
-    deps_.refused(parsed.code); // `wrong_audience`: the relay's identity is asked again (MR007)
+    deps_.refused(parsed.code); // `wrong_audience`: the relay's identity is asked again
   }
   Outcome outcome = Outcome::HttpError;
   if (status >= 200 && status < 300) {
@@ -213,7 +212,7 @@ void NodeHeartbeat::HandleNotRegistered(const int64_t now) {
     next_send_ms_ = now; // retry the heartbeat right away
   } else {
     if (IsPermanentRelayRefusal(renewed.error())) {
-      reregister_due_ms_ = now + kHeartbeatRefusedRetryMs; // until one side is updated: once a day (T17)
+      reregister_due_ms_ = now + kHeartbeatRefusedRetryMs; // until one side is updated: once a day
     } else {
       logging::getLogger("pp-node").warning << "heartbeat re-registration failed: " << renewed.error().message;
     }
@@ -240,7 +239,7 @@ void NodeHeartbeat::Tick() {
   } else if (outcome == Outcome::NotRegistered) {
     HandleNotRegistered(now);
   } else if (refused_for_good_) {
-    next_send_ms_ = now + kHeartbeatRefusedRetryMs; // asking every 5 minutes changes nothing (T17)
+    next_send_ms_ = now + kHeartbeatRefusedRetryMs; // asking every 5 minutes changes nothing
   }
 }
 

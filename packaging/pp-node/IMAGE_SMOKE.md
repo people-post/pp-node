@@ -10,7 +10,7 @@ Automated checks for a **running** `pp-node` (Docker image, compose, or bare bin
 | **L0** | Process up; `/healthz` + `/status`; caps **started** (`circuit_relay` / `media_relay` flags) | `scripts/test/pp_node_image_smoke.sh` | **Done** |
 | **L1** | From outside the hop: dial peer; **media** `RequestQuote`; **circuit** bridge + payload to a local target | `pp-node-probe` + `scripts/test/pp_node_relay_smoke.sh` | **Done** (scaffold) |
 | **L2** | **N-FANOUT:** hop in container + two client hosts in probe; attach×2 + frame fan-out | `docker-compose.relay-smoke.yml` + `pp-node-probe --mode media-fanout` + `scripts/test/pp_node_fanout_smoke.sh` | **Done** (scaffold) |
-| **N-DHT** | Two local `pp-node`s with `PP_NODE_CAP_DHT=1` discover each other’s ADP addrs (no Brief HTTP) | `scripts/test/pp_node_dht_smoke.sh` | **Done** (lab) |
+| **N-DHT** | Two local `pp-node`s with `PP_NODE_CAP_DHT=1` discover each other’s ADP addrs (no HTTP directory) | `scripts/test/pp_node_dht_smoke.sh` | **Done** (lab) |
 | **N-CAP** | Soft media attach capacity curve (N=4 cheap; sweep via `--suite cap`) | `pp-node-probe --mode media-cap` + `scripts/test/pp_node_cap_smoke.sh` | **Done** (soft SLO N≤8; 12/16 informational) |
 | **N-CAP-CIRCUIT** | Concurrent circuit bridges vs packaged hop | `pp-node-probe --mode circuit-cap` + `scripts/test/pp_node_circuit_cap_smoke.sh` | **Done** (soft SLO M≤4) |
 | **N-SOAK / N-CHAOS** | Churn + restart/kill | `--suite soak` / `--suite chaos` | **Done** (not PR-blocking) |
@@ -19,13 +19,13 @@ Automated checks for a **running** `pp-node` (Docker image, compose, or bare bin
 
 ## CI / release
 
-Node images ship on this repo's **`vX.Y.Z`** train ([`release.yml`](../../.github/workflows/release.yml)), apart from the apps'. Tags go on `release/X.Y`, cut from **`main`** (before the move out of pp-browser: `pp-node/vX.Y.Z` on pp-browser's `release/node-X.Y`). See [RELEASE.md](../../docs/RELEASE.md).
+Node images ship on this repo's **`vX.Y.Z`** train ([`release.yml`](../../.github/workflows/release.yml)), apart from the apps'. Tags go on `release/X.Y`, cut from **`main`** (before pp-node had its own repo: `pp-node/vX.Y.Z` on `release/node-X.Y`). See [RELEASE.md](../../docs/RELEASE.md).
 
 Release CI runs **L0** against the pushed image. Run L0/L1/L2 locally against compose as below. Gate **L2** in nightly/release only once stable (not every PR).
 
 ## Local driver (preferred)
 
-[`scripts/test/pp_local_test.sh`](https://github.com/people-post/pp-dude/blob/main/scripts/test/pp_local_test.sh) starts/stops the **relay-smoke** hop and runs L0–L2 / N-CAP (and optional unit/call/cap/soak/chaos/call-hop/mix suites). Individual `pp_*_smoke.sh` scripts remain for CI when the hop is already up.
+The lab driver, `scripts/test/pp_local_test.sh` in the app that pins this repo, starts/stops the **relay-smoke** hop and runs L0–L2 / N-CAP (and optional unit/call/cap/soak/chaos/call-hop/mix suites). Individual `pp_*_smoke.sh` scripts remain for CI when the hop is already up.
 
 ```bash
 # After packaging dist/pp-node/docker (see BUILD.md):

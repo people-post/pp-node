@@ -3,7 +3,7 @@
 # RoleRunner); only pp_node_ledger (capabilities/ledger) links it, privately.
 #
 # At its pin (cmake/PpPins.cmake; PP_LEDGER_GIT_TAG: a pp-ledger release `vX.Y.Z` or, on main, a candidate
-# `vX.Y.Z-rc.N`, RC023; the `release/vX.Y.Z` tags before 2.0.0 were development pins), a local checkout (PP_LEDGER_SOURCE_DIR) or a sibling (PP_SIBLINGS_DIR). Include after pp-cpp-common,
+# `vX.Y.Z-rc.N`; the `release/vX.Y.Z` tags before 2.0.0 were development pins), a local checkout (PP_LEDGER_SOURCE_DIR) or a sibling (PP_SIBLINGS_DIR). Include after pp-cpp-common,
 # pp-cpp-crypto and pp-cpp-amp (cmake/PpCppAmp.cmake): pp-ledger takes those targets from here. Off on mobile (no pp-node there).
 
 if(PP_IS_MOBILE)

@@ -1,4 +1,4 @@
-# Runtime image for org/datacenter pp-node (N011).
+# Runtime image for org/datacenter pp-node.
 #
 # glibc contract: same OS family as release CI — Ubuntu 24.04 (glibc 2.39).
 # Build the binary on ubuntu-24.04 (see scripts/platform/pp_node_package_linux.sh);

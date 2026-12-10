@@ -1,39 +1,39 @@
 # Configuring pp-node
 
-<!-- Moved from pp-browser's docs/ops with pp-node (capability-repos CR028), 2026-11-28; earlier history is pp-browser's. -->
+<!-- Moved here with pp-node, 2026-11-28; earlier history is in the repository pp-node came from. -->
 
 ## `pp-node` deploy overlays
 
-**`pp-node`** reads the config file schema of pp-browser's [CONFIGURATION.md](https://github.com/people-post/pp-dude/blob/main/docs/ops/CONFIGURATION.md) (`mesh`, `backend`, `registration`, `capabilities`, …); this page is the node's own part (the shared `mesh.*` keys, `mesh.capacity` and the rest, are there). It applies deploy env, then CLI, over the file:
+**`pp-node`** reads the config file schema it shares with the app (`mesh`, `backend`, `registration`, `capabilities`, …); this page is the node's own part (the shared `mesh.*` keys, `mesh.capacity` and the rest, are documented with the app's configuration). It applies deploy env, then CLI, over the file:
 
 **CLI flags → environment → config file → defaults**
 
 | Variable | Maps to | Notes |
 |----------|---------|--------|
 | `PP_BROWSER_PIN` | profile unlock | Required (or `--pin`). Secret — never bake into images. |
-| `PP_BROWSER_CONFIG` | config file path | Or `--config`. Without either, pp-node runs on defaults and these overlays — it never reads the desktop app's config file of the same user (`~/.config/pp-browser/config.json` and the like) |
-| `PP_NODE_DATA_DIR` | `data_dir` | Volume mount path. Unset (and no `data_dir`): a `pp-node` folder beside the app's default data root, never the app's own (profile-model PM007) |
+| `PP_BROWSER_CONFIG` | config file path | Or `--config`. Without either, pp-node runs on defaults and these overlays — it never reads the desktop app's config file of the same user |
+| `PP_NODE_DATA_DIR` | `data_dir` | Volume mount path. Unset (and no `data_dir`): a `pp-node` folder beside the app's default data root, never the app's own |
 | `PP_NODE_AMP_UDP_PORT` | `mesh.amp_udp_port` | Org seed should pin **443** to match default ADP bootstrap |
 | `PP_NODE_BOOTSTRAP_PEERS` | `mesh.bootstrap_peers` | Comma-separated **ADP** multiaddrs (`/udp/…/adp/2/p2p/…`: the versionless `/adp/1.0.0/` form is refused) |
 | `PP_NODE_CAP_CIRCUIT_RELAY` | `capabilities.circuit_relay` | `true`/`1`/`yes`/`on` or `false`/`0`/`no`/`off` |
 | `PP_NODE_CAP_MEDIA_RELAY` | `capabilities.media_relay` | Same bool forms |
 | `PP_NODE_CAP_DHT` | `capabilities.dht` | Same bool forms (Node DHT participation; default off) |
 | `PP_NODE_DHT_K` | `dht.k_bucket_size` | 1–20 (default 20). Labs only: a small k makes lookups walk |
-| `PP_NODE_CAPACITY_RESERVATIONS` / `_BRIDGES` / `_GROUP_CALLS` | `mesh.capacity.*` | A positive count ([Node capacity](https://github.com/people-post/pp-dude/blob/main/docs/ops/CONFIGURATION.md#node-capacity-meshcapacity)); anything else keeps the config's |
+| `PP_NODE_CAPACITY_RESERVATIONS` / `_BRIDGES` / `_GROUP_CALLS` | `mesh.capacity.*` | A positive count; anything else keeps the config's |
 | `PP_NODE_LIMITS_MAX_LINKS` / `_MAX_PENDING_INBOUND` | `mesh.limits.max_links` / `.max_pending_inbound` | The link table (links; inbound handshakes pending at once): a positive count. Unset: the serving node's preset (16384 / 128) |
 | `PP_NODE_LIMITS_PER_SOURCE` / `_MAX_SOURCES` / `_PER_ASSOCIATION` / `_OPENS` | `mesh.limits.per_source` / `.max_sources` / `.per_association` / `.opens` | Amp's budgets: datagrams naming no association per source a second, sources counted a window, plain datagrams per association before keys, channel opens per peer a second. A count, `0` turns that budget off. Unset: the serving node's preset (256 / 16384 / 256 / 2048) |
 | `PP_NODE_LIMITS_MIN_REKEY_INTERVAL_MS` / `_TURN_BUDGET_US` | `mesh.limits.min_rekey_interval_ms` / `.turn_budget_us` | A peer's rekeys answered at most this often (ms); the io lane's turn budget (µs). `0`: off. Unset: the preset (10000 ms / 10000 µs) |
 | `PP_NODE_CAPACITY_LINKS` | `mesh.limits.max_links` | **Deprecated** (the link table was `mesh.capacity.links` before pp-cpp-core v4): read as `PP_NODE_LIMITS_MAX_LINKS`, with a warning, unless that is set (then ignored, warned). A file's old `mesh.capacity.links` is read the same way by the config loader |
 | `PP_NODE_LAB_DHT_FIND` | — | `1`: status HTTP serves `GET /dht/find?peer_id=…` (starts a lookup). Labs only — leave unset on a reachable status port |
-| `PP_NODE_CAP_LEDGER_GATEWAY` | `capabilities.ledger_gateway` | Same bool forms (N029 Phase C prep; default off; no chain runtime yet) |
+| `PP_NODE_CAP_LEDGER_GATEWAY` | `capabilities.ledger_gateway` | Same bool forms (default off; no chain runtime yet) |
 | `PP_NODE_ADVERTISE_MULTIADDRS` | `mesh.advertise_multiaddrs` | Comma-separated **public** multiaddrs for directory publish (never `0.0.0.0`) |
-| `PP_NODE_MESH_PUBLISH` | `mesh.mesh_publish` | Register/renew as `entity_kind=mesh_node` (N027). Default on when advertise list is non-empty |
-| `PP_NODE_MESH_HEARTBEAT` | `mesh.mesh_heartbeat` | Signed liveness heartbeat to the directory every 5 min (needs mesh publish). Default **off**: opt-in for org seeds (privacy P011) |
+| `PP_NODE_MESH_PUBLISH` | `mesh.mesh_publish` | Register/renew as `entity_kind=mesh_node`. Default on when advertise list is non-empty |
+| `PP_NODE_MESH_HEARTBEAT` | `mesh.mesh_heartbeat` | Signed liveness heartbeat to the directory every 5 min (needs mesh publish). Default **off**: opt-in for org seeds (it tells the directory when the node is up and from where) |
 | `PP_NODE_REGISTRATION_BASE_URL` | `registration.base_url` | Mesh directory register/renew HTTP base (e.g. `https://backend.example.test/api/relay`); setting it clears `registration.relay_id` (that was another relay's) |
 | `PP_NODE_REGISTRATION_RELAY_ID` | `registration.relay_id` | The relay id that relay proves, `relay:…` ([pp-node relay identity](#pp-node-relay-identity)); default the compiled `PP_RELAY_ID_PROD` with the compiled registration URL. Required for any other registration URL outside developer builds; the build's placeholder `pending` and a value not of the form are refused in every build |
 | `PP_NODE_RELAY_CONTENT_SHA256` | `relay.content_sha256` | Same bool forms; send `x-amz-content-sha256` on relay POST/PUT (default off) |
 | `PP_NODE_IDENTITY_SEED` | deterministic identity | ≥32-byte hex master seed; HKDF `pp-node-identity-v1` → device ML-DSA + account ML-DSA + account ML-KEM. Empty volume mints stably; existing `identity.enc` **fail-closed** on mismatch |
-| `PP_NODE_PROFILE` | profile label | Or `--profile`. The node profile with that label, else a new one ([DATA_LAYOUT § Per-backend profiles](https://github.com/people-post/pp-dude/blob/main/docs/contracts/DATA_LAYOUT.md#per-backend-profiles)); a profile of the old layout keeps its old id as its label |
+| `PP_NODE_PROFILE` | profile label | Or `--profile`. The node profile with that label, else a new one; a profile of the old layout keeps its old id as its label |
 | `PP_NODE_STATUS_ADDR` | status HTTP bind | Default `127.0.0.1:18518`; empty disables. Set `0.0.0.0:18518` (or a host IP) to expose for console/probes — ADDR alone is enough |
 | `PP_NODE_STATUS_TOKEN` | status Bearer token | Optional; when set, required for `/healthz`, `/status` and `/metrics` |
 | `PP_NODE_LOG_LEVEL` | log level | Or `--log-level`: `debug` \| `info` (default) \| `warning` \| `error`; `--debug` = `debug`. A server's log: unlike the desktop app's quiet default, startup, listen address, ledger role and shutdown show at `info` |
@@ -44,13 +44,13 @@
 | `PP_NODE_MAILBOX_RETENTION_DAYS` / `_MAX_RECORDS` / `_MAX_BYTES` / `_MAX_TOTAL_BYTES` | `node.mailbox.*` | Whole numbers within their bounds ([Node services](#pp-node-services-node)); anything else fails the start, naming the key |
 | `PP_NODE_LEDGER_DIR` | ledger work directory | Or `--ledger-dir`; default `<profile data dir>/ledger`. pp-ledger's own `config.json`, keys and data — its schema, not this file's ([pp-ledger PLATFORM_INTEGRATION.md](https://github.com/people-post/pp-ledger/blob/main/docs/architecture/PLATFORM_INTEGRATION.md)) |
 
-**Mesh heartbeat (opt-in):** with `mesh_publish` **and** `mesh_heartbeat` on (`PP_NODE_MESH_HEARTBEAT=1`; off by default — it tells the directory when this node is up and from which address, so it is meant for org-run seeds: privacy P011) and `registration.base_url` set, pp-node signs and posts a liveness heartbeat every 5 minutes, re-registers when the directory forgot it, and reports `retiring` on SIGTERM/SIGINT (fixed interval). A failed first registration is retried with backoff (10 s doubling to 5 min). On a **loopback** status bind, `POST /control/state` moves the reported state (same Bearer token when set; other binds answer 405; JSON `Content-Type` required, requests with an `Origin` header or a non-loopback `Host` get 403):
+**Mesh heartbeat (opt-in):** with `mesh_publish` **and** `mesh_heartbeat` on (`PP_NODE_MESH_HEARTBEAT=1`; off by default — it tells the directory when this node is up and from which address, so it is meant for org-run seeds) and `registration.base_url` set, pp-node signs and posts a liveness heartbeat every 5 minutes, re-registers when the directory forgot it, and reports `retiring` on SIGTERM/SIGINT (fixed interval). A failed first registration is retried with backoff (10 s doubling to 5 min). On a **loopback** status bind, `POST /control/state` moves the reported state (same Bearer token when set; other binds answer 405; JSON `Content-Type` required, requests with an `Origin` header or a non-loopback `Host` get 403):
 
 ```
 curl -sS -X POST -H 'Content-Type: application/json' -d '{"state":"draining"}' http://127.0.0.1:18518/control/state
 ```
 
-States only advance `active` → `draining` → `retiring`; `draining` → `active` is allowed, `retiring` is final (409). Contract: [MESH_DIRECTORY.md](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/MESH_DIRECTORY.md#heartbeat).
+States only advance `active` → `draining` → `retiring`; `draining` → `active` is allowed, `retiring` is final (409).
 
 
 ## pp-node services (`node`)
@@ -73,7 +73,7 @@ The settings of a node's optional services, one section each (`node.<service>`; 
 | `node.mailbox.max_bytes` | 16 MiB | 256 KiB–64 GiB | Bytes waiting per account (the sealed records), the same way |
 | `node.mailbox.max_total_bytes` | 1 GiB | 1 MiB–1 TiB | Bytes waiting in every mailbox together: the node's budget; past it the mailbox takes nothing new (`busy`) |
 
-A value of the wrong type or out of bounds fails the start, naming the key; a key a section does not know is logged and ignored. The mailbox's store is `<profile dir>/mailbox/mailbox.db` ([DATA_LAYOUT](https://github.com/people-post/pp-dude/blob/main/docs/contracts/DATA_LAYOUT.md)).
+A value of the wrong type or out of bounds fails the start, naming the key; a key a section does not know is logged and ignored. The mailbox's store is `<profile dir>/mailbox/mailbox.db`.
 
 What is past its time (mail, registrations, challenges) is deleted every 10 minutes and at each start. A sender may
 send 120 records a minute (and one not registered here 120 a minute from one Amp peer), as the HTTPS relay allows.
@@ -125,8 +125,8 @@ backend). On a custom backend (`backend.env: "custom"`) the file's `registration
 Either way `PP_NODE_REGISTRATION_BASE_URL` / `PP_NODE_REGISTRATION_RELAY_ID` win, applied after the file.
 
 The relay a node registers at (`registration.base_url`; registration, heartbeat) is addressed by its origin **and its
-relay id** (release-compatibility [SIGNED_FORMATS § 3](https://github.com/people-post/pp-dude/blob/main/projects/release-compatibility/SIGNED_FORMATS.md#3-the-relay-operator-set-and-certificate),
-[SERVICE_ENDPOINTS § Pins](https://github.com/people-post/pp-dude/blob/main/docs/contracts/SERVICE_ENDPOINTS.md#pins)): `registration.relay_id`
+relay id** (the hash of its founding operator set: pp-specs
+[`contracts/relay/CERTIFICATE_V2.md`](https://github.com/people-post/pp-specs/blob/main/contracts/relay/CERTIFICATE_V2.md)): `registration.relay_id`
 (`PP_NODE_REGISTRATION_RELAY_ID`, `relay:…`). Every signed call names the PeerId of the transport key that relay's
 certificate names; the node keeps the highest certificate it sees (the build's, `client-compat`'s, the relay's
 `relay-identity`). With the compiled prod registration URL and no `relay_id`, the compiled `PP_RELAY_ID_PROD` is used,
@@ -149,8 +149,8 @@ the relay's `client-compat` at start and once a day: below its `min_node_version
 is below the relay's min_node_version Y: …`) and stops registering and sending heartbeats there, while the mesh keeps
 running; a relay that cannot be read sets no floor.
 
-**Draining the node itself** ([N033](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/DECISIONS.md#n033--nodes-say-how-busy-they-are-per-service-clients-act-on-the-level)): on a loopback status bind the same `POST /control/state` works with or without the heartbeat. `draining` (or `retiring`) makes every service take nothing new and say `draining` in its replies: phones park elsewhere, new calls go to other nodes, and what the node already serves goes on until it stops. `active` lifts it (unless the heartbeat has reached `retiring`). Use it before a planned restart.
+**Draining the node itself:** on a loopback status bind the same `POST /control/state` works with or without the heartbeat. `draining` (or `retiring`) makes every service take nothing new and say `draining` in its replies: phones park elsewhere, new calls go to other nodes, and what the node already serves goes on until it stops. `active` lifts it (unless the heartbeat has reached `retiring`). Use it before a planned restart.
 
 JSON remains the durable seed profile (caps, budgets, pricing). Env is for secrets and per-instance overrides (Compose/Kubernetes). Implementation: `src/app/NodeEnvOverlay.*`.
 
-**Initiation floor (P001):** top-level `initiation_floor` (integer `pp_credit` minor units, default `0`) seeds `LocalIdentity.initiation_floor` when the identity value is still `0`. No Me UI yet — set in `config.json` for testing. It is published in the account card (version 3, [ACCOUNT_CARD.md](https://github.com/people-post/pp-dude/blob/main/docs/contracts/ACCOUNT_CARD.md#account-card)), which the relay takes at registration and reads strangers' price from; a sibling device's newer card sets it too.
+**Initiation floor:** top-level `initiation_floor` (integer `pp_credit` minor units, default `0`) seeds `LocalIdentity.initiation_floor` when the identity value is still `0`. No Me UI yet — set in `config.json` for testing. It is published in the account card (version 3), which the relay takes at registration and reads strangers' price from; a sibling device's newer card sets it too.

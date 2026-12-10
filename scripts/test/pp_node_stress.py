@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stress lab: one pp-node, many clients (docs/ops/STRESS_LAB.md).
+"""Stress lab: one pp-node, many clients.
 
 Starts an isolated pp-node from build/ (no bootstrap seeds, no directory, no publishing — it never talks to anything
 but its load), pinned to --node-cores so it stands in for a seed of that size; runs pp-node-load processes on the

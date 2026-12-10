@@ -1,4 +1,4 @@
-# pp-node (people-post, pp-browser projects/capability-repos CR027, CR028): the headless mesh node — its two builds
+# pp-node (people-post): the headless mesh node — its two builds
 # (pp-node, pp-node-plus; projects/node-relay NR001), its add-on and ledger services (capabilities/relay,
 # capabilities/mailbox, capabilities/ledger), what a node hosts for the mesh (node: src/hosting), its packaging, tests and
 # lab tools. The capabilities it builds on (base, product, people, net) are pp-cpp-core's, at the pin
@@ -8,10 +8,10 @@
 #   cmake --build build --target pp-node pp-node-plus
 #   ctest --test-dir build
 #
-# On Windows the capabilities and their tests only (-DPP_NODE_BUILD_APPS=OFF), as pp-dude builds them there.
+# On Windows the capabilities and their tests only (-DPP_NODE_BUILD_APPS=OFF), as an app builds them there.
 #
-# The binaries are under build/src/app/node, where pp-browser's build puts them too (the scripts and labs find them
-# there). pp-browser pins this repo and adds its folders to its own configure.
+# The binaries are under build/src/app/node, where the build of an app that pins this repo puts them too (the scripts
+# and labs find them there): such an app adds this repo's folders to its own configure.
 cmake_minimum_required(VERSION 3.24)
 
 get_filename_component(_pp_root "${CMAKE_CURRENT_SOURCE_DIR}" ABSOLUTE)

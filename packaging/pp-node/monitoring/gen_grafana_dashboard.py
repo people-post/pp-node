@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate grafana-dashboard.json (pp-node fleet) from the NODE_METRICS.md series.
+"""Generate grafana-dashboard.json (pp-node fleet) from the node's /metrics series (src/app/NodeMetrics.cpp).
 
 Usage: python3 packaging/pp-node/monitoring/gen_grafana_dashboard.py > packaging/pp-node/monitoring/grafana-dashboard.json
 
@@ -347,7 +347,7 @@ def main():
     dashboard = {
         "title": args.title,
         "uid": args.uid,
-        "description": "pp-node /metrics (docs/contracts/NODE_METRICS.md) via the OpenTelemetry Collector; "
+        "description": "pp-node /metrics via the OpenTelemetry Collector; "
                        "host_name / deployment_environment labels come from the collector.",
         "tags": ["pp-node"] + [t for t in args.tag if t != "pp-node"],
         "timezone": "browser",

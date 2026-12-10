@@ -34,7 +34,7 @@ std::vector<std::string> ParsePpNodeBootstrapPeersCsv(std::string_view csv);
  *   PP_NODE_ADVERTISE_MULTIADDRS
  *   PP_NODE_MESH_PUBLISH
  *   PP_NODE_REGISTRATION_BASE_URL  (clears registration.relay_id: another relay's)
- *   PP_NODE_REGISTRATION_RELAY_ID  (registration.relay_id: the relay id that relay proves, `relay:…`, MR008)
+ *   PP_NODE_REGISTRATION_RELAY_ID  (registration.relay_id: the relay id that relay proves, `relay:…`)
  *   PP_NODE_RELAY_CONTENT_SHA256   (relay.content_sha256: send x-amz-content-sha256 on relay POST/PUT)
  *   (PP_NODE_IDENTITY_SEED is applied in NodeBootstrap, not here)
  * NodeBootstrap then defaults the registration relay's id (DefaultNodeRegistrationRelayId).
@@ -42,7 +42,7 @@ std::vector<std::string> ParsePpNodeBootstrapPeersCsv(std::string_view csv);
 void ApplyPpNodeConfigEnvOverlays(NodeConfig& config);
 
 /**
- * The relay the node registers at is expected to prove `registration.relay_id` (MR008, SIGNED_FORMATS § 3.3); empty
+ * The relay the node registers at is expected to prove `registration.relay_id` (a relay's address is its origin and its relay id); empty
  * while it is the compiled prod registration URL (`compiled_prod_relay`, the compiled origin + /api/relay): the
  * compiled prod relay's id (`pending` while its operator set is not made: the node does not register). Another URL
  * without one keeps none (a developer build pins that relay's first valid certificate, with a warning).
@@ -54,7 +54,7 @@ void DefaultNodeRegistrationRelayId(ServiceEndpointConfig& registration, const s
 std::string NodeRelayUrlKey(const std::string& url);
 
 /**
- * Why the node may not register at `registration` (MR008 item 5): a registration URL whose `relay_id` (after
+ * Why the node may not register at `registration` ): a registration URL whose `relay_id` (after
  * DefaultNodeRegistrationRelayId) is the build's placeholder or not a relay id (any build), or is empty outside a
  * developer build — the message names the setting; "" when it may (or there is no registration URL). A developer
  * build pins that relay on its first valid certificate instead, warned.

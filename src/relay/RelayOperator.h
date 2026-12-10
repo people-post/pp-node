@@ -15,13 +15,13 @@
 /**
  * What an operator does for a pp-node-plus relay from the shell (projects/node-relay NR012; pp-specs
  * contracts/relay/OPERATOR_FILES.md): the node's half of certifying it (its request, installing its certificate) and,
- * for one person running their own relay, the operator's half too (a 1-of-1 set, self-certify). The operator app
- * (pp-ledger-apps) reads and writes the same files.
+ * for one person running their own relay, the operator's half too (a 1-of-1 set, self-certify). An operator app
+ * reads and writes the same files.
  */
 namespace pp::node::relay {
 using namespace ::pp::core;
 
-/** An operator key file (`kind` pp-relay-operator-key, as pp-relay-apis' relay-operator.mjs writes it). */
+/** An operator key file (`kind` pp-relay-operator-key; pp-specs contracts/relay/OPERATOR_FILES.md). */
 inline constexpr const char kOperatorKeyKind[] = "pp-relay-operator-key";
 /** In `<profile dir>/relay/`: the installed certificate (the default of `node.relay.certificate`). */
 inline constexpr const char kRelayCertificateFileName[] = "relay.cert";

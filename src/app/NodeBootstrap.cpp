@@ -46,16 +46,16 @@ Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options) 
   }
 
   ApplyPpNodeConfigEnvOverlays(*config);
-  // The relay it registers at proves the relay id its address names (multi-relay MR008): the compiled prod relay's.
+  // The relay it registers at proves the relay id its address names: the compiled prod relay's.
   DefaultNodeRegistrationRelayId(config->registration, BriefRelayBaseUrlFor(CompiledDefaultOrigin()),
                                  CompiledDefaultRelayId());
   SetSendContentSha256(config->relay_content_sha256);
-  // Every relay call names this build (O1): its registration, heartbeat and directory calls.
+  // Every relay call names this build: its registration, heartbeat and directory calls.
   SetRelayClientHeader(RelayClientHeaderValue("pp-node", AppVersionString(), Platform::OsName()));
   config->mesh.node_enabled = true;
   NormalizeMeshConfig(config->mesh);
 
-  // A data root of its own by default, never the desktop app's (profile-model PM007); a deployment names its volume.
+  // A data root of its own by default, never the desktop app's; a deployment names its volume.
   AppPaths::DataDir(config->data_dir.empty()
                         ? (std::filesystem::path(AppPaths::DataDir()).parent_path() / kNodeDataDirName).string()
                         : config->data_dir);
@@ -109,7 +109,7 @@ Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options) 
   }
 
   auto identity = std::make_unique<IdentityStore>(profile_data_dir, registry->ActiveProfileId());
-  // Its registration slot is its backend's (profile-model PM004): moved out of identity.enc at the next save.
+  // Its registration slot is its backend's: moved out of identity.enc at the next save.
   identity->SetBackend((std::filesystem::path(profile_data_dir) / "backends" / backend_id).string(), backend_id);
   secrets->RegisterDekConsumer(identity.get());
 
@@ -169,10 +169,10 @@ Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options) {
   if (auto pub = identity->GetDeviceMlDsaPublicKey()) {
     mesh_cfg.host.device_ml_dsa_public_key = *pub;
   }
-  // Org seed: circuit / media_relay / DHT hosted per capability, directory always (N018).
+  // Org seed: circuit / media_relay / DHT hosted per capability, directory always.
   ApplyNodeHosting(mesh_cfg, config->mesh, ResolveMeshRole(config->mesh) == MeshRole::Node);
-  // A node serves others: said, not left for the mesh to infer from what it hosts (pp-dude capability-repos CR031
-  // cleanups). Its preset — the link table, Amp's budgets, the lane's turn budget — is the serving node's.
+  // A node serves others: said, not left for the mesh to infer from what it hosts. Its preset — the link table, Amp's
+  // budgets, the lane's turn budget — is the serving node's.
   mesh_cfg.role = mesh::MeshRole::ServingNode;
   // pp-node drives reachability probes from its run loop (--status / periodic refresh).
   mesh_cfg.start_reachability_probe = false;

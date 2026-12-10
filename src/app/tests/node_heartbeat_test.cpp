@@ -103,12 +103,12 @@ TEST(NodeHeartbeatTest, SendsSignedActiveHeartbeatToContractEndpoint) {
   EXPECT_EQ(f.sent[0].body.getString("peer_id").value_or(""), "peer1");
   EXPECT_EQ(f.sent[0].body.getString("state").value_or(""), "active");
   EXPECT_EQ(f.sent[0].body.getString("signature").value_or(""), "sig-active-" + std::to_string(Ts(f.sent[0])));
-  // MR007-AUD: the body names the relay the heartbeat was signed for, and the version byte it signed.
+  // The body names the relay the heartbeat was signed for, and the version byte it signed.
   EXPECT_EQ(f.sent[0].body.getString("audience").value_or(""), "QmRelay");
   EXPECT_EQ(f.sent[0].body.getIf<int64_t>("sign_version"), 4);
 }
 
-// MR008-PIN (pp-node): a relay that does not match its address gets no heartbeat — the signer refuses — and the node keeps
+// A relay that does not match its address gets no heartbeat — the signer refuses — and the node keeps
 // running; once the pin is in force again, heartbeats go.
 TEST(NodeHeartbeatTest, NoHeartbeatWhileNothingMayBeSignedForTheRelay) {
   Fixture f;
@@ -134,7 +134,7 @@ TEST(NodeHeartbeatTest, NoHeartbeatWhileNothingMayBeSignedForTheRelay) {
   EXPECT_EQ(f.sent.size(), 1u);
 }
 
-// MR007-PIN (pp-node): a heartbeat refused `wrong_audience` reaches the relay's audience (which asks its identity).
+// A heartbeat refused `wrong_audience` reaches the relay's audience (which asks its identity).
 TEST(NodeHeartbeatTest, AWrongAudienceRefusalIsReported) {
   Fixture f;
   f.replies = {{401, R"({"error":"Signed for another relay","code":"wrong_audience"})"}};
@@ -163,7 +163,7 @@ TEST(NodeHeartbeatTest, AnUpgradeRequiredRefusalIsReportedAndNothingReregisters)
   EXPECT_EQ(f.sent.size(), 1u);
 }
 
-// T17: after a refusal sending again will not change (426, or a relay older than this node: 400
+// After a refusal sending again will not change (426, or a relay older than this node: 400
 // relay_upgrade_required / unsupported_sign_version) the heartbeat goes once a day, not every period.
 TEST(NodeHeartbeatTest, APermanentRefusalSlowsTheHeartbeatToDaily) {
   for (const auto& reply :

@@ -1,5 +1,5 @@
-# Sourced by the include checks. capabilities/<name>/src and apps/<name>/src mirror src/ (projects/capability-repos
-# CR022, CR028), so a path a check names under src/ may sit in any capability or app folder as well.
+# Sourced by the include checks. capabilities/<name>/src and apps/<name>/src mirror src/, so a path a check names
+# under src/ may sit in any capability or app folder as well.
 #
 # src_trees PATH: PATH under $ROOT, plus capabilities/*/src/<rest> and apps/*/src/<rest> when PATH is src or
 # src/<rest>; only the paths that exist, absolute, one per line.

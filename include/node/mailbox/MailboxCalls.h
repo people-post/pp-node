@@ -19,7 +19,7 @@ inline constexpr size_t kMaxRecordBytes = 128 * 1024;
 inline constexpr size_t kPageBodyBudgetBytes = 32 * 1024;
 inline constexpr size_t kPollMaxRecords = 100;
 inline constexpr size_t kHistoryMaxLimit = 100;
-/** A stranger's first contacts (MR005): per sender and recipient, and per recipient, each hour. */
+/** A stranger's first contacts: per sender and recipient, and per recipient, each hour. */
 inline constexpr size_t kStrangerPerPairPerHour = 10;
 inline constexpr size_t kStrangerPerRecipientPerHour = 30;
 /** Sends per sender each minute, and from one Amp peer for senders not registered here (the HTTPS relay's). */

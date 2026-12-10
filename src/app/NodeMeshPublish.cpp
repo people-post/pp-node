@@ -28,7 +28,7 @@ Roe<bool> PublishOrRenewMeshNodeListing(const NodeConfig& config, IdentityStore&
   }
   if (const std::string problem = NodeRegistrationIdProblem(config.registration, kDeveloperRelaysAllowed);
       !problem.empty()) {
-    return Error(problem); // MR008 item 5: refused before anything is asked or signed
+    return Error(problem); // refused before anything is asked or signed
   }
 
   HttpRegistrationClient registration(config.registration.base_url);

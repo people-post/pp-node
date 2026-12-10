@@ -1,15 +1,15 @@
 # The dev relay's certificate 2 (sequence 2, expires_at 0, issued_at 2026-12-04T18:13:29.836Z), for relay id
 #   relay:oIAOO-vlKGWEQvX0WT9pEMZPy4Q50NxmwI0jg9tJjXQ
 # dev's operator set is 1 of 1. It lists two origins: the relay's original API origin and
-# https://api.dev.ppdude.net/api/relay (SIGNED_FORMATS § 3.5, § 7). PP_RELAY_ID_DEV (CI variable) is that relay id.
+# https://api.dev.ppdude.net/api/relay. PP_RELAY_ID_DEV (CI variable) is that relay id.
 #
-# Public: a certificate, not a key. Check it with pp-relay-apis' tool (it reads no `#` lines, so pass the text):
+# Public: a certificate, not a key. Check it with the relay operator's tool (it reads no `#` lines, so pass the text):
 #   node scripts/relay-operator.mjs verify --relay-id relay:oIAOO-vlKGWEQvX0WT9pEMZPy4Q50NxmwI0jg9tJjXQ \
 #     --cert "$(grep -v '^#' <pp-node>/config/relay-certs/dev.cert)" \
 #     --origin https://api.dev.ppdude.net/api/relay
 # A new operator set is a new relay id, so this file and PP_RELAY_ID_DEV change together.
 # Each new certificate (a higher sequence) replaces this file in the next build: it is the floor a fresh install
-# starts from (docs/ops/BUILD.md).
+# starts from.
 AQAAAAAAABeVAAAAAAAAB6sBAQAAAAAAAAehAVkFhxjIrtDJJltqViJsc7H5MxZDhdo8eb/1AyDNVFAUsLzTh+itUST+0DtxwnSmPi//tkMDLGMW9HMOTvIi
 DmATaCXO7Qh/3NVZ7Ler931dUyoQrODd7ZnNjefVR2Lcr9BheGjHIk+KPFbFGRrOOwoA3lX739Kd6WC4BJw18GA+ZG2uE72XCnaZJTVJ4C/Ylk04qp4f79HL
 7GWVRrOK1eyc6ZygHP2A2B/DVjMTbwVtOYTQ+ViX/k2GUP2CCiFs+VIy0lbLuFjLJoFh8sVT+MVmVVWyVmmK4NncZbm7kKdSgzWpGPrAExDAcpigJ8wP08V7

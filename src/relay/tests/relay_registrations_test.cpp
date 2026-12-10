@@ -347,8 +347,8 @@ TEST_F(RelayRegistrationsTest, AnInviteSignedBeforeCoresCodecStillAdmits) {
 }
 
 // NODE_RELAY_RECORDS.md § Invite: an invite made by a newer app (a newer `invite_version`, an unknown signature
-// algorithm, an unknown critical entry) is "update the relay", `relay_upgrade_required`, as the receiver's order says
-// (SIGNED_FORMATS § 1.1); any other refusal stays `invite_required`.
+// algorithm, an unknown critical entry) is "update the relay", `relay_upgrade_required`, as the receiver's order says;
+// any other refusal stays `invite_required`.
 TEST_F(RelayRegistrationsTest, AnInviteFromANewerAppAsksForARelayUpgrade) {
   ASSERT_EQ(Register(owner_).status, 200);
   const auto with = [&](const std::function<void(Object&)>& change) {

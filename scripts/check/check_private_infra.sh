@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# This repository is public; the relay's deployment is not (pp-relay-apis and its infrastructure repositories are
-# private). Public files describe contracts — formats, endpoints, vectors, what a client does — and say "the relay's
-# deployment" where a detail is the deployment's: its secrets, cloud permissions and infrastructure repositories stay
-# in the private repositories. AGENTS.md § Documentation authority.
+# This repository is public; the relay's deployment is not (the relay's server code and its infrastructure
+# repositories are private). Public files describe contracts — formats, endpoints, vectors, what a client does — and say
+# "the relay's deployment" where a detail is the deployment's: its secrets, cloud permissions and infrastructure
+# repositories stay in the private repositories.
 #
 # Fails on a tracked file that names one (PATTERN below), unless the file is in private_infra_allowlist.txt with
-# exactly that many matching lines. The list is empty since the detail moved to pp-relay-apis; a line added there
-# needs a reason in its PR, and the count can only fall.
+# exactly that many matching lines. The list is empty since the detail moved to the relay's private repositories; a
+# line added there needs a reason in its PR, and the count can only fall.
 #
 #   check_private_infra.sh               check the tree
 #   check_private_infra.sh --self-test
@@ -44,7 +44,7 @@ check() { # check <dir> <allowlist>; prints problems, exits 1 on any
     allowed="${allow[${path}]:-0}"
     unset 'allow[${path}]'
     if [[ "${allowed}" == 0 ]]; then
-      echo "::error file=${path}::names the relay's private deployment (${count} lines: secret ids, cloud permissions or infrastructure repositories); say \"the relay's deployment\" and keep the detail in pp-relay-apis"
+      echo "::error file=${path}::names the relay's private deployment (${count} lines: secret ids, cloud permissions or infrastructure repositories); say \"the relay's deployment\" and keep the detail in the relay's private repositories"
       (cd "${dir}" && git grep ${grep_index[@]+"${grep_index[@]}"} -I -n -E "${PATTERN}" -- "${path}" | sed 's/^/  /') || true
       failed=1
     elif ((count > allowed)); then
@@ -99,7 +99,7 @@ self_test() {
     printf '%s\n' "${line}" >"${dir}/docs/a.md"
     expect 1 "pattern: ${line}"
   done
-  printf 'pp-relay-apis serves the relay; Lambda and DynamoDB are its architecture.\n' >"${dir}/docs/a.md"
+  printf 'example-relay-apis serves the relay; Lambda and DynamoDB are its architecture.\n' >"${dir}/docs/a.md"
   expect 0 "the relay's public name and architecture"
   printf 'An infra-terraform module; a SECRET_ID_LENGTH constant; arn:other.\n' >"${dir}/docs/a.md"
   expect 0 "words near the patterns"

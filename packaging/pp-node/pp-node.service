@@ -1,6 +1,6 @@
 [Unit]
-Description=Brief mesh node (pp-node)
-Documentation=https://github.com/people-post/pp-dude
+Description=Headless mesh node (pp-node)
+Documentation=https://github.com/people-post/pp-node
 After=network-online.target
 Wants=network-online.target
 

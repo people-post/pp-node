@@ -1,7 +1,7 @@
 {
   "title": "pp-node fleet",
   "uid": "pp-node-fleet",
-  "description": "pp-node /metrics (docs/contracts/NODE_METRICS.md) via the OpenTelemetry Collector; host_name / deployment_environment labels come from the collector.",
+  "description": "pp-node /metrics via the OpenTelemetry Collector; host_name / deployment_environment labels come from the collector.",
   "tags": [
     "pp-node"
   ],

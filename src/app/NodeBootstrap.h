@@ -50,7 +50,7 @@ struct NodeBootstrapResult {
  */
 Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options);
 
-/** Headless node bootstrap: OpenPpNodeProfile, then the Amp mesh and dial-back (N011). */
+/** Headless node bootstrap: OpenPpNodeProfile, then the Amp mesh and dial-back. */
 Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options);
 
 } // namespace pp::node

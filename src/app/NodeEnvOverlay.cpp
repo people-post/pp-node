@@ -290,7 +290,7 @@ void ApplyPpNodeConfigEnvOverlays(NodeConfig& config) {
       config.mesh.mesh_publish = *parsed;
     }
   } else if (!config.mesh.advertise_multiaddrs.empty()) {
-    // Convenience: advertise list implies mesh_node publish for pp-node (N027).
+    // Convenience: advertise list implies mesh_node publish for pp-node.
     config.mesh.mesh_publish = true;
   }
   if (const char* heartbeat = EnvOrNull("PP_NODE_MESH_HEARTBEAT")) {

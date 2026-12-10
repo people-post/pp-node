@@ -1,10 +1,10 @@
-# pp-node's pin list: every people-post library it builds against, at one release tag each, in one place
-# (pp-browser projects/capability-repos CR012: the app owns the version set). The cmake/Pp<Lib>.cmake files add each
-# library with its options and hold no tag; the mechanism is cmake/PpFetchPin.cmake (pp-browser's).
+# pp-node's pin list: every people-post library it builds against, at one release tag each, in one place (the app
+# owns the version set). The cmake/Pp<Lib>.cmake files add each library with its options and hold no tag; the mechanism
+# is cmake/PpFetchPin.cmake (pp-cpp-core's).
 #
 # Bump a pin here, and only here. -D<PREFIX>_GIT_TAG=… overrides one tag for a build, -D<PREFIX>_SOURCE_DIR=… one
-# library's source, -DPP_SIBLINGS_DIR=.. all of them (never in a packaged build). The versions follow pp-browser's,
-# which builds pp-node from this repo's pin with its own list.
+# library's source, -DPP_SIBLINGS_DIR=.. all of them (never in a packaged build). The versions follow those of the app
+# that pins this repo, which builds pp-node from this repo's pin with its own list.
 include_guard(GLOBAL)
 include(PpFetchPin)
 

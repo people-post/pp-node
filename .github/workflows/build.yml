@@ -47,7 +47,7 @@ jobs:
           pipx install clang-format==23.1.5
           ./scripts/check/check_format.sh
 
-  # What a change needs built (as pp-dude): docs alone build nothing (lint still runs: the docs are public); a draft PR,
+  # What a change needs built: docs alone build nothing (lint still runs: the docs are public); a draft PR,
   # or a PR that changes nothing a platform could build differently (scripts, packaging, other workflows), builds on
   # Linux alone; a push to main or a release branch and a manual run build every system.
   changes:
@@ -110,7 +110,7 @@ jobs:
 
   # pp-node and every capability it builds (pp-cpp-core's at the pin, relay, mailbox and ledger here), headless, every
   # test. On Windows the capabilities and their tests only (PP_NODE_BUILD_APPS=OFF): pp-node ships on Linux and macOS,
-  # but pp-dude builds these capabilities on Windows too, and links them for a desktop that helps others.
+  # but the app that pins this library builds them on Windows too, and links them for a desktop that helps others.
   build:
     name: build (${{ matrix.os }})
     needs: changes
@@ -358,9 +358,9 @@ jobs:
 
   # The one check branch protection requires: every job passed or was skipped as planned. A build the changes job skips
   # reports no check of its own (a docs-only PR builds nothing, a scripts-only one Linux alone), so branch protection
-  # asks for this one instead of each build, as in pp-dude.
+  # asks for this one instead of each build.
   # Every mode this repository supports, configured (not built), before a tag (cpp-source-layout CS010): the node with
-  # and without its tests (packaging builds without), and the libraries alone (what pp-dude links), with and without.
+  # and without its tests (packaging builds without), and the libraries alone (what an app links), with and without.
   configure-modes:
     needs: changes
     if: needs.changes.outputs.code == 'true'

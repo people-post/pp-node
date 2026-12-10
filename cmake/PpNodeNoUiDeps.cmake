@@ -4,7 +4,7 @@
 # PUBLIC_LIBS edge fails the generate step instead of silently bloating the
 # binary. Pair with pp_node_add_no_ui_link_check for a post-link nm scan.
 
-# The symbol check scripts beside this file, wherever it was found (this repo, or pp-browser that pins it).
+# The symbol check scripts beside this file, wherever it was found (this repo, or an app that pins it).
 get_filename_component(PP_NODE_CMAKE_DIR "${CMAKE_CURRENT_LIST_DIR}" ABSOLUTE)
 
 function(_pp_node_normalize_link_item item out_var)
@@ -209,7 +209,7 @@ function(pp_node_add_symbol_check target)
   endif()
   find_program(_pp_nm NAMES llvm-nm nm)
   if(NOT _pp_nm)
-    message(STATUS "pp-browser: nm not found; skipping the post-link symbol check for ${target}")
+    message(STATUS "pp-node: nm not found; skipping the post-link symbol check for ${target}")
     return()
   endif()
   string(JOIN "," _forbid ${ARG_FORBID})
@@ -247,14 +247,14 @@ function(pp_node_add_no_ui_link_check target)
       set(_pp_symtool_kind "dumpbin")
     else()
       message(STATUS
-        "pp-browser: dumpbin not found; skipping post-link UI symbol check for ${target} "
+        "pp-node: dumpbin not found; skipping post-link UI symbol check for ${target} "
         "(do not use Strawberry/MinGW nm on Windows PE)")
       return()
     endif()
   else()
     find_program(_pp_nm NAMES llvm-nm nm)
     if(NOT _pp_nm)
-      message(STATUS "pp-browser: nm not found; skipping post-link UI symbol check for ${target}")
+      message(STATUS "pp-node: nm not found; skipping post-link UI symbol check for ${target}")
       return()
     endif()
     set(_pp_symtool "${_pp_nm}")

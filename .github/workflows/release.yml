@@ -1,8 +1,7 @@
 name: release
 
-# pp-node releases (docs/RELEASE.md; pp-dude release-compatibility DESIGN § Branches and tags). Since the move out
-# of pp-dude (capability-repos CR027, Hongwei 2026-11-28) the tags are plain vX.Y.Z, continuing pp-dude's
-# pp-node/v10 line, and the release branches release/X.Y:
+# pp-node releases (docs/RELEASE.md). Since pp-node has its own repo (2026-11-28) the tags are plain vX.Y.Z,
+# continuing the pp-node/v10 line, and the release branches release/X.Y:
 #
 # - vX.Y.Z-rc.<n> on release/X.Y: a release candidate. Built once, with its final version X.Y.Z; image
 #   ghcr.io/<owner>/pp-node:X.Y.Z-rc.<n> and a GitHub prerelease with the tarball.
@@ -10,7 +9,7 @@ name: release
 #   X.Y.Z / vX.Y.Z (and, for the newest release, latest) tags and the GitHub release gets its tarball.
 # - Run workflow (by hand) on a commit on main: an internal build, image X.Y.Z-dev.<sha> (X.Y.Z: PP_VERSION in CMakeLists.txt); tagged
 #   node-internal/<YYYY-MM-DD>.<n> after it passes. Not a release.
-# - vX.Y.Z-dev.<n> on main: a pin for pp-dude between releases. Not a release: this workflow never runs on it.
+# - vX.Y.Z-dev.<n> on main: a pin for the app between releases. Not a release: this workflow never runs on it.
 # The guard refuses every other tag, tags whose commit is not on release/X.Y, and internal builds off main.
 
 on:
@@ -56,7 +55,7 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.sha }}
 
-      - name: Release tags only from release/X.Y; internal builds only from main (RC007, RC016)
+      - name: Release tags only from release/X.Y; internal builds only from main
         id: check
         shell: bash
         env:
@@ -208,7 +207,7 @@ jobs:
           PP_API_URL_PROD: ${{ secrets.PP_API_URL_PROD }}
           PP_API_URL_STAGING: ${{ secrets.PP_API_URL_STAGING }}
           PP_API_URL_DEV: ${{ secrets.PP_API_URL_DEV }}
-          # The prod relay's id beside its origin (SIGNED_FORMATS § 3.3): the node's registration relay is expected
+          # The prod relay's id beside its origin (a relay's address is both): the node's registration relay is expected
           # to prove it with the compiled URL (its certificate: config/relay-certs/prod.cert).
           PP_RELAY_ID_PROD: ${{ vars.PP_RELAY_ID_PROD || secrets.PP_RELAY_ID_PROD }}
           PP_RELAY_ID_STAGING: ${{ vars.PP_RELAY_ID_STAGING || secrets.PP_RELAY_ID_STAGING }}
@@ -277,7 +276,7 @@ jobs:
             --platform linux/amd64 \
             "${tag_args[@]}" \
             --label "org.opencontainers.image.title=pp-node" \
-            --label "org.opencontainers.image.description=Brief mesh headless node (org seed / datacenter)" \
+            --label "org.opencontainers.image.description=Headless mesh node (org seed / datacenter)" \
             --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
             --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
             --label "org.opencontainers.image.version=${RELEASE_VERSION}" \
@@ -339,10 +338,10 @@ jobs:
             ```
 
             Ubuntu 24.04 glibc. L0 HTTP smoke ran in CI. L1/L2: [IMAGE_SMOKE.md](https://github.com/${{ github.repository }}/blob/main/packaging/pp-node/IMAGE_SMOKE.md).
-            The apps ship separately, from [pp-dude](https://github.com/people-post/pp-dude) ([RELEASE.md](https://github.com/people-post/pp-dude/blob/main/docs/ops/RELEASE.md)).
+            The apps ship separately.
 
-  # An internal build passed: tag its commit node-internal/<UTC date>.<n>, n the next free that day
-  # (DESIGN § Builds, tags and deploys). Never moves a tag: creating a ref that exists fails, and n moves on.
+  # An internal build passed: tag its commit node-internal/<UTC date>.<n>, n the next free that day.
+  # Never moves a tag: creating a ref that exists fails, and n moves on.
   tag-internal:
     needs: [guard, linux-pp-node]
     if: needs.guard.outputs.kind == 'internal'
@@ -452,7 +451,7 @@ jobs:
               echo "| $(basename "$f") | \`$(sha256sum "$f" | cut -d' ' -f1)\` |"
             done
             echo ""
-            echo "App installers ship separately, from pp-dude ([RELEASE.md](${GITHUB_SERVER_URL}/people-post/pp-dude/blob/main/docs/ops/RELEASE.md))."
+            echo "App installers ship separately."
           } > notes.md
           gh release create "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "pp-node ${VERSION}" --notes-file notes.md --generate-notes --latest="${LATEST}"

@@ -125,8 +125,8 @@ TEST_F(RelayEndpointTest, AHeldCallKeepsItsChannelAndItsFramesArrive) {
   kept.reset();
 }
 
-// The wire stays (pp-dude capability-repos CR031 step 9): the port binds each inbound channel as the relay always did —
-// control class, the control JSON frame limit, more than one read (a held call), no read timeout (the request's own).
+// The wire stays: the port binds each inbound channel as the relay always did — control class, the control JSON frame
+// limit, more than one read (a held call), no read timeout (the request's own).
 TEST(RelayEndpointPolicyTest, TheInboundPolicyIsTheOneTheRelayAlwaysServedWith) {
   const pp::amp::ChannelPolicy policy = relay::RelayEndpoint::InboundPolicy();
   const pp::amp::ChannelPolicy control = pp::amp::ControlJsonChannelPolicy();

@@ -1,13 +1,12 @@
 # Testing pp-node
 
-<!-- Moved from pp-browser's docs/ops with pp-node (capability-repos CR028), 2026-11-28; earlier history is pp-browser's. -->
+<!-- Moved here with pp-node, 2026-11-28; earlier history is in the repository pp-node came from. -->
 
-The node's test purposes. The tiers and layers, and the app's purposes (`B-*`), are pp-browser's
-[TEST_STRATEGY.md](https://github.com/people-post/pp-dude/blob/main/docs/ops/TEST_STRATEGY.md) and
-[TESTING.md](https://github.com/people-post/pp-dude/blob/main/docs/architecture/TESTING.md). Every test here runs in
-CI (`ctest`); the smokes are this repo's `scripts/test/pp_node_*`, run by pp-browser's lab driver
-`scripts/test/pp_local_test.sh` (`--suite …` below), which builds or finds this repo at its pin (`PP_NODE_ROOT` for a
-checkout). The hard lab's app-side rows (`B-HARD-*`) stay listed here with the lab they share.
+The node's test purposes. The tiers and layers, and the app's purposes (`B-*`), are the app's. Every test here runs
+in CI (`ctest`); the smokes are this repo's `scripts/test/pp_node_*`, run by the lab driver of the app that pins this
+repo, `scripts/test/pp_local_test.sh` (`--suite …` below), which builds or finds this repo at its pin (`PP_NODE_ROOT`
+for a checkout). The hard-lab and mix smokes (`pp_hard_*_smoke.sh`, `pp_mix_hop_smoke.sh`) are the app's too, beside
+its driver. The hard lab's app-side rows (`B-HARD-*`) stay listed here with the lab they share.
 
 ## Purpose catalog — pp-node (`N-*`)
 
@@ -33,7 +32,7 @@ checkout). The hard lab's app-side rows (`B-HARD-*`) stay listed here with the l
 | **N-ADMIT-HARD** | Admission on forced topo | hop + stranger/allowlist | Expected reject/accept + counters | Nightly |
 | **N-HARD-MHOP-*** | Multi-hop circuit lab | A–R1–R2–B (R1↛B) | See [HARD_LAB.md](../packaging/pp-node/HARD_LAB.md) Wave 4 | After L3.5; weekly |
 
-Full hard-lab ladder (waves 1–7, BW/NAT/mix/soak IDs): [HARD_LAB.md](../packaging/pp-node/HARD_LAB.md). Delivery: [projects/hard-lab/](https://github.com/people-post/pp-dude/tree/main/projects/hard-lab).
+Full hard-lab ladder (waves 1–7, BW/NAT/mix/soak IDs): [HARD_LAB.md](../packaging/pp-node/HARD_LAB.md).
 
 ### Inventory (thin)
 
@@ -47,22 +46,22 @@ Full hard-lab ladder (waves 1–7, BW/NAT/mix/soak IDs): [HARD_LAB.md](../packag
 | N-CAP-CIRCUIT | **Covered** (soft scaffold) | `pp-node-probe --mode circuit-cap` + [`scripts/test/pp_node_circuit_cap_smoke.sh`](../scripts/test/pp_node_circuit_cap_smoke.sh). Soft SLO: 100% for M≤**M₀=4**; larger M informational. In-process: `ConcurrentBridges`. |
 | N-SOAK | **Covered** (scaffold) | `pp-node-probe --mode media-soak` + [`scripts/test/pp_node_soak_smoke.sh`](../scripts/test/pp_node_soak_smoke.sh); driver `--suite soak`. Default **120s**; weekly `PP_NODE_SOAK_SEC=3600`. Fail on hop death or 3 consecutive attach failures. |
 | N-CHAOS | **Covered** (scaffold) | [`scripts/test/pp_node_chaos_smoke.sh`](../scripts/test/pp_node_chaos_smoke.sh); driver `--suite chaos`. Kill client mid-attach; `docker restart`; pause/unpause. In-flight streams need not survive restart. |
-| N-MIX | **Covered** (scaffold) | [`scripts/test/pp_mix_hop_smoke.sh`](https://github.com/people-post/pp-dude/blob/main/scripts/test/pp_mix_hop_smoke.sh): call-hop×2 ∥ N-FANOUT ∥ circuit-cap **M=2**. Combined load stays under N₀=8. Not chaos / cap sweep / soak. Driver `--suite mix`. |
-| N-HARD-FORCE | **Scaffold** | [`docker-compose.hard-lab.yml`](../packaging/pp-node/docker-compose.hard-lab.yml) + [`scripts/test/pp_hard_force_smoke.sh`](https://github.com/people-post/pp-dude/blob/main/scripts/test/pp_hard_force_smoke.sh); driver `--suite hard`. Isolation + circuit + media via hop. |
-| N-HARD-LOSSY | **Scaffold** | [`pp_hard_link_smoke.sh`](https://github.com/people-post/pp-dude/blob/main/scripts/test/pp_hard_link_smoke.sh) `--profile lossy`; driver `--suite hard-w2`. Netem both peer legs; N-HARD-FORCE under impairment; one retry. |
+| N-MIX | **Covered** (scaffold) | `scripts/test/pp_mix_hop_smoke.sh`: call-hop×2 ∥ N-FANOUT ∥ circuit-cap **M=2**. Combined load stays under N₀=8. Not chaos / cap sweep / soak. Driver `--suite mix`. |
+| N-HARD-FORCE | **Scaffold** | [`docker-compose.hard-lab.yml`](../packaging/pp-node/docker-compose.hard-lab.yml) + `scripts/test/pp_hard_force_smoke.sh`; driver `--suite hard`. Isolation + circuit + media via hop. |
+| N-HARD-LOSSY | **Scaffold** | `pp_hard_link_smoke.sh` `--profile lossy`; driver `--suite hard-w2`. Netem both peer legs; N-HARD-FORCE under impairment; one retry. |
 | N-HARD-ASYM | **Scaffold** | `pp_hard_link_smoke.sh --profile asym`; `--suite hard-w2`. Netem peer-a only. |
 | N-HARD-BW | **Scaffold** | `pp_hard_link_smoke.sh --profile bw`; `--suite hard-w2`. `tbf` both legs; B-HARD-CALL under cap. |
-| N-HARD-STALE-ADDR | **Scaffold** | [`pp_hard_disco_smoke.sh`](https://github.com/people-post/pp-dude/blob/main/scripts/test/pp_hard_disco_smoke.sh) `--profile stale-addr`; `--suite hard-w3`. Stale direct fails; hop path with real MA. |
+| N-HARD-STALE-ADDR | **Scaffold** | `pp_hard_disco_smoke.sh` `--profile stale-addr`; `--suite hard-w3`. Stale direct fails; hop path with real MA. |
 | N-HARD-SEED-ONLY | **Scaffold** | `pp_hard_disco_smoke.sh --profile seed-only`; `--suite hard-w3`. Warm-hop + PeerId-only StartBridge. |
-| N-HARD-CGNAT-ISH | **Scaffold** | [`docker-compose.hard-lab-cgnat.yml`](../packaging/pp-node/docker-compose.hard-lab-cgnat.yml) + [`pp_hard_nat_smoke.sh`](https://github.com/people-post/pp-dude/blob/main/scripts/test/pp_hard_nat_smoke.sh); driver `--suite hard-w5`. Dual SNAT; hop public-only; A↛B + hop↛peer-private asserts. |
+| N-HARD-CGNAT-ISH | **Scaffold** | [`docker-compose.hard-lab-cgnat.yml`](../packaging/pp-node/docker-compose.hard-lab-cgnat.yml) + `pp_hard_nat_smoke.sh`; driver `--suite hard-w5`. Dual SNAT; hop public-only; A↛B + hop↛peer-private asserts. |
 | B-HARD-CALL-NAT | **Scaffold** | Phase-1: answerer `--warm-hop --min-rx-frames`; offerer `--via-hop --peer-id-only`. Status port **18628**. |
 | B-HARD-CALL-NAT-PRODUCT / -DIRTY | **Retired** | Probe-local reach copies (`--reach product|bridge`, removed) — replaced by the COLD phases on the product `PeerReachCoordinator`. |
 | B-HARD-CALL-NAT-STACK | **Green target** | Phase-4: `--product-stack` CallUiBackend StartCall/Accept/Leave + real Amp CallStack Wire (no BindTestMediaPath mocks). |
-| B-HARD-GROUP-ADJUST-NAT / -MOVE-NAT | **Green** | Phases 14–15 (V050 gt4/gt5): second hop `hop2` + per-probe gateway blocks. ADJUST: C cannot reach the planned hop → group forms on hop2 (one adjustment). MOVE: D invited mid-call cannot reach hop1 → owner moves A, B, C, D to hop2 once; 4-way per-publisher RX. |
-| B-HARD-GROUP-CALL-NAT | **Green** | Phase-13: 3 product stacks behind 3 symmetric NATs (`peer-c` / `gw-c`); A invites B+C, 2→3 SoftMigrate onto the hop's `media_relay`; probe-enforced per-publisher RX (`--min-rx-streams 2`), guest C leaves, A↔B keep audio. Needs the non-RFC1918 public net (HL006). |
+| B-HARD-GROUP-ADJUST-NAT / -MOVE-NAT | **Green** | Phases 14–15: second hop `hop2` + per-probe gateway blocks. ADJUST: C cannot reach the planned hop → group forms on hop2 (one adjustment). MOVE: D invited mid-call cannot reach hop1 → owner moves A, B, C, D to hop2 once; 4-way per-publisher RX. |
+| B-HARD-GROUP-CALL-NAT | **Green** | Phase-13: 3 product stacks behind 3 symmetric NATs (`peer-c` / `gw-c`); A invites B+C, 2→3 SoftMigrate onto the hop's `media_relay`; probe-enforced per-publisher RX (`--min-rx-streams 2`), guest C leaves, A↔B keep audio. Needs the non-RFC1918 public net. |
 | B-HARD-CALL-NAT-COLD / -COLD-DIRTY / -COLD-AWAIT | **Green** | Phases 5–7: product stack with `--signal-dir` (call control via `/share`, no pre-built peer link) — cold `PeerReachCoordinator` reach; dirty book + forced dial miss; offerer uplink delay for a cold answerer Await. ≥ 100 rx frames both sides. [HARD_LAB.md](../packaging/pp-node/HARD_LAB.md) |
 | hard-w5 default phase | **all** | `circuit+stack+cold+cold-dirty+cold-await+upgrade+punch+flip+mobile+group+group-adjust+group-move+broadcast` |
-| N-HARD-* (other) / N-ADMIT-HARD | **Design** | [HARD_LAB.md](../packaging/pp-node/HARD_LAB.md); [projects/hard-lab/](https://github.com/people-post/pp-dude/tree/main/projects/hard-lab) |
+| N-HARD-* (other) / N-ADMIT-HARD | **Design** | [HARD_LAB.md](../packaging/pp-node/HARD_LAB.md) |
 
 **Routing mode map** (direct / punch / circuit hop / SFU `media_relay` / ConnectFailed teardown → tier): [HARD_LAB.md § Routing mode coverage](../packaging/pp-node/HARD_LAB.md#routing-mode-coverage-success-oracles).
 

@@ -1,15 +1,15 @@
 # The staging relay's certificate 2 (sequence 2, expires_at 0, issued_at 2026-12-04T18:13:30.186Z), for relay id
 #   relay:ptanecM6rEtR0aDrzcaupmlUaVVZGMi_QxYlexCgafs
 # staging's operator set is 1 of 1. It lists two origins: the relay's original API origin and
-# https://api.stg.ppdude.net/api/relay (SIGNED_FORMATS § 3.5, § 7). PP_RELAY_ID_STAGING (CI variable) is that relay id.
+# https://api.stg.ppdude.net/api/relay. PP_RELAY_ID_STAGING (CI variable) is that relay id.
 #
-# Public: a certificate, not a key. Check it with pp-relay-apis' tool (it reads no `#` lines, so pass the text):
+# Public: a certificate, not a key. Check it with the relay operator's tool (it reads no `#` lines, so pass the text):
 #   node scripts/relay-operator.mjs verify --relay-id relay:ptanecM6rEtR0aDrzcaupmlUaVVZGMi_QxYlexCgafs \
 #     --cert "$(grep -v '^#' <pp-node>/config/relay-certs/staging.cert)" \
 #     --origin https://api.stg.ppdude.net/api/relay
 # A new operator set is a new relay id, so this file and PP_RELAY_ID_STAGING change together.
 # Each new certificate (a higher sequence) replaces this file in the next build: it is the floor a fresh install
-# starts from (docs/ops/BUILD.md).
+# starts from.
 AQAAAAAAABeYAAAAAAAAB6sBAQAAAAAAAAehASpZzFgfu0/oepWOUFakkqGmXwYqj4UOrj+rimdw0DMKujq89ocYA1mlR+Mt5Jb9tYoMnP2PcJKRymmhzxWA
 f2h678rOmV1q1QQZz/Cx8fbM6PYoJRtx7d1d6xYCZi8iHsH0sSQtiKpFWjhTMdFd/mkgDpwQ0X4VI9B8TvV+W5POUfvJjWdZIZq826FmHlXRx8EAqMPMFNMJ
 yMe2L+0hKV1tf3q0aKQwULkObw3N1hGJJ6nyI54mvYuoXAw/9TlXPWu/S/CaCa6mSjqxmN8Ajyz/8Y+4aFWXTWTwq0x33HEVirYLm7q03aNQUYs/m+qaaaFl

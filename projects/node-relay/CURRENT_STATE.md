@@ -95,7 +95,7 @@ Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR00
   answers as before (the transition, option C). Invites use core's NR011 codec (the same bytes), and one from a newer
   app answers `relay_upgrade_required`. `registrations.db` is schema 2 (from 1 in place).
 
-- **NR4, the app** (from 2026-12-01; pp-dude, pp-cpp-core): the card's `amp_relays` / `delivery` entries (core
+- **NR4, the app** (from 2026-12-01; the app, pp-cpp-core): the card's `amp_relays` / `delivery` entries (core
   v0.6.0); the app's relay calls over Amp, a node relay's identity checked first (its certificate must serve Amp and
   certify the PeerId dialled), and a held `watch` that keeps its link warm (pp-specs AMP.md: Amp evicts a cold link
   silent 5 s). The node relay link `pp-relay-v1:` (pp-specs LINK.md; Hongwei chose it over a `pp-relay://` URI,
@@ -112,8 +112,7 @@ Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR00
 
 **Later, by design (NR011):** offers to anyone, payment through the pricing project, org accounts and delegation.
 
-**Order with capability-repos:** pp-specs (its CR025 step 2) first, because the protocol and vectors live there; the
-edition is built in this repository, where pp-node is; capability-repos' P4 moves pp-node into its own repo, pp-node (CR027, CR028), with the edition, once the
-mailbox works.
+**Order:** pp-specs first, because the protocol and vectors live there; the edition is built where pp-node is, in
+this repository.
 
 **Next:** NR4, the app: adding our node relay, sending first / all, invites; and the mailbox's load level with pp-cpp-mesh's next pin. The relay's store's schema (2) can change freely until pp-node-plus's first release (NR5).

@@ -123,7 +123,7 @@ const char* EnvOrEmpty(const char* name) {
 void PrintUsage(const char* argv0) {
   std::cerr << "Usage: " << argv0 << " [options]\n"
             << "\n"
-            << "Headless Brief mesh node (N011). Always Node.\n"
+            << "Headless mesh node. Always Node.\n"
             << "Certify its relay (pp-node-plus): " << argv0 << " operator --help\n"
             << "This build: " << kEdition << ", services: " << JoinNames(SplitNames(PP_NODE_SERVICE_NAMES))
             << " (projects/node-relay NR001)\n"
@@ -389,7 +389,7 @@ void ShutdownNode(pp::node::NodeBootstrapResult& boot) {
 }
 
 /**
- * The node's relay identity (multi-relay MR007, MR008; SIGNED_FORMATS § 3): the relay it registers at is expected to
+ * The node's relay identity (pp-specs contracts/relay/CERTIFICATE_V2.md): the relay it registers at is expected to
  * prove `registration.relay_id` (PP_NODE_REGISTRATION_RELAY_ID; the compiled prod relay's with the compiled URL, whose
  * build certificate is the floor), kept in `relay_pins.json` in its data directory with the highest certificate seen
  * (`relay-identity`, `client-compat`, the build): its transport key's PeerId is the audience. With none named a
@@ -422,7 +422,7 @@ std::shared_ptr<pp::node::RelayPins> OpenNodeRelayPins(const pp::node::NodeBoots
   }
   if (const std::string problem = pp::node::NodeRegistrationIdProblem(registration, pp::node::kDeveloperRelaysAllowed);
       !problem.empty()) {
-    // MR008 item 5: a release build signs nothing for a relay its address names no relay id for (no registration,
+    // A release build signs nothing for a relay its address names no relay id for (no registration,
     // no heartbeat); the mesh keeps running.
     pp::node::logging::getLogger("pp-node").error << problem;
   } else if (registration.relay_id.empty()) {
@@ -438,7 +438,7 @@ std::shared_ptr<pp::node::RelayPins> OpenNodeRelayPins(const pp::node::NodeBoots
     pp::node::logging::getLogger("pp-node").error << "registration.relay_id not used: " << expected.error().message;
   } else if (registration.relay_id == pp::node::CompiledDefaultRelayId() &&
              *pp::node::CompiledDefaultRelayCertificate() != '\0') {
-    // The build's certificate for the compiled prod relay: the floor, so the node signs offline at start (Q10).
+    // The build's certificate for the compiled prod relay: the floor, so the node signs offline at start.
     (void)pins->OfferCertificate(*relay_id, pp::node::CompiledDefaultRelayCertificate(), "the build");
   }
   return pins;
@@ -498,12 +498,12 @@ pp::node::NodeHeartbeatDeps MakeHeartbeatDeps(pp::node::NodeBootstrapResult& boo
 
 constexpr std::chrono::steady_clock::duration kPublishRetryInitial = std::chrono::seconds(10);
 constexpr std::chrono::steady_clock::duration kPublishRetryMax = std::chrono::minutes(5);
-/** After a refusal asking again will not change (T17): the registration is tried again once a day. */
+/** After a refusal asking again will not change: the registration is tried again once a day. */
 constexpr std::chrono::steady_clock::duration kPublishRetryRefused = std::chrono::hours(24);
 
 /**
  * The wait before the next registration try after `error`: once a day after a permanent refusal (426, a relay older
- * than this node, another identity; T17), else 10 s doubling to 5 min (`first`: the delay itself, not yet doubled).
+ * than this node, another identity), else 10 s doubling to 5 min (`first`: the delay itself, not yet doubled).
  */
 std::chrono::steady_clock::duration NextPublishRetryDelay(const std::chrono::steady_clock::duration delay,
                                                           const pp::node::Error& error, const bool first) {
@@ -524,9 +524,9 @@ void NotePublishFailure(pp::node::logging::Logger& log, const char* what, const 
 }
 
 /**
- * The relay's client-compat, read for its node floor (A2); none without a registration URL. Its certificate
- * (`relay_certificate_b64`) is offered to the pins for the relay id the node names (SIGNED_FORMATS § 3.4: a channel
- * the highest is kept from).
+ * The relay's client-compat, read for its node floor; none without a registration URL. Its certificate
+ * (`relay_certificate_b64`) is offered to the pins for the relay id the node names (one more
+ * channel the highest is kept from).
  */
 pp::node::NodeCompatFloor MakeNodeCompatFloor(const pp::node::NodeBootstrapResult& boot,
                                               std::shared_ptr<pp::node::RelayPins> pins) {
@@ -562,7 +562,7 @@ pp::node::StatusHttpSnapshot MakeSnapshot(pp::node::NodeBootstrapResult& boot) {
     } else {
       snap.listen_multiaddr = boot.mesh->AmpListenMultiaddr();
     }
-    // The mesh's host methods (pp-cpp-mesh v11.2; pp-dude CR031 step 7c), each safe while Amp is down.
+    // The mesh's host methods (pp-cpp-mesh v11.2), each safe while Amp is down.
     snap.peer_id = boot.mesh->LocalPeerId(); // empty while down: /status leaves peer_id out
     const pp::node::mesh::MeshServing serving = boot.mesh->Serving();
     snap.circuit_relay = serving.circuit_relay;
@@ -713,7 +713,7 @@ int main(int argc, char** argv) {
   std::signal(SIGINT, OnSignal);
   std::signal(SIGTERM, OnSignal);
 
-  // Which build this is, so a node's log names it (release-compatibility "A build says what it is"). Local only:
+  // Which build this is, so a node's log names it. Local only:
   // the relay still gets node_version alone (frozen wire).
   g_services = SplitNames(PP_NODE_SERVICE_NAMES);
   root.info << "pp-node.build edition=" << kEdition << " services=" << JoinNames(g_services)
@@ -771,10 +771,10 @@ int main(int argc, char** argv) {
   const std::shared_ptr<pp::node::RelayPins> relay_pins = OpenNodeRelayPins(*boot);
   const std::shared_ptr<pp::node::IRelayAudience> relay_audience =
       relay_pins->AudienceFor(boot->config.registration.base_url);
-  // Operator metrics for /metrics (node-monitoring); goes before the mesh stops.
+  // Operator metrics for /metrics; goes before the mesh stops.
   pp::node::ScopedMetricsCollector node_metrics = pp::node::RegisterNodeMetrics(*boot);
   // Heartbeat runs only where the operator turned it on and this node publishes itself to a mesh directory
-  // (opt-in: it tells the directory when the node is up and from where — privacy P011).
+  // (opt-in: it tells the directory when the node is up and from where).
   std::optional<pp::node::NodeHeartbeat> heartbeat;
   if (boot->config.mesh.mesh_publish && boot->config.mesh.mesh_heartbeat &&
       !boot->config.registration.base_url.empty()) {
@@ -817,7 +817,7 @@ int main(int argc, char** argv) {
       };
     }
     // State control steers the node: loopback binds only. Draining (or retiring) makes every service take nothing new
-    // and say so in its replies (p2p-mesh N033), heartbeat or not; with one, the directory hears it too.
+    // and say so in its replies, so clients go elsewhere; heartbeat or not; with one, the directory hears it too.
     if (pp::node::IsLoopbackStatusBindHost(bind->host)) {
       pp::node::NodeHeartbeat* hb = heartbeat ? &*heartbeat : nullptr;
       actions.set_state = [hb, boot_ptr](const std::string& state) {
@@ -868,11 +868,11 @@ int main(int argc, char** argv) {
   auto schedule_probe = [&]() { boot->mesh->StartReachabilityProbe(/*try_upnp_first=*/false); };
   schedule_probe();
 
-  // The relay's node floor (A2): below it, no registration and no heartbeat there (one ERROR); the mesh runs on.
+  // The relay's node floor: below it, no registration and no heartbeat there (one ERROR); the mesh runs on.
   pp::node::NodeCompatFloor node_floor = MakeNodeCompatFloor(*boot, relay_pins);
   bool relay_calls_allowed = node_floor.RelayCallsAllowed();
 
-  // Publish/renew mesh_node listing when advertise multiaddrs configured (N027); a failed first
+  // Publish/renew mesh_node listing when advertise multiaddrs configured; a failed first
   // publish is retried with backoff below until the node is registered.
   std::chrono::steady_clock::duration publish_retry_delay = kPublishRetryInitial;
   auto publish_retry_due = std::chrono::steady_clock::now();

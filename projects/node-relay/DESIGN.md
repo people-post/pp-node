@@ -2,12 +2,7 @@
 
 **Status:** Accepted (Hongwei, 2026-11-25 and 2026-11-27): NR001–NR011. No code.  
 **Date:** 2026-11-27  
-**Related:** [p2p-mesh N017](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/DECISIONS.md#n017--split-n4-media-sfu-first-message-relay-separate-pricing-later),
-[N032](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/DECISIONS.md#n032--node-versions-claims-only-exclude-verification-promotes),
-[N033](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/DECISIONS.md#n033--nodes-say-how-busy-they-are-per-service-clients-act-on-the-level),
-[multi-relay](https://github.com/people-post/pp-dude/blob/main/projects/multi-relay/DESIGN.md), [release-compatibility SIGNED_FORMATS](https://github.com/people-post/pp-dude/blob/main/projects/release-compatibility/SIGNED_FORMATS.md)
-(§ 2.8 signed calls, § 3 the relay certificate), [capability-repos](https://github.com/people-post/pp-dude/blob/main/projects/capability-repos/DESIGN.md) (CR025 pp-specs, P4),
-[L4_PROTOCOL_KINDS](https://github.com/people-post/pp-dude/blob/main/docs/contracts/L4_PROTOCOL_KINDS.md)
+**Related:** the relay protocol, pp-specs [`contracts/relay/`](https://github.com/people-post/pp-specs/tree/main/contracts/relay)
 
 ## Why
 
@@ -18,11 +13,10 @@ relay is an HTTPS service on a server.
 ## Today
 
 A message goes directly over Amp when both ends are online (`/pp/rpc/chat/1.0.0`). Otherwise it goes, sealed, to the
-recipient's relays in the order of its card's `relays`, **to the first that takes it**
-([SERVICE_ENDPOINTS § Sending by the list](https://github.com/people-post/pp-dude/blob/main/docs/contracts/SERVICE_ENDPOINTS.md#sending-by-the-list)). A
+recipient's relays in the order of its card's `relays`, **to the first that takes it**. A
 contact's send carries the recipient's grant; a stranger's pays the recipient's floor or uses a small free quota. Each
 device polls each relay with its own cursor, and the relay's push wakes a phone. A relay is an operator set with a
-relay id and a certificate binding its transport key and its `https://` origins (SIGNED_FORMATS § 3). A message that
+relay id and a certificate binding its transport key and its `https://` origins (pp-specs `contracts/relay/CERTIFICATE_V2.md`). A message that
 arrives twice is dropped by its id (`RelayReceivePipeline`, `BenignDuplicate`).
 
 ## The shape
@@ -39,17 +33,16 @@ arrives twice is dropped by its id (`RelayReceivePipeline`, `BenignDuplicate`).
 
 ### 1. Two tiers: a second build, not a plugin (NR001)
 
-`pp-node-plus` is built from the same commit, at the same version (pp-node's line, RC016), with its own image. It adds
+`pp-node-plus` is built from the same commit, at the same version (pp-node's line), with its own image. It adds
 the add-on capabilities, the services that keep data or act for accounts; the message relay is the first. The default
 `pp-node` links none of them, and CI checks both that and the default image's size. The ledger role stays in the core,
 off unless asked. No runtime plugin (C++ has no stable binary interface) and no separate repo (pin skew, hook drift, release
-lag): the edition lives where pp-node lives, in this repository today and in its own repo, pp-node, once capability-repos' P4 (CR027, CR028)
-moves it.
+lag): the edition lives where pp-node lives, in this repository.
 
 ### 2. One protocol, two bindings (NR002)
 
 The relay's calls are already defined by their signed bytes, with the relay's transport PeerId as the audience
-(SIGNED_FORMATS § 2.8):
+(pp-specs `contracts/relay/PROTOCOL.md` § Signed calls):
 
 ```
 "pp-browser:relay-api" 00 ‖ u8 4 ‖ LenUtf8 audience ‖ u8 op ‖ i64 timestamp ‖ …the op's fields… ‖ ext area
@@ -72,14 +65,13 @@ serves both bindings.
 ### 3. A node relay is a relay (NR003)
 
 It has its own operator set (1 of 1 for a person's node), relay id and certificate, made with the operator tools
-([pp-ledger-apps operator app](https://github.com/people-post/pp-ledger-apps/blob/main/projects/operator-app/DESIGN.md)
-or the relay's tool). Registration, grants, the stranger rules, polling with a cursor and `clear` are the relay
+(an operator app or the relay's tool). Registration, grants, the stranger rules, polling with a cursor and `clear` are the relay
 protocol's, unchanged. Who may register is by invite (below, NR008).
 
 ### 4. Listing and reaching a relay that has no `https://` address (NR004, NR005)
 
 - **The card:** `relays` entries must be `https://` URLs, and a card breaking that bound is refused whole by apps and
-  relays (MR004). So Amp relays go in a **non-critical extension entry**, `amp_relays: [{relay_id, hints}]`, beside
+  relays. So Amp relays go in a **non-critical extension entry**, `amp_relays: [{relay_id, hints}]`, beside
   `relays`. Apps and relays before it skip it (NR004).
 - **The certificate:** version 1 needs 1–4 `https://` origins. **Version 2** may have none when it declares the Amp
   binding; its bindings are a signed field. Only apps that read `amp_relays` ever fetch one, so no older reader meets
@@ -106,7 +98,7 @@ dropped by message id. Once the push gateway exists, an account may list Amp rel
 
 Every mailbox limit is a setting with a default: records kept 7 days (a sender's shorter `ttl_s` tier sooner); 1,000
 records and 16 MiB per account; a node-wide budget from `mesh.capacity`. A full relay answers `busy` and its load level
-says so (N033). The relay reports its limits in `relay-identity`, so a recipient's app can show how long its relay keeps
+says so. The relay reports its limits in `relay-identity`, so a recipient's app can show how long its relay keeps
 mail.
 
 ### 7. Files (NR010)
@@ -159,7 +151,7 @@ The privacy project states it before the card entry ships, with what an operator
 ## Compatibility
 
 All additive under the range rule: a non-critical card entry, a certificate version only `amp_relays` readers fetch, a
-new `rpc` protocol, the edition's feature claim (`relay` in N032's `features`). The HTTPS binding and its relays are
+new `rpc` protocol, the edition's feature claim (`relay` in the node's `features`). The HTTPS binding and its relays are
 unchanged.
 
 ## Not in this project

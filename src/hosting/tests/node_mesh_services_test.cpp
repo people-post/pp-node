@@ -45,7 +45,7 @@ TEST(NodeMeshServicesTest, ClientHostsNothing) {
   EXPECT_FALSE(cfg.services.directory);
 }
 
-// A node hosts relays / DHT per capability and always serves the directory twin (N029 nd4).
+// A node hosts relays / DHT per capability and always serves the directory twin.
 TEST(NodeMeshServicesTest, NodeHostsPerCapabilityAndDirectory) {
   MeshConfig mesh = AllCapabilities();
   mesh.capabilities.media_relay = false;
@@ -77,7 +77,7 @@ TEST(NodeMeshServicesTest, TheOperatorsLimitsReachTheHost) {
   EXPECT_EQ(cfg.role, mesh::MeshHostConfig{}.role) << "the caller says the role";
 }
 
-// Query peers: directory rows first (N027 L1), then bootstrap seeds, deduped by PeerId.
+// Query peers: directory rows first, then bootstrap seeds, deduped by PeerId.
 TEST(NodeMeshServicesTest, QueryPeersDirectoryFirstDeduped) {
   mesh::MeshDirectoryNode a;
   a.peer_id = "QmDirA";

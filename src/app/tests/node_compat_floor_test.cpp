@@ -13,7 +13,7 @@ using namespace ::pp::core;
 namespace pp::node {
 namespace {
 
-// A2 (SERVICE_ENDPOINTS § Client compatibility, pp-node): below the relay's min_node_version the node stops asking
+// Below the relay's min_node_version the node stops asking
 // the relay (no registration, no heartbeat) and keeps its mesh; read at start and once a day; fail open.
 
 struct Relay {

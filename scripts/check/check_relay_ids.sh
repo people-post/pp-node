@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
-# The org relays' ids and certificates a build ships beside their origins (release-compatibility SIGNED_FORMATS § 3.3,
-# § 3.5: a relay address is its origin and its relay id; the build's certificate is the floor a fresh install starts
-# from). Reads PP_API_URL_STAGING / PP_API_URL_DEV and PP_RELAY_ID_PROD / _STAGING / _DEV from the environment, and
+# The org relays' ids and certificates a build ships beside their origins (a relay address is its origin and its relay
+# id; the build's certificate is the floor a fresh install starts from). Reads PP_API_URL_STAGING / PP_API_URL_DEV and PP_RELAY_ID_PROD / _STAGING / _DEV from the environment, and
 # the certificate files config/relay-certs/prod.cert / staging.cert / dev.cert (PP_RELAY_CERT_FILE_PROD / _STAGING /
-# _DEV override the paths). The environments are dev, staging and prod (release-compatibility RC009, RC021).
+# _DEV override the paths). The environments are dev, staging and prod.
 #
-# A tester build (PP_TESTER_BUILD=ON, release-compatibility RC022: an internal TestFlight upload) compiles no prod: prod
+# A tester build (PP_TESTER_BUILD=ON: an internal TestFlight upload) compiles no prod: prod
 # is not checked, and a set PP_API_URL_PROD, or a PP_RELAY_ID_PROD other than empty or pending, fails in every mode (CMake
 # would refuse that build).
 #
@@ -24,7 +23,7 @@
 # In both modes a certificate of another relay id fails: a relay id and a certificate that are both set but disagree
 # are never intended (the file and the variable were not changed together), and the app would drop that floor with
 # only a log warning. The check reads the founding operator set from the certificate and hashes it to its relay id
-# (SIGNED_FORMATS § 3.1); it does not verify signatures (the app does, and pp-relay-apis' `relay-operator.mjs verify`).
+# (pp-specs contracts/relay/CERTIFICATE_V2.md); it does not verify signatures (the app does, and the relay operator's tool).
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -41,7 +40,7 @@ certificate_text() {
   grep -v '^[[:space:]]*#' "${file}" | tr -d '[:space:]'
 }
 
-# The relay id a certificate is of (SIGNED_FORMATS § 3.1): BLAKE2b-256("pp-browser:relay-id" 00 ‖ u8 1 ‖ founding
+# The relay id a certificate is of: BLAKE2b-256("pp-browser:relay-id" 00 ‖ u8 1 ‖ founding
 # set), the founding set being the first LenBytes (u64 big-endian length) of the body. The blob must also end where
 # its signatures do (a copy cut short). Prints the id, or prints a reason and exits 1 when the blob is not a version-1
 # certificate this check can read.
@@ -110,7 +109,7 @@ check() {
     [[ -n "${line}" ]] && problems+=("${line}")
   done < <(
     if [[ "$(printf '%s' "${PP_TESTER_BUILD:-OFF}" | tr '[:lower:]' '[:upper:]')" == ON ]]; then
-      # A tester build has no prod (RC022): nothing of prod's to check, and nothing of prod's may be passed.
+      # A tester build has no prod: nothing of prod's to check, and nothing of prod's may be passed.
       if [[ -n "${PP_API_URL_PROD:-}" ]]; then
         echo "fatal: PP_TESTER_BUILD is ON but PP_API_URL_PROD is set: a tester build compiles no prod origin"
       fi
@@ -120,7 +119,7 @@ check() {
     else
       check_env PROD "${PP_RELAY_ID_PROD:-pending}" "${PP_RELAY_CERT_FILE_PROD:-${root}/config/relay-certs/prod.cert}"
     fi
-    # Staging and dev only where the build compiles their origin (a store build ships prod only, RC015).
+    # Staging and dev only where the build compiles their origin (a store build ships prod only).
     if [[ -n "${PP_API_URL_STAGING:-}" ]]; then
       check_env STAGING "${PP_RELAY_ID_STAGING:-pending}" \
         "${PP_RELAY_CERT_FILE_STAGING:-${root}/config/relay-certs/staging.cert}"
@@ -159,7 +158,7 @@ pp_specs_vectors() {
 }
 
 self_test() {
-  # Real certificates from the frozen vectors (SIGNED_FORMATS § 6): certificate 1 of the vectors' relay, wrapped and
+  # Real certificates from pp-specs' frozen vectors: certificate 1 of the vectors' relay, wrapped and
   # commented as a .cert file is; another relay's; a version this build does not read; a truncated one.
   local good="relay:lelZMZgWuhoMQTvLLUT1C5qlJBPX66oxOLzIT_VsEs4" failures=0 dir
   local vectors
@@ -238,7 +237,7 @@ PY_VECTORS
   expect 1 release UNSET good.cert STAGING "${staging}" "${good}" good.cert DEV "${dev}" "${good}" good.cert
   expect 0 dogfood UNSET pending.cert STAGING "${staging}" "" pending.cert DEV "${dev}" UNSET missing.cert
   expect 1 dogfood UNSET pending.cert STAGING "${staging}" "" pending.cert DEV "${dev}" "${good}" other.cert
-  # A tester build (RC022): prod is not checked (no id, no certificate needed), and anything of prod's passed fails.
+  # A tester build: prod is not checked (no id, no certificate needed), and anything of prod's passed fails.
   tester=ON
   expect 0 release UNSET missing.cert STAGING "${staging}" "${good}" good.cert DEV "${dev}" "${good}" good.cert
   expect 0 release pending pending.cert STAGING "${staging}" "${good}" good.cert

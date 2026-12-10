@@ -16,7 +16,7 @@ mailbox first (`mailbox`; [node-services SV007](../node-services/DECISIONS.md#sv
 build either binary with another (`-DPP_NODE_SERVICES=…`, `-DPP_NODE_PLUS_SERVICES=…`; `cmake/PpNodeServices.cmake`).
 - **`pp-node`, the core:** what every node needs. It helps the mesh (circuit and media relay, DHT, directory) and holds
   nothing for anyone. The ledger role is core, essential for the greater good; it runs only when asked
-  (`--ledger-role`), so an operator can leave it off, and a set without `ledger` (or `PP_BROWSER_WITH_LEDGER=OFF`)
+  (`--ledger-role`), so an operator can leave it off, and a set without `ledger` (or `PP_WITH_LEDGER=OFF`)
   builds without it.
 - **`pp-node-plus`, the add-ons:** pp-node plus every **add-on service**, a service that keeps data or acts for
   accounts and that an owner offers (admission, offers, limits, a privacy statement: NR007, NR008, NR011). The message
@@ -30,7 +30,7 @@ build either binary with another (`-DPP_NODE_SERVICES=…`, `-DPP_NODE_PLUS_SERV
   binaries, images and releases; an operator turns off what they don't want.
 - **A tier is a build decision only.** Nothing on the wire, in a record, on disk, in the config or in a metric names
   it: clients find a service by what a node advertises (its protocols, its directory row), never by its build, and
-  `/status`'s `edition` is for operators. A service's code is in its own namespace (`pbr::<service>`), and its library
+  `/status`'s `edition` is for operators. A service's code is in its own namespace (`pp::node::<service>`), and its library
   defines `PP_NODE_HAS_<SERVICE>`, which starts it in whichever build links it. Moving a service between the tiers is
   moving its name between the two presets in `cmake/PpNodeServices.cmake`. What a move still costs is operational: core →
   plus takes the service away from default nodes at the next node release (release notes, and one release in which the
@@ -49,7 +49,7 @@ build either binary with another (`-DPP_NODE_SERVICES=…`, `-DPP_NODE_PLUS_SERV
      `/status` lists them as `dormant`. Clients see a dormant relay as a relay that is down (NR006 sends elsewhere).
   4. Asking for a service the build lacks fails the start, as `--ledger-role` does in a build without the ledger. A
      config section with no explicit ask is ignored with one log line, so one config works across builds.
-- Both presets come from the same commit, on the same version line (RC016), each with its own image. The default
+- Both presets come from the same commit, on the same version line, each with its own image. The default
   `pp-node` links no add-on; CI checks that, and the default image's size.
 - A third build only if an add-on's dependencies, size or security surface are of a different order from the others',
   so that operators who want the light add-ons would otherwise carry it (LLM inference, a full chain node). None is
@@ -93,7 +93,7 @@ calls with their rules (registration, grants, strangers, cursors, `clear`). No s
 **Status:** Accepted (Hongwei, 2026-11-27)  
 **Decision:** The account card lists relays without an `https://` address in a non-critical extension entry
 `amp_relays: [{relay_id, hints}]`, beside `relays`, under the same count bounds.  
-**Rationale:** `relays` entries must be `https://` URLs and a card breaking a bound is refused whole (MR004), by every
+**Rationale:** `relays` entries must be `https://` URLs and a card breaking a bound is refused whole, by every
 app and relay in the range; a non-critical entry is skipped by all of them.  
 **Alternatives:** New `relays` entry forms (cards refused whole by older apps and relays); a new card version (every
 reader in the range would need it first).
@@ -117,8 +117,8 @@ read `amp_relays` fetch an Amp relay's certificate, so no reader in the range me
 to the first healthy relay of `amp_relays`. A failed Amp deposit never fails the send. Once the push gateway exists, an
 account may list Amp relays only, and then they are sent to as `relays` are.  
 **Rationale:** Sending stops at the first relay that takes a message, so an Amp relay first in line would take the
-`https://` relay's place, and with it phone wake-ups and the durable copy (N017: peer relays "may never be the
-default").  
+`https://` relay's place, and with it phone wake-ups and the durable copy (peer relays may never be the
+default).  
 **Alternatives:** One ordered list for both (phones stop waking when the node relay comes first); Amp relays as a
 fallback only (they would rarely get mail, and a home group would gain nothing while the org relay is up).
 
@@ -136,7 +136,7 @@ records and 16 MiB per account; a node-wide budget from `mesh.capacity` (*as bui
 (a node never keeps mail for accounts unasked, whichever build it is). Its store keeps metadata (who sent to whom,
 streams, times) plain, as the HTTPS relay's database does, in a folder only the node's user can read; bodies are
 sealed end to end, and the privacy statement says what an operator's disk holds. Past a limit the relay answers `busy`,
-with the service's load level (N033). The relay reports its limits in its `relay-identity` answer, so a recipient's app
+with the service's load level. The relay reports its limits in its `relay-identity` answer, so a recipient's app
 can say how long its relay keeps mail and a sender's knows what to expect.  
 **Rationale:** The `https://` copy carries durability under the default delivery (NR006), so a node relay can stay small
 enough for a Raspberry Pi and cheap enough to volunteer; an operator with room, or a group relying on it, raises them.  
@@ -148,7 +148,7 @@ keyed hashes (more code; the running relay sees what it serves anyway).
 ## NR008 — Admission by invite
 
 **Date:** 2026-11-27  
-**Status:** Accepted (Hongwei, 2026-11-27, over several rounds). Generalized by [pp-browser profile-model PM014](https://github.com/people-post/pp-dude/blob/main/projects/profile-model/DECISIONS.md#pm014--providers-run-services-an-account-registers-once-per-provider) (2026-11-29): admission is the **provider's**, not the relay's — the invite admits an account to the provider, whose registration (a receipt signed with its authority) every service of that provider accepts; the relay is one of its services.  
+**Status:** Accepted (Hongwei, 2026-11-27, over several rounds). Generalized on 2026-11-29: admission is the **provider's**, not the relay's — the invite admits an account to the provider, whose registration (a receipt signed with its authority) every service of that provider accepts; the relay is one of its services.  
 **Decision:** A node relay registers an account only with an **invite**: a record signed with the owner's authority
 (NR011) — `relay_id`, owner, invitee account, `issued_at`, `expires_at`, extension area — checked by the relay against
 its owner's key.
@@ -186,7 +186,7 @@ setting. Apps before the entry send as under `first`.
 recipient cannot reach it but could reach another. A recipient whose access changes (networks that block some hosts
 at times, UDP blocked at work or in hotels, a home node unreachable from outside) is better served by `all`, where any
 one reachable relay delivers. The recipient knows its own networks, so it chooses. The cost is bounded: at most 4
-`https://` relays (MR004) and the Amp relays, small records only (files are apart, NR010); duplicates are dropped by
+`https://` relays and the Amp relays, small records only (files are apart, NR010); duplicates are dropped by
 message id; a stranger's price and quota are counted once.  
 **Alternatives:** Always `all` (more copies and relay work for everyone who does not need it); the sender chooses (it
 does not know the recipient's networks). Later, the app may suggest `all` when one of the account's relays is often
@@ -212,11 +212,11 @@ node relays' `files` service, and later content-addressed references that name s
 ## NR011 — Ownership and offers, ready for org accounts
 
 **Date:** 2026-11-27  
-**Status:** Accepted (Hongwei, 2026-11-27). Its provider is the one [pp-browser profile-model PM014](https://github.com/people-post/pp-dude/blob/main/projects/profile-model/DECISIONS.md#pm014--providers-run-services-an-account-registers-once-per-provider) names (2026-11-29): someone running services under one authority, the relay one of them.  
+**Status:** Accepted (Hongwei, 2026-11-27). Its provider (2026-11-29): someone running services under one authority, the relay one of them.  
 **Decision:**
 - **Ownership, proven both ways.** The owner's account card lists its relays (a non-critical entry), and the relay's
   certificate names its owner (a signed extension entry). Each side signs its half. The relay's operator key stays apart
-  from the owner's account key (one key per job, as pp-ledger-apps' OP004).
+  from the owner's account key (one key per job).
 - **The offer.** Under the owner's account, signed with its authority: the relay, who may ask (friends only for now;
   anyone later), the limits (NR007), and the price in `pp_credit` minor units (always 0 now; the field exists from the
   start, as the pricing project's currency). A paid subscription later is a payment promise whose `service_ref` names
@@ -247,14 +247,14 @@ in docs/CONFIGURATION.md § Certifying the relay
 **Decision:** A pp-node-plus relay proves who it is with a version 2 certificate (pp-specs CERTIFICATE_V2.md) its
 operator set signs for its keys. Three commands, run with the node stopped and its PIN as for a start:
 - **`pp-node operator request [--out <file>]`**: the relay's public keys (the node's identity key as the transport key,
-  and the relay's signing key, made once in `<profile dir>/relay/signing.seed`, 0600), for whoever signs: the operator
-  app (pp-ledger-apps), or any tool that reads the file.
+  and the relay's signing key, made once in `<profile dir>/relay/signing.seed`, 0600), for whoever signs: an operator
+  app, or any tool that reads the file.
 - **`pp-node operator install <file> [--new-relay-id]`**: checks a certificate as the node does at start (version 2,
   this node's key, the Amp binding), never below the one installed nor another at its sequence, another relay id only
   when asked; then writes it, whole, as `<profile dir>/relay/relay.cert`, the default of `node.relay.certificate`.
 - **`pp-node operator self-certify --operator-key <file> [--new-relay-id]`**: one person, one key: the next
-  certificate of a 1-of-1 relay, signed by the key in `<file>` (made the first time, in pp-relay-apis'
-  `relay-operator.mjs` key format), then installed. The key file is refused inside the node's data folder, and the
+  certificate of a 1-of-1 relay, signed by the key in `<file>` (made the first time, in the operator key format of
+  pp-specs `contracts/relay/OPERATOR_FILES.md`), then installed. The key file is refused inside the node's data folder, and the
   command says to move it off the machine.
 
 The request, key and certificate files are pp-specs `contracts/relay/OPERATOR_FILES.md`, so the shell and the app
