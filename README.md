@@ -2,8 +2,7 @@
 
 The headless node of the [People Post](https://github.com/people-post) mesh: seeds, parking, circuits and media relay,
 the DHT, a pp-ledger role when asked, and — in **pp-node-plus** — the add-on services (the message relay first).
-It left [pp-dude](https://github.com/people-post/pp-dude) with its history
-([capability-repos CR027, CR028](https://github.com/people-post/pp-dude/blob/main/projects/capability-repos/DECISIONS.md)).
+It is also a library (`lib-v*` tags) an app pins to help the mesh.
 
 | Path | What |
 |------|------|
@@ -17,7 +16,7 @@ The capabilities it builds on — base, product, people, net — are
 [pp-cpp-core](https://github.com/people-post/pp-cpp-core)'s, at the tag [`cmake/PpPins.cmake`](cmake/PpPins.cmake) pins
 with the other people-post libraries. The `node` capability (what a node hosts) is this repo's since core v3.0.0, and
 the mesh and Amp are added here ([`cmake/PpCppMesh.cmake`](cmake/PpCppMesh.cmake),
-[`cmake/PpCppAmp.cmake`](cmake/PpCppAmp.cmake); pp-dude capability-repos CR031 step 7). A node's services are chosen at compile time
+[`cmake/PpCppAmp.cmake`](cmake/PpCppAmp.cmake)). A node's services are chosen at compile time
 ([`cmake/PpNodeServices.cmake`](cmake/PpNodeServices.cmake)): the presets `node` (`ledger`) and `plus` (`ledger`,
 `relay`, `mailbox`), or any set.
 
@@ -34,9 +33,9 @@ ctest --test-dir build
 The binaries are under `build/src/app/node`. `-DPP_CPP_CORE_SOURCE_DIR=<checkout>` (or `-DPP_SIBLINGS_DIR=..`) builds
 with a local pp-cpp-core or library. A packaged build and its image: `scripts/platform/pp_node_package_linux.sh all`.
 On Windows, `-DPP_NODE_BUILD_APPS=OFF` builds the capabilities (relay, mailbox, ledger) and their tests only, as
-pp-dude builds them there.
+an app builds them there.
 
-pp-browser pins this repo and builds pp-node from it (its app lab runs pp-node beside the app).
+An app that pins this repo can build pp-node from it (its lab runs pp-node beside the app).
 
 ## Contributing
 

@@ -45,7 +45,7 @@ void CollectProcess(MetricsRegistry& r, const std::chrono::steady_clock::time_po
 }
 
 /**
- * Shipped L4 protocol ids (L4_PROTOCOL_KINDS.md) → metric label. Peers pick the ids they open, so
+ * Shipped L4 protocol ids → metric label. Peers pick the ids they open, so
  * anything else is `other`: the label set stays fixed.
  */
 const std::vector<MetricLabelKey> kChannelProtocolLabels = {
@@ -72,7 +72,7 @@ void CollectChannels(MetricsRegistry& r, const std::unordered_map<std::string, s
 }
 
 /**
- * Everything from one operator snapshot (pp-cpp-mesh v11.2, pp-dude CR031 step 7b): no Amp, relay server or DHT
+ * Everything from one operator snapshot (pp-cpp-mesh v11.2): no Amp, relay server or DHT
  * pointer. The scrape runs on the status HTTP thread, never on the io lane, as OperatorSnapshot asks. While Amp is down
  * the snapshot is empty: the services read 0 and the reachability `unknown` (the engine a stopped mesh keeps is a fresh
  * one, so that is what the old read gave too), and the Amp series are not updated.

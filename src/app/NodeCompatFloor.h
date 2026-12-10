@@ -11,8 +11,7 @@ namespace pp::node {
 using namespace ::pp::core;
 
 /**
- * pp-node's reading of its relay's `client-compat` node floor (`min_node_version`; release-compatibility A2, RC018
- * part 1 item 4). Below the floor the relay answers this node's registration and heartbeats `426`, so the node stops
+ * pp-node's reading of its relay's `client-compat` node floor (`min_node_version`). Below the floor the relay answers this node's registration and heartbeats `426`, so the node stops
  * asking it — no registration, no heartbeat — and says so in one clear ERROR; the mesh services keep running (peers
  * that reach it directly are still served, and a supervisor does not restart it in a loop), until it is upgraded or
  * the floor is lowered. Read at start-up and again once a day (kRecheckMs); a fetch that fails keeps what was read

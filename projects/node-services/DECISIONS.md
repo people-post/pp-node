@@ -14,7 +14,7 @@ rule holds for every service in the catalogue: core `pp-node` keeps the mesh ser
 and the ledger role; anything that keeps data or acts for accounts (mailbox, files, personal store, community
 sequencer, hosting, indexes, keepers, delegates, watchtowers) is a `pp-node-plus` add-on, its own capability, off by
 default, offered by its owner. A plus node may hold account lockers; core pp-node still holds none (node-services
-NS005, amending pp-browser multi-device-account M023 §6 for plus).  
+NS005, amending for plus the earlier rule that kept lockers off pp-node).  
 **Rationale:** Operators who choose to keep data take on its duties; every other node stays wipeable and small.
 
 ## SV002 — Every service fills in one form
@@ -42,7 +42,7 @@ rather than designed again.
 **Status:** Accepted (Hongwei, 2026-11-29, as node-services NS008)  
 **Decision:** A paid service counts what it serves, gives the user signed receipts, and bills the user's bank account
 (a payment promise naming the offer, NR011); it never puts a ledger transaction per event. Billing relay bytes never
-becomes a per-message charge to contacts (pp-browser pricing P001).  
+becomes a per-message charge to contacts.  
 **Rationale:** Banks are the fast value tier; the ledger settles banks, not services.
 
 ## SV005 — Keepers, delegates, watchtowers and sequencers are ordinary accounts on plus nodes
@@ -61,8 +61,7 @@ ledger roles keeps those few and well defined.
 
 **Date:** 2026-11-29  
 **Status:** Accepted (Hongwei, 2026-11-29, as node-services NS005)  
-**Decision:** The reasons pp-browser multi-device-account M023 §6 kept lockers off pp-node become requirements of
-every Keep service: a stated durability and what happens when the operator stops (notice, then export); quotas as
+**Decision:** The reasons lockers were kept off pp-node become requirements of every Keep service: a stated durability and what happens when the operator stops (notice, then export); quotas as
 settings; abuse handling; and redundancy across providers, so losing one node never loses an account (a locker is
 always held by more than one provider, or the user keeps an exported file).  
 **Rationale:** A locker is needed exactly when every device is gone; a service that holds one must say what it
@@ -75,7 +74,7 @@ promises, and the user must never depend on one node.
 **Decision:** Code is one folder per unit an operator switches on, never one per grid cell (a cell is a design word;
 cells shift as the design does). A pp-node-plus with its **relay role** on is a relay (pp-specs contracts/relay §
 Names): the role is `capabilities/relay/`: the relay protocol's endpoint, the relay's certificate, registration (one
-per provider, a receipt signed with the provider's authority; pp-browser profile-model PM014), invites and revokes
+per provider, a receipt signed with the provider's authority), invites and revokes
 ([NR008](../node-relay/DECISIONS.md#nr008--admission-by-invite)), ownership and offers
 ([NR011](../node-relay/DECISIONS.md#nr011--ownership-and-offers-ready-for-org-accounts)), later metering and receipts
 (SV004). Each **service** is a capability of its own that plugs its calls into the role: `capabilities/mailbox/` first,

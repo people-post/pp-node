@@ -81,7 +81,7 @@ std::string Dump(const pp::node::NodeConfig& c) {
 
 /**
  * The app's loader, projected to the node's keys: what pp-node read before it had a loader of its own. The app's
- * Config is pp-dude's (`pbr`, its foundation/data/Config.h): this test is built only in its tree.
+ * Config (its foundation/data/Config.h) is the app's own: this test is built only in its tree.
  */
 std::string AppLoad(const std::string& path) {
   pp::node::ResetActiveBackendForTest();
@@ -150,7 +150,7 @@ void ExpectBothLoadersAgree(const std::string& build) {
 
 } // namespace
 
-// capability-repos CR028: pp-node's own loader reads what the app's loader gave it (built only with the app), for every file and build here.
+// pp-node's own loader reads what the app's loader gave it (built only with the app), for every file and build here.
 TEST(NodeConfigTest, TheNodesLoaderAgreesWithTheAppsInABuildWithNoBackend) {
   EnvGuard origin("PP_BROWSER_ORIGIN");
   EnvGuard config("PP_BROWSER_CONFIG");

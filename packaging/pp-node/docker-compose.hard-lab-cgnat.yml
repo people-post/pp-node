@@ -8,7 +8,7 @@
 # Hop is NOT on private nets → cannot dial peer RFC1918 listen addrs.
 # net_public is 198.18.117.0/24 (RFC 2544 benchmarking range), NOT RFC1918: the product treats
 # 10/8 · 172.16/12 · 192.168/16 as LAN, so a "public" hop there looked private — group-call guests
-# refuse a private hop MA from another subnet (V035) and the lab could not host SoftMigrate.
+# refuse a private hop MA from another subnet and the lab could not host SoftMigrate.
 # Peers reach hop via SNAT; answerer must --warm-hop so hop learns return path.
 #
 # Ports default 18628 so Wave 1 hard-lab (18618) can coexist.
@@ -41,7 +41,7 @@ services:
     ports:
       - "${PP_HARD_CGNAT_STATUS_HOST_PORT:-18628}:18518"
 
-  # Second public hop (V050 gt6): planned-hop adjustment / later-join moves need two hops. Peers
+  # Second public hop: planned-hop adjustment / later-join moves need two hops. Peers
   # know it through --extra-hop; per-probe gateway filters make one of them unreachable.
   hop2:
     image: pp-node:local

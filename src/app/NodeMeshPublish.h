@@ -13,9 +13,9 @@ namespace pp::node {
 using namespace ::pp::core;
 
 /**
- * Register/renew this pp-node as entity_kind=mesh_node (N027).
+ * Register/renew this pp-node as entity_kind=mesh_node.
  * Uses registration.base_url + advertise_multiaddrs + local capabilities, signed for the relay `audience` names (its
- * expected PeerId, multi-relay MR007 / MR008: nothing is signed while it does not match its address or none is known).
+ * expected PeerId: nothing is signed while it does not match its address or none is known).
  * No-op (Ok) when mesh_publish is false or registration URL empty.
  */
 Roe<bool> PublishOrRenewMeshNodeListing(const NodeConfig& config, IdentityStore& identity, const std::string& nickname,

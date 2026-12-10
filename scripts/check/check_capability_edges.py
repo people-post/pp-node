@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
-"""Capability edges gate (projects/capability-repos P0; docs/architecture/SRC_LAYOUT.md § Capabilities).
+"""Capability edges gate.
 
 Groups src/ by capability, counts `#include "…"` sites from one capability into another, and fails on any
 edge the capability order does not allow unless it is in the allowlist with exactly that count. The
 allowlist holds the edges still to be cut: a new one, or one that grows, fails; one that shrinks fails too,
 with the line to lower, so the list stays true as edges are cut.
 
-Links count too (CR016): every pp-browser target a src/ CMakeLists.txt names (PUBLIC_LIBS, LINK_LIBS,
+Links count too: every first-party target (pp_…) a src/ CMakeLists.txt names (PUBLIC_LIBS, LINK_LIBS,
 target_link_libraries) is a link from that folder's capability to the target's, held to the same order;
 the allowlist names those as "link from -> to count".
 
-The standalone build's table for this tree's capability folders (cmake/PpBrowserCapabilities.cmake, CR023 step 4: what
-each builds on) must match the order here. pp-cpp-core's five (base, product, people, payment, net; CR027) are not in
-this tree: its own gate holds them, and includes of their paths from here are classified by GROUPS as before. node is
-this tree's since core v3.0.0 (pp-dude capability-repos CR031 step 7).
+The standalone build's table for this tree's capability folders (cmake/PpNodeCapabilities.cmake: what each builds on)
+must match the order here. pp-cpp-core's five (base, product, people, payment, net) are not in this tree: its own gate
+holds them, and includes of their paths from here are classified by GROUPS as before. node is this tree's since core
+v3.0.0.
 
 Usage: scripts/check/check_capability_edges.py [--list | --lib-edges]
   --list       prints every cross-capability edge (includes, then links)
   --lib-edges  prints the src/lib module pairs one may include from the other ("from->to"): different
-               capabilities, in the order (CR013) — what check_base_includes.sh lets lib peers include
+               capabilities, in the order — what check_base_includes.sh lets lib peers include
 """
 
 from __future__ import annotations
@@ -31,15 +31,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "src"
-# Capabilities moved out of src/ (CR022): capabilities/<name>/src mirrors the tree, so paths under it read as
+# Capabilities moved out of src/: capabilities/<name>/src mirrors the tree, so paths under it read as
 # they did under src/.
 CAPABILITIES = ROOT / "capabilities"
-# Apps with a folder of their own (pp-node, CR028): apps/<name>/src mirrors the tree too, outside every capability.
+# Apps with a folder of their own: apps/<name>/src mirrors the tree too, outside every capability.
 APPS = ROOT / "apps"
 
 
 def source_roots() -> list[tuple[Path, str | None]]:
-    """(root, the capability its folder is) for src/, every apps/<name>/src (an app of its own, CR028) and every
+    """(root, the capability its folder is) for src/, every apps/<name>/src (an app of its own) and every
     capabilities/<name>/src."""
     roots: list[tuple[Path, str | None]] = [(SRC, None)]
     if APPS.is_dir():
@@ -56,46 +56,46 @@ def source_roots() -> list[tuple[Path, str | None]]:
     return roots
 ALLOWLIST = Path(__file__).with_name("capability_edges_allowlist.txt")
 
-# Capability → its paths under src/ (the longest matching prefix wins). DESIGN § Capabilities in the tree.
+# Capability → its paths under src/ (the longest matching prefix wins).
 GROUPS: dict[str, list[str]] = {
-    # Mechanisms every capability uses (runtime core and crypto leave for pp-cpp-common / pp-cpp-crypto, P2).
+    # Mechanisms every capability uses (runtime core and crypto leave for pp-cpp-common / pp-cpp-crypto).
     "base": ["common", "foundation", "core/base", "core/types", "core/error", "core/runtime",
              "core/diagnostics", "core/sockets", "core/tls", "core/crypto"],
-    # The product's own base (rule 1, CR015): config and its file format, data paths, platform hooks, user-facing
+    # The product's own base: config and its file format, data paths, platform hooks, user-facing
     # text. The apps read it and pass capabilities values and ports.
     "product": ["foundation/data", "foundation/platform", "foundation/i18n", "foundation/product", "core/product"],
-    # Identity (CR008): keys, cards, contacts, devices, the locker format.
+    # Identity: keys, cards, contacts, devices, the locker format.
     "people": ["lib/people", "domain/peers", "common/directory", "core/people"],
-    # The Brief backend client (CR008): registration, directory, blobs, push. Deployment-specific.
+    # The org's backend client: registration, directory, blobs, push. Deployment-specific.
     "net": ["lib/net", "domain/registration", "core/net"],
-    # Public posts and the content store they share with attachments (CR009). Never above messaging.
+    # Public posts and the content store they share with attachments. Never above messaging.
     "social": ["lib/posts", "lib/content"],
-    # Secure delivery (CR020): sessions, envelopes and their codecs, the control lane, the outbox, the relay's
+    # Secure delivery: sessions, envelopes and their codecs, the control lane, the outbox, the relay's
     # message client, and the records they carry (threads, messages, channels) with the store ports.
     "delivery": ["lib/delivery", "common/chat", "common/thread", "domain/delivery"],
     # Initiation pricing and payment promises: what contacting someone costs, for messages and calls alike.
     "pricing": ["lib/pricing"],
-    # Devices, hardware codecs and the media engine every realtime feature runs on (CR023 step 2, L016).
+    # Devices, hardware codecs and the media engine every realtime feature runs on.
     "media": ["lib/media", "common/media_engine"],
-    # Chat on top of delivery (CR008, CR020): the stores, inbox, groups, attachments, history, the hub; voice messages.
+    # Chat on top of delivery: the stores, inbox, groups, attachments, history, the hub; voice messages.
     "messaging": ["lib/messaging", "lib/voice", "domain/attachments", "feature/conversations"],
     "calls": ["lib/calls", "lib/call_audio", "common/media", "domain/call_media", "feature/calls"],
     "broadcast": ["lib/broadcast", "feature/broadcast"],
-    # What a node hosts for the mesh (src/hosting): pp-node's since pp-cpp-core v3.0.0 (pp-dude CR031 step 7).
+    # What a node hosts for the mesh (src/hosting): pp-node's since pp-cpp-core v3.0.0.
     "node": ["domain/node", "node/hosting", "hosting"],
     # The relay role, an add-on only pp-node-plus links (node-services SV007), and the services it serves.
     "relay": ["domain/relay", "node/relay", "relay"],
     "mailbox": ["domain/mailbox", "node/mailbox", "mailbox"],
-    # pp-node's ledger role, a node service only pp-node links (CR027).
+    # pp-node's ledger role, a node service only pp-node links.
     "ledger": ["domain/ledger", "node/ledger", "ledger"],
-    # pp-node, the headless app (CR017): an app, so it reads the product's base; it picks people, net and node, and
+    # pp-node, the headless app: an app, so it reads the product's base; it picks people, net and node, and
     # pp-node-plus the add-ons (relay, mailbox) too.
     "node_app": ["app/node", "app"],
-    # The app: shell, GUI, composition — and AI, the shell's planner rather than a capability (CR007).
+    # The app: shell, GUI, composition — and AI, the shell's planner rather than a capability.
     "app": ["app", "gui", "feature/product", "feature/presenters", "feature/settings", "lib/ui", "lib/ai", "lib/storage", "lib/scan", "feature/ai", "common/ui"],
 }
 
-# What each capability may include besides itself. DESIGN § Target.
+# What each capability may include besides itself.
 ALLOWED: dict[str, set[str]] = {
     "base": set(),
     "people": {"base"},
@@ -105,7 +105,7 @@ ALLOWED: dict[str, set[str]] = {
     "pricing": {"base", "people", "net", "delivery"},
     "media": {"base"},
     "messaging": {"base", "people", "net", "social", "delivery", "pricing", "media"},
-    # Realtime rides delivery, not chat (CR020): call history reaches the records through delivery's store port.
+    # Realtime rides delivery, not chat: call history reaches the records through delivery's store port.
     "calls": {"base", "people", "net", "delivery", "pricing", "media"},
     "broadcast": {"base", "people", "net", "delivery", "pricing", "media", "calls"},
     "node": {"base", "people", "net"},
@@ -198,7 +198,7 @@ def count_edges_under(base: Path, edges: Counter, sites: dict[tuple[str, str], l
 
 
 TARGET_DEF = re.compile(
-    r"\b(?:pp_node_add_library|pp_browser_add_\w+_library|add_library|add_executable)\(\s*([A-Za-z0-9_\-]+)")
+    r"\b(?:pp_node_add_library|add_library|add_executable)\(\s*([A-Za-z0-9_\-]+)")
 TARGET_NAME = re.compile(r"\b(pp[_-][A-Za-z0-9_\-]+)")
 QUOTED = re.compile(r'"[^"]*"')
 # Convenience bundles (src/CMakeLists.txt, src/lib/CMakeLists.txt): everything below the app, so the app's.
@@ -272,7 +272,7 @@ def check_against(kind: str, edges: Counter, sites: dict, allowlist: Counter) ->
         if n > allowed:
             failed = True
             print(f"FAIL: {prefix}{source} -> {target}: {n} {kind} sites, {allowed} allowed. "
-                  "Capabilities use only those below them (projects/capability-repos DESIGN § Target):")
+                  "Capabilities use only those below them:")
             for site in sites[(source, target)]:
                 print(f"  {site}")
     for (source, target), allowed in sorted(allowlist.items()):
@@ -287,12 +287,12 @@ def check_against(kind: str, edges: Counter, sites: dict, allowlist: Counter) ->
     return failed
 
 
-# pp-cpp-core's lib peers (CR027): not in this tree, but this tree's lib peers include them.
+# pp-cpp-core's lib peers: not in this tree, but this tree's lib peers include them.
 CORE_LIB_MODULES = {"people", "net"}
 
 
 def allowed_lib_edges() -> list[str]:
-    """lib/<a> may include lib/<b> when they are different capabilities and the order allows it (CR013)."""
+    """lib/<a> may include lib/<b> when they are different capabilities and the order allows it."""
     modules = sorted(CORE_LIB_MODULES | {child.name for base, _folder in source_roots() if (base / "lib").is_dir()
                                          for child in (base / "lib").iterdir() if child.is_dir()})
     pairs = []
@@ -309,7 +309,7 @@ STANDALONE_BELOW = re.compile(r"^set\(PP_CAPABILITY_BELOW_(\w+)([^)]*)\)", re.M)
 
 
 def standalone_mismatches() -> list[str]:
-    """capabilities/CMakeLists.txt (the standalone build, CR023 step 4) builds each capability with what is below it:
+    """capabilities/CMakeLists.txt (the standalone build) builds each capability with what is below it:
     its table must be ALLOWED, for every capability folder."""
     if not STANDALONE.is_file():
         return []
@@ -341,7 +341,7 @@ def main() -> int:
     misplaced = misplaced_files()
     if misplaced:
         for line in misplaced:
-            print(f"FAIL: {line}: a capability folder holds only its own paths (CR022)")
+            print(f"FAIL: {line}: a capability folder holds only its own paths")
         return 1
 
     drift = standalone_mismatches()

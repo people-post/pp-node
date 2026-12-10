@@ -4,9 +4,9 @@ pp-node's ledger role (pp-ledger platform-integration pi4): one pp-ledger relay 
 
 **Paths:** headers [`include/node/ledger/`](../../include/node/ledger/) (`"node/ledger/…"`), sources [`src/ledger/`](../../src/ledger/). Its code is in `pp::node::ledger`; its library defines `PP_NODE_HAS_LEDGER`. Its tests carry the CTest label `capability:ledger`. These docs stay with the capability.
 
-**Below it:** the base. It goes with the pp-node repo ([CR027](https://github.com/people-post/pp-dude/blob/main/projects/capability-repos/DECISIONS.md#cr027--layered-repos-each-born-on-demand-instead-of-one-capabilities-repo)): pp-node is its only user.
+**Below it:** the base. It goes with the pp-node repo: pp-node is its only user.
 
 ## Docs about it
 
-- Ops: [BUILD § Headless mesh node](../../docs/BUILD.md) (the ledger role), [MESH](https://github.com/people-post/pp-dude/blob/main/docs/architecture/MESH.md)
+- Ops: [BUILD § Headless mesh node](../../docs/BUILD.md) (the ledger role)
 - Projects: pp-ledger's platform-integration (pi4)

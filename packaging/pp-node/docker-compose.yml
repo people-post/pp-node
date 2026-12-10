@@ -18,13 +18,13 @@ services:
     restart: unless-stopped
     environment:
       PP_BROWSER_PIN: ${PP_BROWSER_PIN:-local-test-pin}
-      # Amp UDP listen (A017). Org seed production should use 443 to match default bootstrap.
+      # Amp UDP listen. Org seed production should use 443 to match default bootstrap.
       PP_NODE_AMP_UDP_PORT: ${PP_NODE_AMP_UDP_PORT:-18517}
       PP_NODE_DATA_DIR: /var/lib/pp-node
       # Admin HTTP for console/probes (ADDR alone is enough to bind non-loopback).
       PP_NODE_STATUS_ADDR: ${PP_NODE_STATUS_ADDR:-0.0.0.0:18518}
       # Optional: PP_NODE_STATUS_TOKEN, PP_NODE_BOOTSTRAP_PEERS, PP_NODE_CAP_*,
-      # PP_NODE_MESH_HEARTBEAT=1 (org seeds only: tells the directory when the node is up — privacy P011)
+      # PP_NODE_MESH_HEARTBEAT=1 (org seeds only: tells the directory when the node is up)
     volumes:
       - pp-node-data:/var/lib/pp-node
     ports:

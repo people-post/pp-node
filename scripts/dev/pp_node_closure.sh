@@ -113,7 +113,7 @@ fi
 
 echo
 echo "== Library pins since $SINCE"
-# "<repo> <tag>" per pin at a ref: cmake/PpPins.cmake (CR012), or before it one cmake/Pp<Lib>.cmake per library.
+# "<repo> <tag>" per pin at a ref: cmake/PpPins.cmake, or before it one cmake/Pp<Lib>.cmake per library.
 pins_at() {
   local ref="$1"
   if git -C "$ROOT" cat-file -e "$ref:cmake/PpPins.cmake" 2>/dev/null; then

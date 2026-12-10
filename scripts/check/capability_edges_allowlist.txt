@@ -1,7 +1,7 @@
-# Include and link edges against the capability order, still to be cut (projects/capability-repos PHASES).
+# Include and link edges against the capability order, still to be cut.
 # check_capability_edges.py fails when one appears, grows or shrinks: lower a count when you cut sites.
 # Format: [link] from -> to <sites>. Include sites count tests (a capability's tests move with it); link sites
-# count the pp-browser targets a folder's CMakeLists.txt names (CR016).
+# count the first-party targets a folder's CMakeLists.txt names.
 #
-# Empty: P1 (the capability order) and P2's gate (CR015: the product's base — foundation/data, platform, i18n —
-# is the apps' alone) are both done. A new edge against the order fails the gate; fix it, do not list it.
+# Empty: the capability order and the product's base (foundation/data, platform, i18n: the apps' alone) both hold.
+# A new edge against the order fails the gate; fix it, do not list it.

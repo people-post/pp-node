@@ -279,7 +279,7 @@ std::string OperatorUsage() {
          "                               (the key file is made the first time; keep it off the machine)\n"
          "  link [--addr <multiaddr>]…   this relay's link for the app (Add a relay), from its certificate;\n"
          "                               the hints default to mesh.advertise_multiaddrs\n"
-         "The operator app (pp-ledger-apps) reads the request and writes the certificate the same way.\n";
+         "An operator app reads the request and writes the certificate the same way.\n";
 }
 
 int RunOperatorCommand(const std::vector<std::string>& args, const OperatorNode& node, std::ostream& out,

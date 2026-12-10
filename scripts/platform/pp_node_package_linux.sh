@@ -52,7 +52,7 @@ Environment:
                       from it; empty = none, so set it or the node's config / env for a release)
   PP_API_URL_STAGING  staging backend origin compiled in (empty = none)
   PP_API_URL_DEV      dev backend origin compiled in (empty = none)
-  PP_RELAY_ID_PROD    relay id of the prod relay (relay:…, SIGNED_FORMATS § 3.3): the registration relay's with
+  PP_RELAY_ID_PROD    relay id of the prod relay (relay:…): the registration relay's with
                       the compiled URL (unset or empty = pending: not used; or registration.relay_id); its
                       certificate, the node's floor, is config/relay-certs/prod.cert
   PP_RELAY_ID_STAGING relay id of the staging relay (unset or empty = pending); config/relay-certs/staging.cert
@@ -117,7 +117,7 @@ plus_copy() {
   sed -e 's#^COPY --chmod=755 pp-node /usr/local/bin/pp-node$#COPY --chmod=755 pp-node-plus /usr/local/bin/pp-node-plus#' \
     -e 's#^ENTRYPOINT \["/usr/local/bin/pp-node", #ENTRYPOINT ["/usr/local/bin/pp-node-plus", #' \
     -e 's#^ExecStart=/usr/bin/pp-node #ExecStart=/usr/bin/pp-node-plus #' \
-    -e 's#^Description=Brief mesh node (pp-node)$#Description=Brief mesh node with add-on services (pp-node-plus)#' \
+    -e 's#^Description=Headless mesh node (pp-node)$#Description=Headless mesh node with add-on services (pp-node-plus)#' \
     "${src}" >"${dst}"
   if grep -qE '^(COPY --chmod=755 pp-node |ENTRYPOINT \["/usr/local/bin/pp-node"|ExecStart=/usr/bin/pp-node )' "${dst}"; then
     die "${src} still names pp-node's binary after the pp-node-plus rename; update plus_copy"

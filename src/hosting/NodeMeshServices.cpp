@@ -126,7 +126,7 @@ Roe<DirectoryRowKeys> LocalDirectoryRowKeys(IdentityStore& identity) {
   if (loaded->account_signing_public_key_b64.empty() || loaded->kem_public_key_b64.empty()) {
     return Error("directory row keys: the account keys are not set");
   }
-  // The account's key card: its keys typed and its KEM binding v2 (ACCOUNT_CARD § Key card), as a row carries it.
+  // The account's key card: its keys typed and its KEM binding v2, as a row carries it.
   auto keys = MakeKeyCard(loaded->account_id, loaded->account_signing_public_key_b64, loaded->kem_public_key_b64,
                           [&identity](const ByteVector& bytes) { return identity.SignAccountBytes(bytes); });
   if (!keys) {
@@ -144,7 +144,7 @@ mesh::MeshNodeHit BuildLocalMeshNodeHit(IdentityStore& identity, mesh::MeshHost&
   hit.amp_wire = mesh::MeshHost::WireVersions().amp_wire;
   hit.node_version = node_version;
   if (auto loaded = identity.Get()) {
-    hit.account_id = loaded->account_id; // the row's key (multi-relay MR001): a node always has one
+    hit.account_id = loaded->account_id; // the row's key: a node always has one
     if (!loaded->nickname.empty()) {
       hit.nickname = loaded->nickname;
     }

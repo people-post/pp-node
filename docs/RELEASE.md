@@ -1,11 +1,10 @@
 # Releasing pp-node
 
-<!-- Moved from pp-browser's docs/ops with pp-node (capability-repos CR028), 2026-11-28; earlier history is pp-browser's. -->
+<!-- Moved here with pp-node, 2026-11-28; earlier history is in the repository pp-node came from. -->
 
-pp-node releases from this repo, apart from pp-browser's app ([release-compatibility RC016](https://github.com/people-post/pp-dude/blob/main/projects/release-compatibility/DECISIONS.md#rc016--app-pp-node-and-relay-each-have-their-own-version)).
-The line continues pp-browser's `pp-node/v10` tags (the last there is `pp-node/v10.0.x` on its `release/node-10.0`,
-which keeps its own workflow for a 10.0.x fix); the first here is v10.1.0. The design behind it:
-[release-compatibility DESIGN § Branches and tags](https://github.com/people-post/pp-dude/blob/main/projects/release-compatibility/DESIGN.md#branches-and-tags).
+pp-node releases from this repo, apart from the apps: each has its own version. The line continues the `pp-node/v10`
+tags cut before pp-node had its own repo (the last there is `pp-node/v10.0.x` on its `release/node-10.0`, which keeps
+its own workflow for a 10.0.x fix); the first here is v10.1.0.
 
 | Branch | Tags | Workflow | Publishes |
 |--------|------|----------|-----------|
@@ -25,13 +24,16 @@ pp-node has two version lines on one `main` (decided 2026-12-03, Hongwei; as pp-
 [RL013](https://github.com/people-post/pp-ledger/blob/main/projects/release/DECISIONS.md#rl013--the-library-has-its-own-tags-lib-vxyz-consumers-pin-those)):
 
 - **The library**: the public headers of what a node hosts and of the services (`include/node/`), the targets
-  `pp::node_hosting` (from `lib-v1.6.0`) and `pp::node_<service>`, and the `pp::node` namespace that pp-dude links (and will run when a user helps others). Tagged `lib-vX.Y.Z` on `main` once
-  main's build passed: `git tag -a lib-vX.Y.Z <commit> -m "pp-node library X.Y.Z" && git push origin lib-vX.Y.Z`.
-  Semver on that API; nothing runs, nothing is published. It starts at `lib-v1.0.0`, the `include/node/` layout.
+  `pp::node_hosting` (from `lib-v1.6.0`) and `pp::node_<service>`, and the `pp::node` namespace that an app links (and
+  will run when a user helps others). A library release bumps the version in the feature PR (its last commit) — for a
+  pins-only change the pins PR is the release — not in a PR of its own. Once every check of that PR passed, tag its
+  merge commit on `main` (annotated): `git tag -a lib-vX.Y.Z <merge commit> -m "pp-node library X.Y.Z" && git push
+  origin lib-vX.Y.Z`. Semver on that API; nothing runs, nothing is published. It starts at `lib-v1.0.0`, the
+  `include/node/` layout.
 - **The product**: the `pp-node` and `pp-node-plus` binaries and image, released as above (`release/X.Y`, candidates,
   `vX.Y.Z`). The two numbers are independent; `release.yml` triggers on `v<digit>…` only, never on `lib-v*`.
 
-**Pins:** pp-dude's `main` pins any `lib-v*` tag. Its release branches pin only one whose commit a released `vX.Y.Z`
+**Pins:** the app's `main` pins any `lib-v*` tag. Its release branches pin only one whose commit a released `vX.Y.Z`
 contains (`git merge-base --is-ancestor lib-vA.B.C vX.Y.Z`), which its CI checks: an app ships only node code a
 release tested. When a release changes the library, its commit gets a `lib-v*` tag too. A ruleset keeps `lib-v*`
 tags from being moved or deleted. The `vX.Y.Z-dev.<n>` dev tags this replaces stay as history.

@@ -23,7 +23,7 @@ std::optional<HeartbeatState> ParseHeartbeatState(std::string_view name);
 inline constexpr int64_t kHeartbeatPeriodMs = 5 * 60 * 1000;
 /**
  * After a refusal sending again will not change (`426 client_upgrade_required`, `400 relay_upgrade_required` /
- * `unsupported_sign_version`; release-compatibility T17): the next heartbeat, and a re-registration it would start,
+ * `unsupported_sign_version`): the next heartbeat, and a re-registration it would start,
  * once a day. A state change still sends at once.
  */
 inline constexpr int64_t kHeartbeatRefusedRetryMs = 24LL * 60 * 60 * 1000;
@@ -37,8 +37,8 @@ struct HeartbeatIdentity {
 };
 
 /**
- * A signed heartbeat: the relay it is for (its PeerId, multi-relay MR007), the extension area it signed and the
- * account key's typed signature over it (release-compatibility SIGNED_FORMATS § 2.8).
+ * A signed heartbeat: the relay it is for (its PeerId), the extension area it signed and the
+ * account key's typed signature over it (pp-specs contracts/relay/PROTOCOL.md § Signed calls).
  */
 struct HeartbeatSignature {
   /** The version byte the heartbeat was signed with (`sign_version`, 4). */

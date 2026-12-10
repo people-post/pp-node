@@ -125,7 +125,7 @@ TEST(StatusHttpProtocolTest, BearerAuth) {
   EXPECT_EQ(pp::node::HandleStatusHttpRequest(ok, auth, snap).status_code, 200);
 }
 
-// node-monitoring M1: operators scrape Prometheus text, behind the same bearer auth.
+// Operators scrape Prometheus text, behind the same bearer auth.
 TEST(StatusHttpProtocolTest, MetricsServesPrometheusTextBehindAuth) {
   pp::node::MetricsRegistry::Global().Counter("pp_test_scrape_total", "Test counter.").Inc();
   pp::node::StatusHttpAuthConfig auth;

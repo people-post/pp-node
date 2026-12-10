@@ -65,7 +65,7 @@ Roe<void> WriteWhole(const std::string& path, const std::string& text, const fs:
 constexpr fs::perms kPrivate = fs::perms::owner_read | fs::perms::owner_write;
 constexpr fs::perms kPublic = kPrivate | fs::perms::group_read | fs::perms::others_read;
 
-/** The relay role's folder, made private (0700, DATA_LAYOUT) when this makes it. */
+/** The relay role's folder, made private (0700) when this makes it. */
 Roe<void> EnsureRelayDir(const std::string& relay_dir) {
   std::error_code ec;
   if (fs::exists(relay_dir, ec)) {

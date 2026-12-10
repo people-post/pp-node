@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Lab smoke: two local pp-node processes with DHT on discover each other's ADP addrs
-# without Brief HTTP directory (n2-core acceptance).
+# without the org's HTTP directory.
 #
 # Prerequisites:
 #   cmake --build build --target pp-node -j
@@ -9,7 +9,7 @@
 #   ./scripts/test/pp_node_dht_smoke.sh
 #   PP_NODE_BIN=build/src/app/node/pp-node ./scripts/test/pp_node_dht_smoke.sh
 #
-# See projects/p2p-mesh/DISCOVERY_ROADMAP.md (n2-core lab) and packaging/pp-node/IMAGE_SMOKE.md
+# See packaging/pp-node/IMAGE_SMOKE.md
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

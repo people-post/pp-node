@@ -11,7 +11,7 @@
 #include "node/Names.h"
 
 /**
- * The ledger capability (capability-repos CR027, node-relay NR001): a node service pp-node links (in both presets) and
+ * The ledger capability (node-relay NR001): a node service pp-node links (in both presets) and
  * the desktop app never does. Its code is in ledger, which the node builds' symbol checks look for.
  */
 namespace pp::node::ledger {

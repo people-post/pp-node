@@ -109,13 +109,13 @@ TEST(NodeEnvOverlayTest, AppliesConfigEnvOverlays) {
   ASSERT_EQ(config.mesh.advertise_multiaddrs.size(), 1u);
   EXPECT_EQ(config.mesh.advertise_multiaddrs[0], "/ip4/8.8.8.8/udp/443/adp/2/p2p/seed");
   EXPECT_TRUE(config.mesh.mesh_publish);
-  EXPECT_FALSE(config.mesh.mesh_heartbeat) << "publishing does not turn the heartbeat on (P011)";
+  EXPECT_FALSE(config.mesh.mesh_heartbeat) << "publishing does not turn the heartbeat on";
   EXPECT_EQ(config.registration.base_url, "https://backend.example.test/api/relay");
   EXPECT_EQ(config.mesh.dht.k_bucket_size, 3);
 }
 
 // The heartbeat tells the directory when this node is up and from where: only an operator's explicit choice
-// turns it on (privacy P011).
+// turns it on.
 TEST(NodeEnvOverlayTest, TheHeartbeatIsTheOperatorsChoice) {
   EnvGuard heartbeat("PP_NODE_MESH_HEARTBEAT");
   pp::node::NodeConfig config;
@@ -229,7 +229,7 @@ TEST(NodeEnvOverlayTest, TheOldLinksNameIsReadAsMaxLinksUnlessTheNewOneIsSet) {
 constexpr const char kQaRelayId[] = "relay:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE";
 constexpr const char kProdRelayId[] = "relay:AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI";
 
-// Multi-relay MR008 item 5, SIGNED_FORMATS § 3.3: the relay the node registers at is expected to prove
+// A relay's address is its origin and its relay id: the relay the node registers at is expected to prove
 // `registration.relay_id` (PP_NODE_REGISTRATION_RELAY_ID), defaulting to the compiled prod relay's id with the
 // compiled prod URL only.
 TEST(NodeEnvOverlayTest, TheRegistrationRelaysIdComesFromItsAddress) {
@@ -257,7 +257,7 @@ TEST(NodeEnvOverlayTest, TheRegistrationRelaysIdComesFromItsAddress) {
   EXPECT_EQ(named.relay_id, kQaRelayId) << "a named one stays";
 }
 
-// MR008 item 5: outside a developer build the node refuses to register at a relay its address names no relay id for,
+// Outside a developer build the node refuses to register at a relay its address names no relay id for,
 // and says which setting is missing; the build's placeholder or a value not of the form is refused in every build; the
 // compiled prod URL, however spelled, takes the compiled relay id.
 TEST(NodeEnvOverlayTest, ARegistrationRelayWithoutItsRelayIdIsRefusedOutsideDeveloperBuilds) {

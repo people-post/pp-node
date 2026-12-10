@@ -3,7 +3,7 @@
 Ordering only; status lives in [CURRENT_STATE.md](CURRENT_STATE.md). Design: [DESIGN.md](DESIGN.md).
 
 - [ ] **NR0** Design: this folder (NR001–NR011 decided); the privacy statement with the privacy project
-- [ ] **NR1** The protocol in pp-specs (capability-repos CR025 step 2): the relay calls apart from transport, the HTTPS
+- [ ] **NR1** The protocol in pp-specs: the relay calls apart from transport, the HTTPS
       binding as it is, the Amp binding's frames, the vectors; certificate version 2 and the card's `amp_relays` and
       `delivery` entries; the invite, the revoke, the offer and both halves of ownership (NR008, NR011); their vectors
 - [x] **NR2** The edition: `pp-node-plus` built beside `pp-node` with its own image, with the `relay` capability, its first

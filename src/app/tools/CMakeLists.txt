@@ -3,7 +3,7 @@
 include(PpCoreWarnings)
 set(_pp_node_tools_out "${CMAKE_BINARY_DIR}/src/app/node")
 
-# Amp thin-client probes (A017) — ephemeral AmpStack, no Libp2pHost.
+# Amp thin-client probes — ephemeral AmpStack, no Libp2pHost.
 set(_pp_probe_libs
   pp_mesh
   pp_amp_link
@@ -20,7 +20,7 @@ pp_core_apply_warnings(pp-node-probe)
 set_target_properties(pp-node-probe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${_pp_node_tools_out}")
 install(TARGETS pp-node-probe RUNTIME DESTINATION bin)
 
-# Stress lab load generator (docs/ops/STRESS_LAB.md): many Amp clients against one pp-node.
+# Stress lab load generator: many Amp clients against one pp-node.
 add_executable(pp-node-load load/main.cpp)
 target_link_libraries(pp-node-load PRIVATE ${_pp_probe_libs})
 pp_core_apply_warnings(pp-node-load)

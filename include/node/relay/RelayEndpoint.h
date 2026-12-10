@@ -23,8 +23,8 @@ using namespace ::pp::core;
  * A held call (`watch`, AMP.md) keeps its channel open instead: its handler keeps the RelayStream and sends on it
  * later; the endpoint pings it every 30 s while it is open. A channel that sends no request within 8 s is closed.
  *
- * It serves through Amp's port on the mesh's node (MeshHost::AmpGuest → ProtocolPort::Serve; lib-v2.0.0, pp-dude
- * capability-repos CR031 step 9: the MeshChatDeps form left with the mesh's chat port). It only answers, never
+ * It serves through Amp's port on the mesh's node (MeshHost::AmpGuest → ProtocolPort::Serve; lib-v2.0.0: the
+ * MeshChatDeps form left with the mesh's chat port). It only answers, never
  * reaches anyone, so it takes "a protocol on a link" — no reach layer. The port binds each inbound channel with
  * InboundPolicy(), the policy the relay always served with, so a released client sees the same channel.
  *
