@@ -1,5 +1,6 @@
 #include "node/ledger/LedgerRole.h"
 
+#include "mesh/testing/host_testing.h"
 #include "mesh/testing/mesh_harness_support.h"
 #include "ledger/network/AmpLedgerServer.h"
 
@@ -80,8 +81,8 @@ protected:
     stack->Runtime().SetAcceptInbound(true);
     stack->Runtime().SetRefuseUnhandledOpens(true);
     // Its own MeshPump, as in pp-node: the ledger's thread posts onto a driven io lane.
-    ASSERT_TRUE(
-        static_cast<bool>(mesh_.AttachAmpStack(std::move(stack), listen_, mesh::MeshHost::AttachDrive::MeshPump)));
+    ASSERT_TRUE(static_cast<bool>(
+        mesh::test::AttachAmpStack(mesh_, std::move(stack), listen_, mesh::test::AttachDrive::MeshPump)));
   }
   void TearDown() override {
     mesh_.Stop();
@@ -100,7 +101,7 @@ protected:
       return false;
     }
     mesh::MeshHost peer{mesh::MeshExecutors{}, MetricsRegistry::Global()};
-    if (!peer.AttachAmpStack(std::move(stack), listen, mesh::MeshHost::AttachDrive::MeshPump)) {
+    if (!mesh::test::AttachAmpStack(peer, std::move(stack), listen, mesh::test::AttachDrive::MeshPump)) {
       ADD_FAILURE() << "the peer did not attach";
       return false;
     }
