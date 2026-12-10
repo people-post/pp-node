@@ -152,15 +152,19 @@ void ExpectBothLoadersAgree(const std::string& build) {
 
 // pp-node's own loader reads what the app's loader gave it (built only with the app), for every file and build here.
 TEST(NodeConfigTest, TheNodesLoaderAgreesWithTheAppsInABuildWithNoBackend) {
-  EnvGuard origin("PP_BROWSER_ORIGIN");
-  EnvGuard config("PP_BROWSER_CONFIG");
+  EnvGuard origin("PP_ORIGIN");
+  EnvGuard old_origin("PP_BROWSER_ORIGIN");
+  EnvGuard config("PP_CONFIG");
+  EnvGuard old_config("PP_BROWSER_CONFIG");
   ExpectBothLoadersAgree("no compiled backend");
   pp::node::ResetActiveBackendForTest();
 }
 
 TEST(NodeConfigTest, TheNodesLoaderAgreesWithTheAppsInAStoreBuild) {
-  EnvGuard origin("PP_BROWSER_ORIGIN");
-  EnvGuard config("PP_BROWSER_CONFIG");
+  EnvGuard origin("PP_ORIGIN");
+  EnvGuard old_origin("PP_BROWSER_ORIGIN");
+  EnvGuard config("PP_CONFIG");
+  EnvGuard old_config("PP_BROWSER_CONFIG");
   pp::node::CompiledOrigins compiled;
   compiled.prod = "https://api.example.test";
   compiled.prod_relay_id = "relay:prod";
@@ -172,8 +176,10 @@ TEST(NodeConfigTest, TheNodesLoaderAgreesWithTheAppsInAStoreBuild) {
 }
 
 TEST(NodeConfigTest, TheNodesLoaderAgreesWithTheAppsInATesterBuild) {
-  EnvGuard origin("PP_BROWSER_ORIGIN");
-  EnvGuard config("PP_BROWSER_CONFIG");
+  EnvGuard origin("PP_ORIGIN");
+  EnvGuard old_origin("PP_BROWSER_ORIGIN");
+  EnvGuard config("PP_CONFIG");
+  EnvGuard old_config("PP_BROWSER_CONFIG");
   pp::node::CompiledOrigins compiled;
   compiled.prod = "https://api.example.test";
   compiled.staging = "https://staging.example.test";
@@ -185,14 +191,17 @@ TEST(NodeConfigTest, TheNodesLoaderAgreesWithTheAppsInATesterBuild) {
 }
 
 TEST(NodeConfigTest, TheNodesLoaderAgreesWithTheAppsUnderAnOriginOverride) {
-  EnvGuard origin("PP_BROWSER_ORIGIN");
-  EnvGuard relay_id("PP_BROWSER_RELAY_ID");
-  EnvGuard config("PP_BROWSER_CONFIG");
+  EnvGuard origin("PP_ORIGIN");
+  EnvGuard old_origin("PP_BROWSER_ORIGIN");
+  EnvGuard relay_id("PP_RELAY_ID");
+  EnvGuard old_relay_id("PP_BROWSER_RELAY_ID");
+  EnvGuard config("PP_CONFIG");
+  EnvGuard old_config("PP_BROWSER_CONFIG");
   pp::node::CompiledOrigins compiled;
   compiled.prod = "https://api.example.test";
   compiled.prod_relay_id = "relay:prod";
   pp::node::ScopedCompiledOriginsForTest scoped(compiled);
-  SetEnv("PP_BROWSER_ORIGIN", "https://lab.example.test");
-  SetEnv("PP_BROWSER_RELAY_ID", "relay:lab");
-  ExpectBothLoadersAgree("PP_BROWSER_ORIGIN");
+  SetEnv("PP_ORIGIN", "https://lab.example.test");
+  SetEnv("PP_RELAY_ID", "relay:lab");
+  ExpectBothLoadersAgree("PP_ORIGIN");
 }

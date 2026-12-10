@@ -8,7 +8,7 @@ Wants=network-online.target
 Type=simple
 User=pp-node
 Group=pp-node
-Environment=PP_BROWSER_PIN=change-me
+Environment=PP_PIN=change-me
 # Optional deploy overlays (CLI → env → /etc/pp-node/config.json):
 # Environment=PP_NODE_AMP_UDP_PORT=443
 # Environment=PP_NODE_DATA_DIR=/var/lib/pp-node

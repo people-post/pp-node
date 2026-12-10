@@ -8,7 +8,7 @@ Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR00
 
 - **NR1:** the protocol is drafted in pp-specs `contracts/relay/` ([pp-specs #4](https://github.com/people-post/pp-specs/pull/4),
   ready, waiting for review). Its vectors come with NR3 and NR4.
-- **NR2 done** (#804, merged 2026-11-27). A node's services are chosen at compile time
+- **NR2 done** (merged 2026-11-27). A node's services are chosen at compile time
   ([`cmake/PpNodeServices.cmake`](../../cmake/PpNodeServices.cmake)). `pp-node` (preset `node`: `ledger`) and
   `pp-node-plus` (preset `plus`: `ledger`, `relay`) are the two we build; any other set reports `custom`. The relay
   capability (`capabilities/relay/`, `relay::RelayService`) is empty. `/status` carries `edition`, `services` and
@@ -16,7 +16,7 @@ Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR00
   alone. It holds the default binary (14 MiB) and its image over `ubuntu:24.04` (18 MiB) to their budgets, measured at
   11.7 and 14.5 MiB on 2026-11-27, and it smoke-tests both images (not pushed).
   [BUILD § Headless mesh node](../../docs/BUILD.md).
-- **One node per data folder** (#805, merged 2026-11-27): a node holds `<data dir>/pp-node.lock` for its life, so a
+- **One node per data folder** (merged 2026-11-27): a node holds `<data dir>/pp-node.lock` for its life, so a
   second process on the folder exits (NR001's "never at once").
 - **NR3, first half (the protocol-free part):**
   - Split 2026-11-29 (node-services SV007): the relay role (`capabilities/relay/`, `node.relay.enabled`, off by
@@ -83,17 +83,17 @@ Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR00
   `mailbox` service in pp-cpp-mesh's `ServiceLoad` (pp-node pins pp-cpp-mesh v10.2.0): it comes with that pin's move.
 
 - **Provider receipts: the relay as its owner's registrar** (2026-12-01; pp-specs PROVIDER_RECEIPT.md, node-services
-  NS016, the VPN preparation's step 3): pp-cpp-core v0.4.0, pp-specs v1.2.0. With a signing key its certificate
-  certifies (`signing.seed`) and its owner's card listing it in `owned_relays`, `register` also answers a receipt
-  (7 days, every service, never past the registration), `receipt` renews it and keeps the registration to the new
-  receipt's end, never past an invite that admitted it (Hongwei 2026-12-01: the app does not register again after a
-  renewal; `receipt_revoked` once revoked; `registrar_unavailable`, 503, while the relay cannot sign), and the
-  owner's `invite-revoke` also issues the receipt revoke (answered as `receipt_revoke`, kept 30 days). As a service of
-  its owner, `register` takes a receipt in place of an invite (the contract's codes), and `receipt-revoke` takes the
-  owner's revokes from anyone (the body is the record itself), ending the account as an invite-revoke does, invite-
-  admitted registrations too (collect-only, mail kept; Hongwei 2026-12-01). Without ownership both ways every call
-  answers as before (the transition, option C). Invites use core's NR011 codec (the same bytes), and one from a newer
-  app answers `relay_upgrade_required`. `registrations.db` is schema 2 (from 1 in place).
+  NS016): pp-cpp-core v0.4.0, pp-specs v1.2.0. With a signing key its certificate certifies (`signing.seed`) and its
+  owner's card listing it in `owned_relays`, `register` also answers a receipt (7 days, every service, never past the
+  registration), `receipt` renews it and keeps the registration to the new receipt's end, never past an invite that
+  admitted it (Hongwei 2026-12-01: the app does not register again after a renewal; `receipt_revoked` once revoked;
+  `registrar_unavailable`, 503, while the relay cannot sign), and the owner's `invite-revoke` also issues the receipt
+  revoke (answered as `receipt_revoke`, kept 30 days). As a service of its owner, `register` takes a receipt in place of
+  an invite (the contract's codes), and `receipt-revoke` takes the owner's revokes from anyone (the body is the record
+  itself), ending the account as an invite-revoke does, invite-admitted registrations too (collect-only, mail kept;
+  Hongwei 2026-12-01). Without ownership both ways every call answers as before (the transition). Invites use core's
+  NR011 codec (the same bytes), and one from a newer app answers `relay_upgrade_required`. `registrations.db` is schema
+  2 (from 1 in place).
 
 - **NR4, the app** (from 2026-12-01; the app, pp-cpp-core): the card's `amp_relays` / `delivery` entries (core
   v0.6.0); the app's relay calls over Amp, a node relay's identity checked first (its certificate must serve Amp and

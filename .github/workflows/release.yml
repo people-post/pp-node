@@ -294,7 +294,7 @@ jobs:
           docker pull "${PRIMARY_TAG}"
           docker rm -f pp-node-ci-smoke >/dev/null 2>&1 || true
           docker run -d --name pp-node-ci-smoke \
-            -e PP_BROWSER_PIN=ci-smoke-pin \
+            -e PP_PIN=ci-smoke-pin \
             -e PP_NODE_AMP_UDP_PORT=18517 \
             -p 18517:18517/udp \
             -e PP_NODE_STATUS_ADDR=0.0.0.0:18518 \

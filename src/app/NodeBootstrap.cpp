@@ -39,7 +39,7 @@ constexpr char kDataLockFileName[] = "pp-node.lock";
 } // namespace
 
 Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options) {
-  // Only a file named for it (--config / PP_BROWSER_CONFIG): never the desktop app's of the same user.
+  // Only a file named for it (--config / PP_CONFIG): never the desktop app's of the same user.
   auto config = LoadNodeConfig(options.argc, options.argv);
   if (!config) {
     return config.error();
@@ -47,7 +47,7 @@ Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options) 
 
   ApplyPpNodeConfigEnvOverlays(*config);
   // The relay it registers at proves the relay id its address names: the compiled prod relay's.
-  DefaultNodeRegistrationRelayId(config->registration, BriefRelayBaseUrlFor(CompiledDefaultOrigin()),
+  DefaultNodeRegistrationRelayId(config->registration, BackendRelayBaseUrlFor(CompiledDefaultOrigin()),
                                  CompiledDefaultRelayId());
   SetSendContentSha256(config->relay_content_sha256);
   // Every relay call names this build: its registration, heartbeat and directory calls.

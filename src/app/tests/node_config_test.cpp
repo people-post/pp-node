@@ -75,7 +75,8 @@ pp::node::Roe<pp::node::NodeConfig> Load(const std::filesystem::path& path) {
 } // namespace
 
 TEST(NodeConfigTest, TheNodeReadsItsKeysOfTheFile) {
-  EnvGuard config("PP_BROWSER_CONFIG");
+  EnvGuard config("PP_CONFIG");
+  EnvGuard old_config("PP_BROWSER_CONFIG");
   pp::node::ResetActiveBackendForTest();
   const auto path = WriteConfig(R"({
     "config_version": 1,
@@ -106,7 +107,9 @@ TEST(NodeConfigTest, TheNodeReadsItsKeysOfTheFile) {
 }
 
 TEST(NodeConfigTest, NoFileNamedIsTheDefaults) {
-  EnvGuard config("PP_BROWSER_CONFIG");
+  EnvGuard config("PP_CONFIG");
+  EnvGuard old_config("PP_CONFIG");
+  EnvGuard old_old_config("PP_BROWSER_CONFIG");
   pp::node::ResetActiveBackendForTest();
   Args args("");
   auto loaded = pp::node::LoadNodeConfig(args.argc(), args.data());
@@ -114,8 +117,10 @@ TEST(NodeConfigTest, NoFileNamedIsTheDefaults) {
   EXPECT_TRUE(loaded->data_dir.empty());
   EXPECT_TRUE(loaded->node.empty());
   EXPECT_TRUE(pp::node::NodeConfigPath(args.argc(), args.data()).empty());
-  SetEnv("PP_BROWSER_CONFIG", "/etc/pp-node/config.json");
-  EXPECT_EQ(pp::node::NodeConfigPath(args.argc(), args.data()), "/etc/pp-node/config.json");
+  SetEnv("PP_BROWSER_CONFIG", "/etc/pp-node/old.json");
+  EXPECT_EQ(pp::node::NodeConfigPath(args.argc(), args.data()), "/etc/pp-node/old.json") << "the old name, still read";
+  SetEnv("PP_CONFIG", "/etc/pp-node/config.json");
+  EXPECT_EQ(pp::node::NodeConfigPath(args.argc(), args.data()), "/etc/pp-node/config.json") << "the new name wins";
 }
 
 // A file's registration that a built-in backend replaces is said, not silently dropped.

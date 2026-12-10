@@ -17,7 +17,7 @@ services:
     container_name: pp-node-local
     restart: unless-stopped
     environment:
-      PP_BROWSER_PIN: ${PP_BROWSER_PIN:-local-test-pin}
+      PP_PIN: ${PP_PIN:-local-test-pin}
       # Amp UDP listen. Org seed production should use 443 to match default bootstrap.
       PP_NODE_AMP_UDP_PORT: ${PP_NODE_AMP_UDP_PORT:-18517}
       PP_NODE_DATA_DIR: /var/lib/pp-node

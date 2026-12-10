@@ -10,8 +10,8 @@
 
 | Variable | Maps to | Notes |
 |----------|---------|--------|
-| `PP_BROWSER_PIN` | profile unlock | Required (or `--pin`). Secret — never bake into images. |
-| `PP_BROWSER_CONFIG` | config file path | Or `--config`. Without either, pp-node runs on defaults and these overlays — it never reads the desktop app's config file of the same user |
+| `PP_PIN` | profile unlock | Required (or `--pin`). Secret — never bake into images. Was `PP_BROWSER_PIN`: still read, with a warning, for one release |
+| `PP_CONFIG` | config file path | Or `--config` (was `PP_BROWSER_CONFIG`: still read, with a warning, for one release). Without either, pp-node runs on defaults and these overlays — it never reads the desktop app's config file of the same user |
 | `PP_NODE_DATA_DIR` | `data_dir` | Volume mount path. Unset (and no `data_dir`): a `pp-node` folder beside the app's default data root, never the app's own |
 | `PP_NODE_AMP_UDP_PORT` | `mesh.amp_udp_port` | Org seed should pin **443** to match default ADP bootstrap |
 | `PP_NODE_BOOTSTRAP_PEERS` | `mesh.bootstrap_peers` | Comma-separated **ADP** multiaddrs (`/udp/…/adp/2/p2p/…`: the versionless `/adp/1.0.0/` form is refused) |
@@ -82,7 +82,7 @@ send 120 records a minute (and one not registered here 120 a minute from one Amp
 
 ### Certifying the relay (`pp-node operator`)
 
-With the node stopped and its PIN as for a start (`--pin` or `PP_BROWSER_PIN`; `--config`, `--profile` as usual), a
+With the node stopped and its PIN as for a start (`--pin` or `PP_PIN`; `--config`, `--profile` as usual), a
 pp-node-plus certifies its relay (projects/node-relay NR012):
 
 ```bash
@@ -138,7 +138,7 @@ compiled relay id when that build's `PP_API_URL_PROD` is `https://api.pp.peoplep
 id for its registration URL **does not register** (nor send heartbeats): it logs an ERROR naming
 `registration.relay_id (PP_NODE_REGISTRATION_RELAY_ID)` at start, and each publish attempt fails; so does any build
 whose relay id is the placeholder `pending` (that environment's operator set is not made yet) or not of the form. The
-mesh keeps running. A developer build (Debug, or `PP_BROWSER_DEV_TOOLS`) pins an unnamed relay's first valid
+mesh keeps running. A developer build (Debug, or `PP_DEV_TOOLS`) pins an unnamed relay's first valid
 certificate instead and logs a warning. A relay that serves another relay's certificate, none valid, or one not listing
 its origin gets no relay call (logged as an ERROR, `relay identity mismatch`) until it proves its address again; a
 higher certificate (a new transport key) is adopted at the next check or after a `wrong_audience`; the mesh keeps running. The pin is kept in the data directory (`relay_pins.json`). A relay newer than the
