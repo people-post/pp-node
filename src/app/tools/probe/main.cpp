@@ -207,6 +207,11 @@ std::string RewriteListenHost(std::string multiaddr, const std::string& host) {
   return multiaddr;
 }
 
+/**
+ * A probe peer is a client of the node, as a device is: Amp's default budgets (on since pp-cpp-amp v8, the desktop
+ * preset) guard what it receives, as they do a device's. What it hammers is the node, whose serving-node budgets are
+ * the node's own; nothing a probe takes in (the node's channels to it, one per bridge or attach) nears its own.
+ */
 pp::amp::PeerLinkConfig MakeProbeLinkConfig() {
   pp::amp::PeerLinkConfig config;
   config.peer_id_from_identity = pp::amp::PeerIdFromIdentityKey;
