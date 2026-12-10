@@ -34,12 +34,13 @@ void RegisterSeedEndpoints(mesh::MeshHost& mesh, const std::vector<std::string>&
 } // namespace
 
 void ApplyNodeHosting(mesh::MeshHostConfig& cfg, const MeshConfig& mesh, bool node_role) {
-  cfg.host_circuit_relay = node_role && mesh.capabilities.circuit_relay;
-  cfg.host_media_relay = node_role && mesh.capabilities.media_relay;
-  cfg.host_dht = node_role && mesh.capabilities.dht;
-  cfg.host_directory = node_role;
+  cfg.services.circuit_relay = node_role && mesh.capabilities.circuit_relay;
+  cfg.services.media_relay = node_role && mesh.capabilities.media_relay;
+  cfg.services.dht = node_role && mesh.capabilities.dht;
+  cfg.services.directory = node_role;
   cfg.media_relay_budget = mesh.media_relay_budget;
   cfg.capacity = mesh.capacity;
+  cfg.limits = mesh.limits;
   cfg.media_relay_pricing = mesh.pricing.media_relay;
   cfg.media_relay_video.serve_levels.clear();
   for (const int level : mesh.media_relay_video.serve_levels) {

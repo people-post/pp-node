@@ -22,8 +22,8 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
   if (!options.settings.enabled) {
     return {};
   }
-  const auto deps = mesh.ChatDeps();
-  if (!mesh.IsRunning() || !deps) {
+  const std::string local_peer_id = mesh.LocalPeerId();
+  if (!mesh.IsRunning() || local_peer_id.empty()) {
     return Error("relay: the mesh is not started");
   }
   // The certificate set, else the one `pp-node operator install` put in the role's folder (NR012).
@@ -34,7 +34,7 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
   }
   if (!certificate_path.empty()) {
     const int64_t now = options.clock ? options.clock() : util::NowUnixMs();
-    auto certificate = LoadRelayCertificate(certificate_path, deps->io.local_peer_id, now);
+    auto certificate = LoadRelayCertificate(certificate_path, local_peer_id, now);
     if (!certificate) {
       return certificate.error();
     }
@@ -49,7 +49,7 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
     return store.error();
   }
   RelayRegistrations::Options registration_options;
-  audience_ = deps->io.local_peer_id;
+  audience_ = local_peer_id;
   registration_options.audience = audience_;
   registration_options.relay_id = certificate_ ? certificate_->relay_id.ToString() : std::string();
   registration_options.owner = owner_;
@@ -86,11 +86,10 @@ Roe<void> RelayService::Serve() {
   if (!started_ || endpoint_.Serving()) {
     return {};
   }
-  const auto deps = mesh_->ChatDeps();
-  if (!deps) {
+  if (!mesh_->IsRunning() || mesh_->LocalPeerId().empty()) {
     return Error("relay: the mesh is not started");
   }
-  if (auto served = endpoint_.Start(*deps, calls_); !served) {
+  if (auto served = endpoint_.Start(*mesh_, calls_); !served) {
     return served;
   }
   Advertise({core::kRpcRelayProtocolId});

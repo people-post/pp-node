@@ -219,6 +219,8 @@ pp::Roe<std::unique_ptr<Peer>> MakePeer(const bool accept_inbound) {
   cfg.identity.ml_dsa_public_key = std::move(keys->public_key);
   cfg.local_peer_id = peer->peer_id;
   cfg.link_config.peer_id_from_identity = pp::amp::PeerIdFromIdentityKey;
+  // Amp's default budgets (on since pp-cpp-amp v8, the desktop preset), as a device's: each simulated client is one
+  // client of the node, taking in only the node's traffic to it. The budgets under load are the node's own.
   std::shared_ptr<pp::adp::DatagramIo> io = std::move(*bound);
   auto stack = pp::amp::AmpStack::Create(std::move(io), peer->clock, std::move(cfg));
   if (!stack) {

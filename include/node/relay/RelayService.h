@@ -34,7 +34,8 @@ using namespace ::pp::core;
  * their own that add their calls while it starts.
  *
  * Lifecycle, once the mesh is up: Start (prepares, adds the role's own calls), each service's Start (adds its calls to
- * Calls()), Serve (binds the endpoint and advertises the protocol). Stop, after the services, before MeshHost::Stop.
+ * Calls()), Serve (serves the endpoint on Amp's port on the mesh's node and advertises the protocol). Stop, after the
+ * services, before MeshHost::Stop: the port holds the node's runtime.
  */
 class RelayService {
 public:
@@ -66,7 +67,10 @@ public:
   Roe<void> Start(mesh::MeshHost& mesh, Options options);
   /** The calls this relay will serve: each service adds its own between Start and Serve. */
   RelayCallRouter& Calls() { return calls_; }
-  /** Binds the endpoint and advertises the protocol (nothing when the role did not start). */
+  /**
+   * Serves the endpoint on Amp's port for the relay protocol (the mesh's guest view: it only answers, so no reach) and
+   * advertises the protocol (nothing when the role did not start).
+   */
   Roe<void> Serve();
   /** Withdraws the protocol, unbinds and stops the role. Idempotent. */
   void Stop();
@@ -98,6 +102,7 @@ private:
   mesh::MeshHost* mesh_ = nullptr;
   Options options_;
   RelayCallRouter calls_;
+  /** Where the endpoint's port comes from: wired to `mesh_` while serving (the endpoint serves nothing else). */
   RelayEndpoint endpoint_;
   std::shared_ptr<const core::RelayCertificate> certificate_;
   std::optional<std::string> owner_;

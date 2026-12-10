@@ -26,9 +26,11 @@ namespace pp::node {
  */
 
 /**
- * Host flags for `MeshHost::Start`: a node hosts circuit relay / media relay / DHT per its
- * capabilities and always serves the directory twin (N029 nd4); any other role hosts none.
- * Media relay budget and pricing ride along.
+ * What a node serves for `MeshHost::Start` (`MeshHostConfig::services`, pp-cpp-mesh v12): circuit relay / media relay /
+ * DHT per its capabilities, and always the directory twin (N029 nd4); any other role serves none. The media relay's
+ * budget, capacity and pricing ride along, and the operator's limits (`mesh.limits`, the overrides of the role's preset).
+ * It sets no role: a host that serves anything must say `MeshRole::ServingNode` itself (the mesh's Start refuses a
+ * Phone or Desktop that serves; pp-node's NodeBootstrap says it).
  */
 void ApplyNodeHosting(mesh::MeshHostConfig& cfg, const core::MeshConfig& mesh, bool node_role);
 

@@ -21,6 +21,7 @@
 #include "common/ValueJson.h"
 #include "crypto/PeerId.h"
 #include "mesh/dht/AmpDhtProtocol.h"
+#include "mesh/host/MeshHost.h"
 #include "core/net/HttpClient.h"
 #include "core/net/OrgBackendClientsImpl.h"
 #include "core/net/RegistrationSignPayload.h"
@@ -51,6 +52,7 @@
 #include <filesystem>
 #include <algorithm>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <string>
 #include <thread>
@@ -149,8 +151,11 @@ void PrintUsage(const char* argv0) {
             << "Deploy env (see docs/CONFIGURATION.md):\n"
             << "  PP_NODE_DATA_DIR, PP_NODE_AMP_UDP_PORT, PP_NODE_BOOTSTRAP_PEERS,\n"
             << "  PP_NODE_CAP_CIRCUIT_RELAY, PP_NODE_CAP_MEDIA_RELAY, PP_NODE_CAP_DHT, PP_NODE_DHT_K,\n"
-            << "  PP_NODE_CAPACITY_LINKS, PP_NODE_CAPACITY_RESERVATIONS, PP_NODE_CAPACITY_BRIDGES,\n"
-            << "  PP_NODE_CAPACITY_GROUP_CALLS,\n"
+            << "  PP_NODE_CAPACITY_RESERVATIONS, PP_NODE_CAPACITY_BRIDGES, PP_NODE_CAPACITY_GROUP_CALLS,\n"
+            << "  PP_NODE_LIMITS_MAX_LINKS, PP_NODE_LIMITS_MAX_PENDING_INBOUND, PP_NODE_LIMITS_PER_SOURCE,\n"
+            << "  PP_NODE_LIMITS_MAX_SOURCES, PP_NODE_LIMITS_PER_ASSOCIATION, PP_NODE_LIMITS_OPENS,\n"
+            << "  PP_NODE_LIMITS_MIN_REKEY_INTERVAL_MS, PP_NODE_LIMITS_TURN_BUDGET_US\n"
+            << "  (PP_NODE_CAPACITY_LINKS: deprecated, read as PP_NODE_LIMITS_MAX_LINKS),\n"
             << "  PP_NODE_ADVERTISE_MULTIADDRS, PP_NODE_MESH_PUBLISH, PP_NODE_MESH_HEARTBEAT,\n"
             << "  PP_NODE_STATUS_ADDR, PP_NODE_STATUS_TOKEN, PP_NODE_LOG_LEVEL,\n"
             << "  PP_NODE_LEDGER_ROLE, PP_NODE_LEDGER_DIR\n"
@@ -789,21 +794,26 @@ int main(int argc, char** argv) {
     pp::node::StatusHttpActions actions;
     if (const char* lab_find = std::getenv("PP_NODE_LAB_DHT_FIND"); lab_find && std::string(lab_find) == "1") {
       actions.dht_find = [boot_ptr](const std::string& peer_id) {
-        // The one AmpDht() read left: the mesh has no host method for a DHT lookup. Lab only; it goes with the
-        // pointer at pp-cpp-mesh v12 (a host lookup method then, or the lab suite drops it; pp-dude CR031 step 7c).
-        auto* dht = boot_ptr->mesh ? boot_ptr->mesh->AmpDht() : nullptr;
-        if (!dht || !dht->IsStarted()) {
+        if (!boot_ptr->mesh) {
           return false;
         }
-        dht->FindPeer(peer_id, [peer_id](pp::node::mesh::AmpDhtProtocol::FindPeerRoe found) {
-          auto log = pp::node::logging::getLogger("pp-node");
-          if (found) {
-            log.info << "lab dht find " << peer_id << " found from_cache=" << found->from_cache;
-          } else {
-            log.info << "lab dht find " << peer_id << " failed: " << found.error().message;
-          }
-        });
-        return true;
+        // The mesh's lookup host method (pp-cpp-mesh v12): the record, registering nothing. A DHT that is down answers
+        // NotStarted at once, on this thread (the request is refused); anything else answers later, on the io lane.
+        auto asked = std::make_shared<std::atomic<bool>>(false);
+        auto refused = std::make_shared<std::atomic<bool>>(false);
+        boot_ptr->mesh->FindPeerRecord(
+            peer_id, [peer_id, asked, refused](pp::node::mesh::MeshHost::PeerRecordRoe found) {
+              auto log = pp::node::logging::getLogger("pp-node");
+              if (found) {
+                log.info << "lab dht find " << peer_id << " found from_cache=" << found->from_cache;
+              } else if (!asked->load() && found.error().GetCode() == pp::node::mesh::AmpDhtProtocol::Err::NotStarted) {
+                refused->store(true); // the DHT is down: no lookup started
+              } else {
+                log.info << "lab dht find " << peer_id << " failed: " << found.error().message;
+              }
+            });
+        asked->store(true);
+        return !refused->load();
       };
     }
     // State control steers the node: loopback binds only. Draining (or retiring) makes every service take nothing new

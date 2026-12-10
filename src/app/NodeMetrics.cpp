@@ -103,6 +103,23 @@ void CollectMesh(MetricsRegistry& r, mesh::MeshHost& mesh) {
     for (const mesh::MeshRole each : {mesh::MeshRole::Desktop, mesh::MeshRole::Phone, mesh::MeshRole::ServingNode}) {
       r.Gauge("pp_node_role", role, {{"role", mesh::MeshRoleName(each)}}).Set(snap.role == each ? 1 : 0);
     }
+    // What the mesh runs with (pp-cpp-mesh v12): the role's preset with the operator's mesh.limits applied, each set.
+    const mesh::MeshLimits& limits = snap.limits;
+    const char* limit = "The limits the mesh runs with: the link table and Amp's budgets (0 = that budget off).";
+    const auto set_limit = [&](const char* name, const auto& value) {
+      r.Gauge("pp_node_limit", limit, {{"limit", name}}).Set(value ? static_cast<double>(*value) : 0.0);
+    };
+    set_limit("max_links", limits.max_links);
+    set_limit("max_pending_inbound", limits.max_pending_inbound);
+    set_limit("per_source", limits.per_source);
+    set_limit("max_sources", limits.max_sources);
+    set_limit("per_association", limits.per_association);
+    set_limit("opens", limits.opens);
+    const char* interval = "The mesh's time limits: a peer's rekeys at most this often, the io lane's turn budget.";
+    r.Gauge("pp_node_limit_seconds", interval, {{"limit", "min_rekey_interval"}})
+        .Set(limits.min_rekey_interval ? std::chrono::duration<double>(*limits.min_rekey_interval).count() : 0.0);
+    r.Gauge("pp_node_limit_seconds", interval, {{"limit", "turn_budget"}})
+        .Set(limits.turn_budget ? std::chrono::duration<double>(*limits.turn_budget).count() : 0.0);
     // The link count is live; the open channels are as the io lane last counted them (each scrape asks for the next),
     // so they are a scrape interval old (zeros before the first).
     r.Gauge("pp_link_active", "Amp links in the link table.").Set(static_cast<double>(snap.links));

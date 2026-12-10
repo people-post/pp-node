@@ -19,7 +19,11 @@
 | `PP_NODE_CAP_MEDIA_RELAY` | `capabilities.media_relay` | Same bool forms |
 | `PP_NODE_CAP_DHT` | `capabilities.dht` | Same bool forms (Node DHT participation; default off) |
 | `PP_NODE_DHT_K` | `dht.k_bucket_size` | 1–20 (default 20). Labs only: a small k makes lookups walk |
-| `PP_NODE_CAPACITY_LINKS` / `_RESERVATIONS` / `_BRIDGES` / `_GROUP_CALLS` | `mesh.capacity.*` | A positive count ([Node capacity](https://github.com/people-post/pp-dude/blob/main/docs/ops/CONFIGURATION.md#node-capacity-meshcapacity)); anything else keeps the config's |
+| `PP_NODE_CAPACITY_RESERVATIONS` / `_BRIDGES` / `_GROUP_CALLS` | `mesh.capacity.*` | A positive count ([Node capacity](https://github.com/people-post/pp-dude/blob/main/docs/ops/CONFIGURATION.md#node-capacity-meshcapacity)); anything else keeps the config's |
+| `PP_NODE_LIMITS_MAX_LINKS` / `_MAX_PENDING_INBOUND` | `mesh.limits.max_links` / `.max_pending_inbound` | The link table (links; inbound handshakes pending at once): a positive count. Unset: the serving node's preset (16384 / 128) |
+| `PP_NODE_LIMITS_PER_SOURCE` / `_MAX_SOURCES` / `_PER_ASSOCIATION` / `_OPENS` | `mesh.limits.per_source` / `.max_sources` / `.per_association` / `.opens` | Amp's budgets: datagrams naming no association per source a second, sources counted a window, plain datagrams per association before keys, channel opens per peer a second. A count, `0` turns that budget off. Unset: the serving node's preset (256 / 16384 / 256 / 2048) |
+| `PP_NODE_LIMITS_MIN_REKEY_INTERVAL_MS` / `_TURN_BUDGET_US` | `mesh.limits.min_rekey_interval_ms` / `.turn_budget_us` | A peer's rekeys answered at most this often (ms); the io lane's turn budget (µs). `0`: off. Unset: the preset (10000 ms / 10000 µs) |
+| `PP_NODE_CAPACITY_LINKS` | `mesh.limits.max_links` | **Deprecated** (the link table was `mesh.capacity.links` before pp-cpp-core v4): read as `PP_NODE_LIMITS_MAX_LINKS`, with a warning, unless that is set (then ignored, warned). A file's old `mesh.capacity.links` is read the same way by the config loader |
 | `PP_NODE_LAB_DHT_FIND` | — | `1`: status HTTP serves `GET /dht/find?peer_id=…` (starts a lookup). Labs only — leave unset on a reachable status port |
 | `PP_NODE_CAP_LEDGER_GATEWAY` | `capabilities.ledger_gateway` | Same bool forms (N029 Phase C prep; default off; no chain runtime yet) |
 | `PP_NODE_ADVERTISE_MULTIADDRS` | `mesh.advertise_multiaddrs` | Comma-separated **public** multiaddrs for directory publish (never `0.0.0.0`) |

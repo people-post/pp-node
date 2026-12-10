@@ -2,7 +2,10 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
+#include <cstdint>
 #include <cstdlib>
+#include <optional>
 
 namespace pp::core {}
 namespace pp::crypto {}
@@ -142,21 +145,85 @@ TEST(NodeEnvOverlayTest, RelayContentSha256ComesFromTheEnvironment) {
 
 // mesh.capacity from the environment: a positive count, anything else keeps what the config said.
 TEST(NodeEnvOverlayTest, CapacitiesComeFromTheEnvironment) {
-  EnvGuard links("PP_NODE_CAPACITY_LINKS");
   EnvGuard reservations("PP_NODE_CAPACITY_RESERVATIONS");
   EnvGuard bridges("PP_NODE_CAPACITY_BRIDGES");
   EnvGuard calls("PP_NODE_CAPACITY_GROUP_CALLS");
   pp::node::NodeConfig config;
   config.mesh.capacity.bridges = 100;
-  SetEnv("PP_NODE_CAPACITY_LINKS", "20000");
   SetEnv("PP_NODE_CAPACITY_RESERVATIONS", "40");
   SetEnv("PP_NODE_CAPACITY_BRIDGES", "-1");
   SetEnv("PP_NODE_CAPACITY_GROUP_CALLS", "many");
   pp::node::ApplyPpNodeConfigEnvOverlays(config);
-  EXPECT_EQ(config.mesh.capacity.links, 20000u);
   EXPECT_EQ(config.mesh.capacity.reservations, 40u);
   EXPECT_EQ(config.mesh.capacity.bridges, 100u) << "a bad value keeps the config's";
   EXPECT_EQ(config.mesh.capacity.group_calls, 0u);
+}
+
+/** Every PP_NODE_LIMITS_* name, and the deprecated PP_NODE_CAPACITY_LINKS, unset while a test runs. */
+struct LimitsEnv {
+  EnvGuard max_links{"PP_NODE_LIMITS_MAX_LINKS"};
+  EnvGuard max_pending{"PP_NODE_LIMITS_MAX_PENDING_INBOUND"};
+  EnvGuard per_source{"PP_NODE_LIMITS_PER_SOURCE"};
+  EnvGuard max_sources{"PP_NODE_LIMITS_MAX_SOURCES"};
+  EnvGuard per_association{"PP_NODE_LIMITS_PER_ASSOCIATION"};
+  EnvGuard opens{"PP_NODE_LIMITS_OPENS"};
+  EnvGuard rekey{"PP_NODE_LIMITS_MIN_REKEY_INTERVAL_MS"};
+  EnvGuard turn{"PP_NODE_LIMITS_TURN_BUDGET_US"};
+  EnvGuard old_links{"PP_NODE_CAPACITY_LINKS"};
+};
+
+// mesh.limits from the environment (pp-cpp-core v4's keys): the link table positive, Amp's budgets, the rekey interval
+// and the turn budget 0 or more (0 turns one off); anything else keeps the config's, and an unset one stays unset (the
+// serving node's preset).
+TEST(NodeEnvOverlayTest, LimitsComeFromTheEnvironment) {
+  LimitsEnv env;
+  pp::node::NodeConfig config;
+  config.mesh.limits.max_pending_inbound = 64;
+  config.mesh.limits.per_source = 128;
+  SetEnv("PP_NODE_LIMITS_MAX_LINKS", "20000");
+  SetEnv("PP_NODE_LIMITS_MAX_PENDING_INBOUND", "0");
+  SetEnv("PP_NODE_LIMITS_PER_SOURCE", "12x");
+  SetEnv("PP_NODE_LIMITS_MAX_SOURCES", "32768");
+  SetEnv("PP_NODE_LIMITS_PER_ASSOCIATION", "512");
+  SetEnv("PP_NODE_LIMITS_OPENS", "0");
+  SetEnv("PP_NODE_LIMITS_MIN_REKEY_INTERVAL_MS", "5000");
+  SetEnv("PP_NODE_LIMITS_TURN_BUDGET_US", "20000");
+  pp::node::ApplyPpNodeConfigEnvOverlays(config);
+  const pp::node::mesh::MeshLimits& limits = config.mesh.limits;
+  EXPECT_EQ(limits.max_links, std::optional<size_t>(20000));
+  EXPECT_EQ(limits.max_pending_inbound, std::optional<size_t>(64))
+      << "the link table is positive: 0 keeps the config's";
+  EXPECT_EQ(limits.per_source, std::optional<uint32_t>(128)) << "not a number: keeps the config's";
+  EXPECT_EQ(limits.max_sources, std::optional<size_t>(32768));
+  EXPECT_EQ(limits.per_association, std::optional<uint32_t>(512));
+  EXPECT_EQ(limits.opens, std::optional<uint32_t>(0)) << "0: that budget off";
+  EXPECT_EQ(limits.min_rekey_interval, std::optional<std::chrono::milliseconds>(5000));
+  EXPECT_EQ(limits.turn_budget, std::optional<std::chrono::microseconds>(20000));
+  EXPECT_FALSE(limits.active_heartbeat.has_value()) << "the live paths' timers are config only";
+
+  SetEnv("PP_NODE_LIMITS_PER_ASSOCIATION", "4294967296");
+  pp::node::ApplyPpNodeConfigEnvOverlays(config);
+  EXPECT_EQ(config.mesh.limits.per_association, std::optional<uint32_t>(512)) << "out of range keeps the config's";
+}
+
+// A deployed node's PP_NODE_CAPACITY_LINKS keeps working (warned) as the link table's size, until the new name is set.
+TEST(NodeEnvOverlayTest, TheOldLinksNameIsReadAsMaxLinksUnlessTheNewOneIsSet) {
+  LimitsEnv env;
+  pp::node::NodeConfig config;
+  config.mesh.limits.max_links = 1000;
+  SetEnv("PP_NODE_CAPACITY_LINKS", "20000");
+  pp::node::ApplyPpNodeConfigEnvOverlays(config);
+  EXPECT_EQ(config.mesh.limits.max_links, std::optional<size_t>(20000)) << "the environment over the file";
+
+  SetEnv("PP_NODE_LIMITS_MAX_LINKS", "30000");
+  pp::node::ApplyPpNodeConfigEnvOverlays(config);
+  EXPECT_EQ(config.mesh.limits.max_links, std::optional<size_t>(30000)) << "the new name wins";
+
+  pp::node::NodeConfig fresh;
+  UnsetEnv("PP_NODE_LIMITS_MAX_LINKS");
+  SetEnv("PP_NODE_CAPACITY_LINKS", "-5");
+  pp::node::ApplyPpNodeConfigEnvOverlays(fresh);
+  EXPECT_FALSE(fresh.mesh.limits.max_links.has_value()) << "a bad old value is ignored";
 }
 
 constexpr const char kQaRelayId[] = "relay:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE";

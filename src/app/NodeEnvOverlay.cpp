@@ -2,10 +2,15 @@
 
 #include "core/crypto/RelayId.h"
 #include "core/product/DeploymentProfile.h"
+#include "common/Logger.h"
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
+#include <cstdint>
 #include <cstdlib>
+#include <limits>
+#include <optional>
 #include <string>
 
 namespace pp::node {
@@ -32,6 +37,87 @@ void ApplyCapacityEnv(const char* name, size_t& out) {
       out = static_cast<size_t>(parsed);
     }
   } catch (...) {
+  }
+}
+
+/** What a limit may be (as pp-cpp-core reads `mesh.limits`): positive, or zero too where 0 turns it off. */
+enum class LimitRange { Positive, NonNegative };
+
+/** `value` as a whole number in [0 or 1, max]; nothing otherwise (not a number, trailing text, negative, too big). */
+std::optional<int64_t> ParseLimit(const char* value, const LimitRange range, const int64_t max) {
+  try {
+    size_t used = 0;
+    const long long parsed = std::stoll(value, &used);
+    const int64_t min = range == LimitRange::Positive ? 1 : 0;
+    if (used != std::string(value).size() || parsed < min || parsed > max) {
+      return std::nullopt;
+    }
+    return static_cast<int64_t>(parsed);
+  } catch (...) {
+    return std::nullopt;
+  }
+}
+
+/** A count from `name` into `out` (mesh.limits); a bad value keeps the config's, with a warning. */
+template <typename Count>
+void ApplyLimitCountEnv(const char* name, const LimitRange range, std::optional<Count>& out) {
+  const char* value = EnvOrNull(name);
+  if (value == nullptr) {
+    return;
+  }
+  const auto max = static_cast<int64_t>(std::min<uint64_t>(std::numeric_limits<Count>::max(),
+                                                           static_cast<uint64_t>(std::numeric_limits<int64_t>::max())));
+  if (const auto parsed = ParseLimit(value, range, max)) {
+    out = static_cast<Count>(*parsed);
+  } else {
+    logging::getLogger("Config").warning << name << "=" << value << " is not a "
+                                         << (range == LimitRange::Positive ? "positive" : "non-negative")
+                                         << " whole number: ignored";
+  }
+}
+
+/** A duration in `Duration`'s unit from `name` into `out` (mesh.limits); a bad value keeps the config's, warned. */
+template <typename Duration>
+void ApplyLimitDurationEnv(const char* name, std::optional<Duration>& out) {
+  const char* value = EnvOrNull(name);
+  if (value == nullptr) {
+    return;
+  }
+  if (const auto parsed = ParseLimit(value, LimitRange::NonNegative, std::numeric_limits<int64_t>::max())) {
+    out = Duration(*parsed);
+  } else {
+    logging::getLogger("Config").warning << name << "=" << value << " is not a non-negative whole number: ignored";
+  }
+}
+
+/**
+ * `mesh.limits` (pp-cpp-core v4, pp-cpp-mesh-types MeshLimits): the overrides of the serving node's preset an
+ * operator tunes, named as the config's keys. The link table is positive; an Amp budget, the rekey interval and the
+ * turn budget may be 0 (off). The live paths' timers are a call's, not a node's: config only.
+ */
+void ApplyLimitsEnv(mesh::MeshLimits& limits) {
+  ApplyLimitCountEnv("PP_NODE_LIMITS_MAX_LINKS", LimitRange::Positive, limits.max_links);
+  ApplyLimitCountEnv("PP_NODE_LIMITS_MAX_PENDING_INBOUND", LimitRange::Positive, limits.max_pending_inbound);
+  ApplyLimitCountEnv("PP_NODE_LIMITS_PER_SOURCE", LimitRange::NonNegative, limits.per_source);
+  ApplyLimitCountEnv("PP_NODE_LIMITS_MAX_SOURCES", LimitRange::NonNegative, limits.max_sources);
+  ApplyLimitCountEnv("PP_NODE_LIMITS_PER_ASSOCIATION", LimitRange::NonNegative, limits.per_association);
+  ApplyLimitCountEnv("PP_NODE_LIMITS_OPENS", LimitRange::NonNegative, limits.opens);
+  ApplyLimitDurationEnv("PP_NODE_LIMITS_MIN_REKEY_INTERVAL_MS", limits.min_rekey_interval);
+  ApplyLimitDurationEnv("PP_NODE_LIMITS_TURN_BUDGET_US", limits.turn_budget);
+  // Deployed nodes (before pp-cpp-core v4): the link table was PP_NODE_CAPACITY_LINKS. Read into max_links, warned,
+  // unless the new name is set.
+  if (const char* old_links = EnvOrNull("PP_NODE_CAPACITY_LINKS")) {
+    auto log = logging::getLogger("Config");
+    if (EnvOrNull("PP_NODE_LIMITS_MAX_LINKS") != nullptr) {
+      log.warning << "PP_NODE_CAPACITY_LINKS is ignored: PP_NODE_LIMITS_MAX_LINKS is set; remove the old name";
+    } else if (const auto links = ParseLimit(old_links, LimitRange::Positive, std::numeric_limits<int64_t>::max())) {
+      limits.max_links = static_cast<size_t>(*links);
+      log.warning << "PP_NODE_CAPACITY_LINKS is deprecated: read as PP_NODE_LIMITS_MAX_LINKS=" << *links
+                  << "; rename it";
+    } else {
+      log.warning << "PP_NODE_CAPACITY_LINKS=" << old_links
+                  << " is deprecated and not a positive whole number: ignored (use PP_NODE_LIMITS_MAX_LINKS)";
+    }
   }
 }
 
@@ -187,7 +273,7 @@ void ApplyPpNodeConfigEnvOverlays(NodeConfig& config) {
     } catch (...) {
     }
   }
-  ApplyCapacityEnv("PP_NODE_CAPACITY_LINKS", config.mesh.capacity.links);
+  ApplyLimitsEnv(config.mesh.limits);
   ApplyCapacityEnv("PP_NODE_CAPACITY_RESERVATIONS", config.mesh.capacity.reservations);
   ApplyCapacityEnv("PP_NODE_CAPACITY_BRIDGES", config.mesh.capacity.bridges);
   ApplyCapacityEnv("PP_NODE_CAPACITY_GROUP_CALLS", config.mesh.capacity.group_calls);
