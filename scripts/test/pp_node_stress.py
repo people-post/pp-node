@@ -9,7 +9,7 @@ other cores; reads the node's /metrics once a second; prints a timeline and a su
   scripts/test/pp_node_stress.py calls --calls 30 --members 4 --duration 90
   scripts/test/pp_node_stress.py bridges --pairs 100 --duration 90
 
---capacity sizes the node (mesh.capacity: links, reservations, bridges, group_calls). Extra pp-node-load flags pass through (--video-kbps, --fps, --renew, …). --procs splits the clients over several
+--capacity sizes the node (mesh.capacity: reservations, bridges, group_calls; links is mesh.limits.max_links). Extra pp-node-load flags pass through (--video-kbps, --fps, --renew, …). --procs splits the clients over several
 load processes (each with its own threads), for runs bigger than one process pumps comfortably.
 """
 
@@ -81,7 +81,11 @@ def start_node(args, work):
     config = os.path.join(work, "node.json")
     node_config = json.loads(json.dumps(NODE_CONFIG))
     if args.capacity:
-        node_config["mesh"]["capacity"] = {k: int(v) for k, v in (kv.split("=", 1) for kv in args.capacity.split(","))}
+        capacity = {k: int(v) for k, v in (kv.split("=", 1) for kv in args.capacity.split(","))}
+        # The link table left mesh.capacity for mesh.limits (pp-cpp-core v4): links=N sizes it as max_links.
+        if "links" in capacity:
+            node_config["mesh"].setdefault("limits", {})["max_links"] = capacity.pop("links")
+        node_config["mesh"]["capacity"] = capacity
     with open(config, "w") as f:
         json.dump(node_config, f)
     env = dict(os.environ, PP_BROWSER_PIN="stress-lab", PP_NODE_DATA_DIR=data,
@@ -217,7 +221,7 @@ def main():
     ap.add_argument("--node-cores", default="0-1", help="taskset cores for the node (its size)")
     ap.add_argument("--load-cores", default="4-23")
     ap.add_argument("--port", type=int, default=19517)
-    ap.add_argument("--capacity", help="the node's mesh.capacity, e.g. links=20000,reservations=20000")
+    ap.add_argument("--capacity", help="the node's mesh.capacity (links: mesh.limits.max_links), e.g. links=20000,reservations=20000")
     ap.add_argument("--build", default=os.path.join(ROOT, "build"))
     ap.add_argument("--out", help="write the timeline + summary JSON here")
     ap.add_argument("--keep", action="store_true", help="keep the work dir (node log)")

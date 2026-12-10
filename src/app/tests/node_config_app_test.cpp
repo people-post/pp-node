@@ -123,6 +123,9 @@ const char* kFiles[] = {
                    "bootstrap_peers": ["/ip4/198.51.100.7/udp/443/adp/2/p2p/QmSeed"],
                    "capabilities": { "circuit_relay": true, "media_relay": false, "dht": true },
                    "capacity": { "links": 100, "group_calls": 4 }, "dht": { "k_bucket_size": 8 } } })",
+    // pp-cpp-core v4: the link table is mesh.limits.max_links; the old mesh.capacity.links above is read into it, warned.
+    R"({ "mesh": { "limits": { "max_links": 20000, "opens": 0, "turn_budget_us": 5000, "per_source": "x" },
+                   "capacity": { "links": 100, "reservations": 40 } } })",
     R"({ "mesh": { "capabilities": { "dht": true } } })",
     R"({ "node": { "relay": { "enabled": true, "retention_days": 3 } } })",
     R"({ "backend": { "env": "custom" }, "relay": { "base_url": "https://r.example.test/api/relay" },
