@@ -6,6 +6,7 @@
 #include "node/relay/RelayRegistrations.h"
 #include "node/relay/RelaySettings.h"
 #include "core/net/certificate/RelayCertificate.h"
+#include "mesh/connectivity/MeshConnectivity.h"
 #include "mesh/host/MeshHost.h"
 #include "common/Error.h"
 #include "common/metrics/MetricsRegistry.h"
@@ -34,7 +35,8 @@ using namespace ::pp::core;
  * their own that add their calls while it starts.
  *
  * Lifecycle, once the mesh is up: Start (prepares, adds the role's own calls), each service's Start (adds its calls to
- * Calls()), Serve (binds the endpoint and advertises the protocol). Stop, after the services, before MeshHost::Stop.
+ * Calls()), Serve (wires its connectivity to the mesh, serves the endpoint on its port and advertises the protocol).
+ * Stop, after the services, before MeshHost::Stop: the port and the connectivity hold the mesh's runtime.
  */
 class RelayService {
 public:
@@ -66,7 +68,10 @@ public:
   Roe<void> Start(mesh::MeshHost& mesh, Options options);
   /** The calls this relay will serve: each service adds its own between Start and Serve. */
   RelayCallRouter& Calls() { return calls_; }
-  /** Binds the endpoint and advertises the protocol (nothing when the role did not start). */
+  /**
+   * Serves the endpoint on the mesh's port for the relay protocol (its own MeshConnectivity, wired to the mesh) and
+   * advertises the protocol (nothing when the role did not start).
+   */
   Roe<void> Serve();
   /** Withdraws the protocol, unbinds and stops the role. Idempotent. */
   void Stop();
@@ -92,12 +97,16 @@ public:
 
 private:
   void Advertise(std::vector<std::string> protocols);
+  /** The connectivity's teardown while the mesh runs: its port detached, its objects reset. */
+  void Unwire();
 
   bool started_ = false;
   bool signs_receipts_ = false;
   mesh::MeshHost* mesh_ = nullptr;
   Options options_;
   RelayCallRouter calls_;
+  /** Where the endpoint's port comes from: wired to `mesh_` while serving (the endpoint serves nothing else). */
+  std::unique_ptr<mesh::MeshConnectivity> connectivity_;
   RelayEndpoint endpoint_;
   std::shared_ptr<const core::RelayCertificate> certificate_;
   std::optional<std::string> owner_;

@@ -22,8 +22,8 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
   if (!options.settings.enabled) {
     return {};
   }
-  const auto deps = mesh.ChatDeps();
-  if (!mesh.IsRunning() || !deps) {
+  const std::string local_peer_id = mesh.LocalPeerId();
+  if (!mesh.IsRunning() || local_peer_id.empty()) {
     return Error("relay: the mesh is not started");
   }
   // The certificate set, else the one `pp-node operator install` put in the role's folder (NR012).
@@ -34,7 +34,7 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
   }
   if (!certificate_path.empty()) {
     const int64_t now = options.clock ? options.clock() : util::NowUnixMs();
-    auto certificate = LoadRelayCertificate(certificate_path, deps->io.local_peer_id, now);
+    auto certificate = LoadRelayCertificate(certificate_path, local_peer_id, now);
     if (!certificate) {
       return certificate.error();
     }
@@ -49,7 +49,7 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
     return store.error();
   }
   RelayRegistrations::Options registration_options;
-  audience_ = deps->io.local_peer_id;
+  audience_ = local_peer_id;
   registration_options.audience = audience_;
   registration_options.relay_id = certificate_ ? certificate_->relay_id.ToString() : std::string();
   registration_options.owner = owner_;
@@ -86,11 +86,16 @@ Roe<void> RelayService::Serve() {
   if (!started_ || endpoint_.Serving()) {
     return {};
   }
-  const auto deps = mesh_->ChatDeps();
-  if (!deps) {
+  if (!mesh_->IsRunning() || mesh_->LocalPeerId().empty()) {
     return Error("relay: the mesh is not started");
   }
-  if (auto served = endpoint_.Start(*deps, calls_); !served) {
+  connectivity_ = std::make_unique<mesh::MeshConnectivity>();
+  mesh::MeshConnectivityDeps deps;
+  deps.mesh = [mesh = mesh_]() { return mesh; };
+  connectivity_->SetDeps(std::move(deps));
+  connectivity_->Wire();
+  if (auto served = endpoint_.Start(*connectivity_, calls_); !served) {
+    Unwire();
     return served;
   }
   Advertise({core::kRpcRelayProtocolId});
@@ -102,6 +107,7 @@ void RelayService::Stop() {
     Advertise({});
     endpoint_.Stop();
   }
+  Unwire();
   started_ = false;
   metrics_.Reset();
   upkeep_.Stop();
@@ -113,6 +119,15 @@ void RelayService::Stop() {
   certificate_.reset();
   calls_ = RelayCallRouter{};
   mesh_ = nullptr;
+}
+
+void RelayService::Unwire() {
+  if (!connectivity_) {
+    return;
+  }
+  connectivity_->InvalidateAsyncOps(); // the port first: Amp's port needs its runtime
+  connectivity_->Clear();
+  connectivity_.reset();
 }
 
 std::optional<std::string> RelayService::Failure() const {

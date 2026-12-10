@@ -1,6 +1,10 @@
 #include "node/relay/RelayEndpoint.h"
 
+#include "common/Executor.h"
+#include "common/SerialExecutor.h"
 #include "common/ValueJson.h"
+#include "mesh/connectivity/MeshConnectivity.h"
+#include "mesh/connectivity/MeshPort.h"
 #include "mesh/l4/shared/InboundReply.h"
 
 #include "amp/L3/ChannelPolicy.h"
@@ -8,6 +12,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -72,84 +77,113 @@ private:
 } // namespace
 
 struct RelayEndpoint::State {
-  mesh::IChatPeerLinks* links = nullptr;
-  mesh::MeshIoContext io;
+  std::shared_ptr<mesh::MeshPort> port;
+  /** The mesh's io lane: it outlives its runtime safely (a task posted after the runtime went runs nowhere). */
+  std::shared_ptr<pp::SerialExecutor> lane;
+  /** Where the calls run; null: inline (a mesh with no `work` executor). */
+  std::shared_ptr<pp::Executor> work;
   RelayCallRouter router;
   std::atomic<bool> serving{true};
+
+  void PostIo(std::function<void()> task) const { lane->Post(std::move(task)); }
+  void PostAfter(const std::chrono::milliseconds delay, std::function<void()> task) const {
+    (void)lane->PostAfter(delay, std::move(task));
+  }
+  void PostWork(std::function<void()> task) const {
+    if (work) {
+      work->Post(std::move(task));
+    } else {
+      task();
+    }
+  }
 };
 
 RelayEndpoint::~RelayEndpoint() {
   Stop();
 }
 
-Roe<void> RelayEndpoint::Start(mesh::MeshChatDeps deps, RelayCallRouter router) {
+pp::amp::ChannelPolicy RelayEndpoint::InboundPolicy() {
+  // No read timeout on the channel: a held exchange (watch) receives nothing after its request. The request itself
+  // must come within kRequestTimeout, or the channel is closed.
+  pp::amp::ChannelPolicy policy = mesh::InboundReplyPolicy(pp::amp::ControlJsonChannelPolicy());
+  policy.read_timeout = std::chrono::milliseconds{0};
+  return policy;
+}
+
+Roe<void> RelayEndpoint::Start(mesh::MeshConnectivity& connectivity, RelayCallRouter router) {
   if (state_) {
     return Error("relay endpoint already serving");
   }
   auto state = std::make_shared<State>();
-  state->links = &deps.links;
-  state->io = deps.io;
+  state->port = connectivity.Port(core::kRpcRelayProtocolId, InboundPolicy());
+  state->lane = connectivity.Lane();
+  if (!state->port || !state->lane) {
+    return Error("relay endpoint: the mesh is not wired");
+  }
+  state->work = connectivity.WorkExecutor();
   state->router = std::move(router);
   const std::weak_ptr<State> weak = state;
-  deps.links.SetProtocolHandler(
-      core::kRpcRelayProtocolId,
-      [weak](const pp::amp::LinkHandle handle, const std::string& peer_id, const uint32_t channel_id) {
+  const bool served = state->port->Serve([weak](pp::amp::PortChannel inbound) {
+    const auto s = weak.lock();
+    if (!s || !s->serving.load(std::memory_order_acquire) || !inbound.session) {
+      if (inbound.session) {
+        inbound.session->Close(); // not ours any more: the channel closes, as an unserved one did
+      }
+      return;
+    }
+    auto channel = std::make_shared<Channel>();
+    channel->session = inbound.session;
+    const std::string peer_id = inbound.peer_id;
+    inbound.session->SetClosedCallback([channel](const pp::amp::ChannelEnd&) {
+      channel->closed.store(true, std::memory_order_release);
+      channel->session.reset();
+    });
+    inbound.session->SetFrameHandler([weak, channel, peer_id](Roe<std::vector<uint8_t>> frame) -> bool {
+      const auto s = weak.lock();
+      if (channel->requested.exchange(true)) {
+        return true; // one request per channel; a held one's later frames are ignored
+      }
+      auto session = std::move(channel->session);
+      channel->session.reset();
+      if (!s || !s->serving.load(std::memory_order_acquire) || !frame || !session) {
+        return false; // not ours any more, or no request: the channel closes
+      }
+      auto reply = std::make_shared<mesh::InboundReply>(
+          std::move(session), [lane = s->lane](std::function<void()> task) { lane->Post(std::move(task)); });
+      s->PostWork([weak, reply, channel, peer_id, request = std::move(frame.value())]() {
         const auto s = weak.lock();
         if (!s || !s->serving.load(std::memory_order_acquire)) {
           return;
         }
-        // No read timeout on the channel: a held exchange (watch) receives nothing after its request. The request itself
-        // must come within kRequestTimeout, or the channel is closed.
-        auto channel = std::make_shared<Channel>();
-        pp::amp::ChannelPolicy policy = mesh::InboundReplyPolicy(pp::amp::ControlJsonChannelPolicy());
-        policy.read_timeout = std::chrono::milliseconds{0};
-        auto session = s->links->BindChannelOnLink(
-            handle, channel_id, policy,
-            [weak, channel, peer_id](Roe<std::vector<uint8_t>> frame) -> bool {
-              const auto s = weak.lock();
-              if (channel->requested.exchange(true)) {
-                return true; // one request per channel; a held one's later frames are ignored
-              }
-              auto session = std::move(channel->session);
-              channel->session.reset();
-              if (!s || !s->serving.load(std::memory_order_acquire) || !frame || !session) {
-                return false; // not ours any more, or no request: the channel closes
-              }
-              auto reply = std::make_shared<mesh::InboundReply>(std::move(session), s->io.post_io);
-              s->io.post_worker([weak, reply, channel, peer_id, request = std::move(frame.value())]() {
-                const auto s = weak.lock();
-                if (!s || !s->serving.load(std::memory_order_acquire)) {
-                  return;
-                }
-                std::shared_ptr<HeldStream> held;
-                const auto answer = s->router.RouteMaybeHeld(peer_id, request, [&]() {
-                  held = std::make_shared<HeldStream>(reply, channel);
-                  return held;
-                });
-                if (answer) {
-                  reply->Send(EncodeRelayAnswer(*answer)); // then the last owner of `reply` closes the channel
-                } else if (held) {
-                  held->StartPings(s->io.post_after);
-                }
-              });
-              return true;
-            },
-            [channel](const char*) {
-              channel->closed.store(true, std::memory_order_release);
-              channel->session.reset();
-            });
-        channel->session = session;
-        if (s->io.post_after) {
-          s->io.post_after(kRequestTimeout, [channel, post_io = s->io.post_io]() {
-            if (channel->requested.load(std::memory_order_acquire) || !channel->session) {
-              return;
-            }
-            auto idle = std::move(channel->session);
-            channel->session.reset();
-            mesh::InboundReply(std::move(idle), post_io).Close(); // no request came: close the channel
+        std::shared_ptr<HeldStream> held;
+        const auto answer = s->router.RouteMaybeHeld(peer_id, request, [&]() {
+          held = std::make_shared<HeldStream>(reply, channel);
+          return held;
+        });
+        if (answer) {
+          reply->Send(EncodeRelayAnswer(*answer)); // then the last owner of `reply` closes the channel
+        } else if (held) {
+          held->StartPings([lane = s->lane](std::chrono::milliseconds delay, std::function<void()> task) {
+            (void)lane->PostAfter(delay, std::move(task));
           });
         }
       });
+      return true;
+    });
+    s->PostAfter(kRequestTimeout, [channel, lane = s->lane]() {
+      if (channel->requested.load(std::memory_order_acquire) || !channel->session) {
+        return;
+      }
+      auto idle = std::move(channel->session);
+      channel->session.reset();
+      mesh::InboundReply(std::move(idle), [lane](std::function<void()> task) {
+        lane->Post(std::move(task));
+      }).Close(); // no request came: close the channel
+    });
+  });
+  if (!served) {
+    return Error("relay endpoint: another port serves " + std::string(core::kRpcRelayProtocolId));
+  }
   state_ = std::move(state);
   return {};
 }
@@ -159,7 +193,7 @@ void RelayEndpoint::Stop() {
     return;
   }
   state_->serving.store(false, std::memory_order_release);
-  state_->links->RemoveProtocolHandler(core::kRpcRelayProtocolId);
+  state_->port->StopServing();
   state_.reset();
 }
 

@@ -1,12 +1,18 @@
 #include "node/relay/RelayEndpoint.h"
 
 #include "common/ValueJson.h"
+#include "amp/L3/ChannelPolicy.h"
+#include "common/metrics/MetricsRegistry.h"
+#include "mesh/connectivity/MeshConnectivity.h"
+#include "mesh/host/MeshHost.h"
+#include "mesh/testing/host_testing.h"
 #include "mesh/testing/mesh_test_harness.h"
 #include "mesh/testing/raw_json_exchange.h"
 
 #include <gtest/gtest.h>
 #include <sodium.h>
 
+#include <chrono>
 #include <memory>
 #include <string>
 
@@ -29,27 +35,36 @@ protected:
     auto created = mesh::test::AmpMeshHarness::Create();
     ASSERT_TRUE(static_cast<bool>(created));
     h_ = std::move(*created);
-    // The harness's B accepts inbound links: B is the relay, A the client.
-    ASSERT_TRUE(static_cast<bool>(h_->mgr_a().RegisterEndpoint("relay", h_->ma_b)));
-    ASSERT_TRUE(static_cast<bool>(h_->mgr_b().RegisterEndpoint("client", h_->ma_a)));
+    // The harness's B accepts inbound links: B is the relay, A the client. B's stack runs under a mesh host, as in
+    // pp-node, driven by the harness (runtime_b stays its runtime); its connectivity makes the relay's port. The host
+    // has no executors: the calls run inline, on B's lane.
+    ASSERT_TRUE(static_cast<bool>(mesh::test::AttachAmpStack(host_b_, std::move(h_->stack_b), h_->ma_b)));
+    mesh::MeshConnectivityDeps deps;
+    deps.mesh = [this]() { return &host_b_; };
+    connectivity_b_.SetDeps(std::move(deps));
+    connectivity_b_.Wire();
+    ASSERT_TRUE(static_cast<bool>(h_->runtime_a->RegisterEndpoint("relay", h_->ma_b)));
+    ASSERT_TRUE(static_cast<bool>(h_->runtime_b->RegisterEndpoint("client", h_->ma_a)));
   }
 
-  /** B's links serve the relay protocol; its worker runs inline (the harness drives one lane per peer). */
-  mesh::MeshChatDeps RelayDeps() {
-    mesh::MeshIoContext io;
-    io.post_io = h_->MakePostIoB();
-    io.post_worker = [](std::function<void()> task) { task(); };
-    io.local_peer_id = h_->peer_id_b;
-    return mesh::MeshChatDeps{io, h_->chat_b()};
+  void TearDown() override {
+    // The product's order (pp-cpp-mesh THREADING.md § Shutdown order): the ports go before the runtime.
+    connectivity_b_.InvalidateAsyncOps();
+    host_b_.Stop();
+    connectivity_b_.ResetAfterMeshStop();
+    connectivity_b_.Clear();
   }
 
   /** A asks B one call by hand, as any client would (AMP.md: one channel, one request, one answer). */
   mesh::test::RawJsonReplies Ask(const std::string& request) {
-    return mesh::test::RawJsonExchange(h_->mgr_a(), [this] { h_->PumpBoth(); }, "relay", core::kRpcRelayProtocolId,
+    return mesh::test::RawJsonExchange(*h_->runtime_a, [this] { h_->PumpBoth(); }, "relay", core::kRpcRelayProtocolId,
                                        {request});
   }
 
   std::unique_ptr<mesh::test::AmpMeshHarness> h_;
+  MetricsRegistry metrics_;
+  mesh::MeshHost host_b_{mesh::MeshExecutors{}, metrics_};
+  mesh::MeshConnectivity connectivity_b_;
 };
 
 relay::RelayCallRouter Router() {
@@ -67,7 +82,7 @@ relay::RelayCallRouter Router() {
 // pp-specs contracts/relay/AMP.md: the first frame back answers the request, with the caller the session proved.
 TEST_F(RelayEndpointTest, ACallIsAnsweredOnItsChannelAndTheChannelEnds) {
   relay::RelayEndpoint endpoint;
-  ASSERT_TRUE(static_cast<bool>(endpoint.Start(RelayDeps(), Router())));
+  ASSERT_TRUE(static_cast<bool>(endpoint.Start(connectivity_b_, Router())));
   const auto replies = Ask(R"({"op":"whoami","body":{}})");
   ASSERT_TRUE(replies.opened);
   ASSERT_EQ(replies.frames.size(), 1u);
@@ -80,7 +95,7 @@ TEST_F(RelayEndpointTest, ACallIsAnsweredOnItsChannelAndTheChannelEnds) {
 
 TEST_F(RelayEndpointTest, ACallItDoesNotServeIsAnsweredNeverMetWithSilence) {
   relay::RelayEndpoint endpoint;
-  ASSERT_TRUE(static_cast<bool>(endpoint.Start(RelayDeps(), Router())));
+  ASSERT_TRUE(static_cast<bool>(endpoint.Start(connectivity_b_, Router())));
   const auto replies = Ask(R"({"op":"future_call","body":{}})");
   ASSERT_EQ(replies.frames.size(), 1u);
   const auto answer = TryParseObject(replies.frames.front());
@@ -91,7 +106,7 @@ TEST_F(RelayEndpointTest, ACallItDoesNotServeIsAnsweredNeverMetWithSilence) {
 
 TEST_F(RelayEndpointTest, AfterStopNothingIsServed) {
   relay::RelayEndpoint endpoint;
-  ASSERT_TRUE(static_cast<bool>(endpoint.Start(RelayDeps(), Router())));
+  ASSERT_TRUE(static_cast<bool>(endpoint.Start(connectivity_b_, Router())));
   endpoint.Stop();
   EXPECT_FALSE(endpoint.Serving());
   const auto replies = Ask(R"({"op":"whoami","body":{}})");
@@ -110,13 +125,30 @@ TEST_F(RelayEndpointTest, AHeldCallKeepsItsChannelAndItsFramesArrive) {
     return std::optional<relay::RelayAnswer>{};
   });
   relay::RelayEndpoint endpoint;
-  mesh::MeshChatDeps deps = RelayDeps();
-  deps.io.post_after = h_->MakePostAfterB();
-  ASSERT_TRUE(static_cast<bool>(endpoint.Start(deps, std::move(router))));
+  ASSERT_TRUE(static_cast<bool>(endpoint.Start(connectivity_b_, std::move(router))));
   const auto replies = Ask(R"({"op":"hold","body":{}})");
   ASSERT_EQ(replies.frames.size(), 1u);
   EXPECT_EQ(TryParseObject(replies.frames.front())->getString("op").value_or(""), "mail");
   EXPECT_FALSE(replies.closed) << "the relay kept the channel";
   ASSERT_NE(kept, nullptr);
   kept.reset();
+}
+
+// The wire stays (pp-dude capability-repos CR031 step 9): the port binds each inbound channel as the relay always did —
+// control class, the control JSON frame limit, more than one read (a held call), no read timeout (the request's own).
+TEST(RelayEndpointPolicyTest, TheInboundPolicyIsTheOneTheRelayAlwaysServedWith) {
+  const pp::amp::ChannelPolicy policy = relay::RelayEndpoint::InboundPolicy();
+  const pp::amp::ChannelPolicy control = pp::amp::ControlJsonChannelPolicy();
+  EXPECT_EQ(policy.cls, pp::amp::ChannelClass::Control);
+  EXPECT_EQ(policy.max_message_bytes, control.max_message_bytes);
+  EXPECT_FALSE(policy.read_once);
+  EXPECT_EQ(policy.read_timeout, std::chrono::milliseconds{0});
+  EXPECT_EQ(policy.keepalive, control.keepalive);
+}
+
+TEST(RelayEndpointPolicyTest, AConnectivityNotWiredToAMeshServesNothing) {
+  mesh::MeshConnectivity unwired;
+  relay::RelayEndpoint endpoint;
+  EXPECT_FALSE(static_cast<bool>(endpoint.Start(unwired, relay::RelayCallRouter{})));
+  EXPECT_FALSE(endpoint.Serving());
 }
