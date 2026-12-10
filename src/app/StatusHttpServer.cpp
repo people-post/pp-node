@@ -15,7 +15,7 @@ using namespace ::pp::core;
 namespace {
 
 constexpr size_t kMaxRequestBytes = 16 * 1024;
-// PB-027: a client that opens connections and sends nothing (or one byte a minute) cannot hold the
+// A client that opens connections and sends nothing (or one byte a minute) cannot hold the
 // node's file descriptors: each request must arrive within the deadline, and only so many are open.
 constexpr std::chrono::seconds kRequestDeadline{5};
 constexpr int kMaxOpenConnections = 64;

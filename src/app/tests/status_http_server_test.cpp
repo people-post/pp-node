@@ -56,14 +56,14 @@ protected:
   uint16_t port_ = 0;
 };
 
-// PB-027: a connection that sends no request is closed after the deadline, not held forever.
+// A connection that sends no request is closed after the deadline, not held forever.
 TEST_F(StatusHttpServerTest, AConnectionThatSendsNothingIsClosedAfterTheDeadline) {
   auto idle = Connect();
   EXPECT_FALSE(ClosedWithin(idle, std::chrono::milliseconds(1000))) << "not before the deadline";
   EXPECT_TRUE(ClosedWithin(idle, std::chrono::seconds(6)));
 }
 
-// PB-027: idle connections cannot take every descriptor: past the cap a new one is refused at once,
+// Idle connections cannot take every descriptor: past the cap a new one is refused at once,
 // and once they go the server answers again.
 TEST_F(StatusHttpServerTest, PastTheCapANewConnectionIsRefusedAndTheServerRecovers) {
   std::vector<sockets::OwnedSocket> held;

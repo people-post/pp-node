@@ -789,7 +789,7 @@ int main(int argc, char** argv) {
     pp::node::StatusHttpAuthConfig auth;
     auth.bearer_token = status_token;
     if (status_token.empty() && !pp::node::IsLoopbackStatusBindHost(bind->host)) {
-      // PB-027: anyone who reaches the port reads /status and /metrics. A firewall may be all that
+      // Anyone who reaches the port reads /status and /metrics. A firewall may be all that
       // stands in front of it; set PP_NODE_STATUS_TOKEN (a refusal here is planned once deploys do).
       root.warning << "status HTTP on " << bind->host << " without a token: set PP_NODE_STATUS_TOKEN";
     }
