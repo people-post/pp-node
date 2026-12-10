@@ -10,7 +10,10 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
+#include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <random>
 #include <string>
 #include "node/Names.h"
@@ -36,10 +39,10 @@ MeshConfig AllCapabilities() {
 TEST(NodeMeshServicesTest, ClientHostsNothing) {
   mesh::MeshHostConfig cfg;
   ApplyNodeHosting(cfg, AllCapabilities(), /*node_role=*/false);
-  EXPECT_FALSE(cfg.host_circuit_relay);
-  EXPECT_FALSE(cfg.host_media_relay);
-  EXPECT_FALSE(cfg.host_dht);
-  EXPECT_FALSE(cfg.host_directory);
+  EXPECT_FALSE(cfg.services.circuit_relay);
+  EXPECT_FALSE(cfg.services.media_relay);
+  EXPECT_FALSE(cfg.services.dht);
+  EXPECT_FALSE(cfg.services.directory);
 }
 
 // A node hosts relays / DHT per capability and always serves the directory twin (N029 nd4).
@@ -48,14 +51,30 @@ TEST(NodeMeshServicesTest, NodeHostsPerCapabilityAndDirectory) {
   mesh.capabilities.media_relay = false;
   mesh::MeshHostConfig cfg;
   ApplyNodeHosting(cfg, mesh, /*node_role=*/true);
-  EXPECT_TRUE(cfg.host_circuit_relay);
-  EXPECT_FALSE(cfg.host_media_relay);
-  EXPECT_TRUE(cfg.host_dht);
-  EXPECT_TRUE(cfg.host_directory);
+  EXPECT_TRUE(cfg.services.circuit_relay);
+  EXPECT_FALSE(cfg.services.media_relay);
+  EXPECT_TRUE(cfg.services.dht);
+  EXPECT_TRUE(cfg.services.directory);
 
   mesh::MeshHostConfig bare;
   ApplyNodeHosting(bare, MeshConfig{}, /*node_role=*/true);
-  EXPECT_TRUE(bare.host_directory);
+  EXPECT_TRUE(bare.services.directory);
+}
+
+// The operator's limits (mesh.limits, pp-cpp-core v4) reach the mesh host as its overrides; an unset one keeps the
+// role's preset. No role is set here: the caller says it (pp-node's NodeBootstrap: ServingNode).
+TEST(NodeMeshServicesTest, TheOperatorsLimitsReachTheHost) {
+  MeshConfig mesh = AllCapabilities();
+  mesh.limits.max_links = 20000;
+  mesh.limits.opens = 0;
+  mesh.limits.turn_budget = std::chrono::microseconds{5000};
+  mesh::MeshHostConfig cfg;
+  ApplyNodeHosting(cfg, mesh, /*node_role=*/true);
+  EXPECT_EQ(cfg.limits.max_links, std::optional<size_t>(20000));
+  EXPECT_EQ(cfg.limits.opens, std::optional<uint32_t>(0)) << "0 turns that budget off";
+  EXPECT_EQ(cfg.limits.turn_budget, std::optional<std::chrono::microseconds>(5000));
+  EXPECT_FALSE(cfg.limits.per_source.has_value()) << "unset: the role's preset";
+  EXPECT_EQ(cfg.role, mesh::MeshHostConfig{}.role) << "the caller says the role";
 }
 
 // Query peers: directory rows first (N027 L1), then bootstrap seeds, deduped by PeerId.
