@@ -11,7 +11,7 @@ pp-cpp-mesh's [`tools/lab`](https://github.com/people-post/pp-cpp-mesh/tree/main
 
 ## The machinery (NL001)
 
-**From pp-cpp-amp, at pp-node's pin** (`cmake/PpPins.cmake`, v9.3.0 today, which has all of it): `netlab.py`
+**From pp-cpp-amp, at pp-node's pin** (`cmake/PpPins.cmake`, v9.4.0 today, which has all of it): `netlab.py`
 (`Topology`: namespaces, bridges, `router(…, nat="cone"|"symmetric")`, `core`, `routed_internet`, `netem`,
 `conntrack`; `Scenario`; `run`), `labnode.py` (`LabNode`: a JSON-lines process), the container (`Dockerfile`: the
 host's distribution plus iproute2, nftables, conntrack, python3) and `nightly_issues.py`. The build fetches pp-cpp-amp

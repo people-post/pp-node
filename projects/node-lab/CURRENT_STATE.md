@@ -9,7 +9,7 @@ for the hosted runner); how to run it: [tools/lab/README.md](../../tools/lab/REA
   top-level project (`PP_NODE_BUILD_LAB`, off when another project adds it). The commands N1 and N2 need; the media
   commands (N3), `receipt_revoke` and `clear` (N4) come with their scenarios. The probe's Amp pieces are in
   `src/app/tools/common/`, which both link; the probe is otherwise as it was.
-- **The machinery:** `tools/lab/run.sh` takes pp-cpp-amp's `tools/lab` at the pin (v9.3.0) from the build's fetched copy;
+- **The machinery:** `tools/lab/run.sh` takes pp-cpp-amp's `tools/lab` at the pin (v9.4.0) from the build's fetched copy;
   nothing copied, nothing needed from pp-cpp-amp.
 - **N1 and N2** pass on a workstation, five runs each (`--repeat 5`), in about 18 s and 6 s a run. N1 with v10.1.0's
   `pp-node` passes three runs of three (`--old-node`); the other version runs wait for a release with the client, and
