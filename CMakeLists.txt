@@ -24,6 +24,12 @@ set(PP_VERSION "10.2.0" CACHE STRING "Numeric pp-node version for CMake project(
 set(PP_RELEASE_VERSION "" CACHE STRING "Full release version (e.g. 10.1.0-rc.1); empty: PP_VERSION")
 
 project(pp-node VERSION ${PP_VERSION} LANGUAGES CXX C)
+# pp-node's own default build type (Release, on a single-config generator, when none is given), set here rather than
+# relying on pp-cpp-core's root to force it (cpp-source-layout CS018). Only at the top level: a project that adds pp-node
+# keeps its own.
+if(PROJECT_IS_TOP_LEVEL AND NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
 option(PP_NODE_BUILD_APPS "The pp-node binaries; OFF: the capabilities and their tests only" ON)
 if(CMAKE_SYSTEM_NAME MATCHES "iOS|Android" OR (WIN32 AND PP_NODE_BUILD_APPS))
   message(FATAL_ERROR "pp-node builds on Linux and macOS (on Windows its capabilities only: -DPP_NODE_BUILD_APPS=OFF)")
