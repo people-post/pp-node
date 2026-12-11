@@ -13,7 +13,11 @@ ctest --test-dir build -j
 ```
 
 The binaries are under `build/src/app/node/`, where the configure of an app that pins this repo puts them too (it adds
-`src/app/` to its own tree; its scripts and labs find them there). `-DPP_BUILD_TESTS=OFF` skips the tests.
+`src/app/` to its own tree; its scripts and labs find them there). `-DPP_NODE_BUILD_TESTS=OFF` skips the tests.
+pp-node's own settings are `PP_NODE_*` (cpp-source-layout CS018): `PP_NODE_BUILD_TESTS`, `PP_NODE_VERSION` and
+`PP_NODE_RELEASE_VERSION` replace `PP_BUILD_TESTS`, `PP_VERSION` and `PP_RELEASE_VERSION`. In 10.2 an old name given at
+the top level is still read, with a deprecation message, and copied to the new one; 10.3 ignores it. The packaging
+script reads the old `PP_VERSION` / `PP_RELEASE_VERSION` environment names in 10.2 too.
 The capabilities it builds on are pp-cpp-core's, at the pin ([`cmake/PpPins.cmake`](../cmake/PpPins.cmake)); since
 core v3.0.0 the mesh and Amp are added here, after core's common, crypto and mesh types
 ([`cmake/PpNodeCapabilitiesBuild.cmake`](../cmake/PpNodeCapabilitiesBuild.cmake): `PpCppAmp`, then `PpCppMesh`), and
@@ -58,6 +62,10 @@ PP_NODE_AMP_UDP_PORT=18517 ./build/src/app/node/pp-node --pin "$PP_PIN"
   ```
   - `--status-addr host:port` or `PP_NODE_STATUS_ADDR` (empty disables; default loopback)
   - `--status-token` / `PP_NODE_STATUS_TOKEN` optional Bearer auth (gates both endpoints)
+  - It runs on pp-cpp-core's HTTP library (`pp::http`). A request must arrive within 5 s of its first byte (408 after),
+    take at most 16 KiB (431 for headers over it, 413 for a body; a control body at most 1 KiB), and gets one answer
+    per connection (`Connection: close`). Four requests are served at once; a connection while all four are busy is
+    closed at once. A silent connection is closed after 5 s.
   - One-shot `pp-node --status` still prints reachability JSON and exits. It boots the node's own identity, so while a node runs on the same data dir it refuses (next point); ask the running node with `curl …/status` instead
 - **One node per data folder at a time** (projects/node-relay NR001): a node holds `<data dir>/pp-node.lock` (POSIX `flock`, Windows `LockFileEx`) for its life, and a second process on the same folder — another node, or `--status` — exits at once with `another pp-node is running on <data dir>`. Two would run one identity twice on the mesh and write the same sealed files. The OS drops the lock when the process ends, a crash or `kill -9` included, so there is never a stale lock to clear. Different builds may use the same folder in turn, one at a time
 - **Ledger role** (pp-ledger platform-integration pi4): `--ledger-role relay|miner` (or `PP_NODE_LEDGER_ROLE`) runs one pp-ledger role on the node's mesh runtime, with the node's identity and address, from `--ledger-dir` (default `<profile data dir>/ledger`: pp-ledger's own `config.json`, keys and data). A first run with no `config.json` writes pp-ledger's template and exits with what to fill in; the role advertises the ledger's protocols while it serves them, and stops before the mesh. Built when `PP_WITH_LEDGER` is on (the default, but not on mobile): pp-ledger comes from [`cmake/PpLedger.cmake`](../cmake/PpLedger.cmake) (pinned in `cmake/PpPins.cmake`; `-DPP_LEDGER_SOURCE_DIR=…` for a local checkout), linked only by `pp_node_ledger` (`capabilities/ledger`, a node service in both pp-node presets). Smoke: the app's lab driver, `run --suite ledger` (N-LEDGER, `scripts/test/pp_node_ledger_smoke.sh` here).
@@ -69,7 +77,7 @@ PP_NODE_AMP_UDP_PORT=18517 ./build/src/app/node/pp-node --pin "$PP_PIN"
 
 ```bash
 sudo apt-get install -y cmake ninja-build ccache pkg-config
-PP_RELEASE_VERSION=0.0.0-local bash scripts/platform/pp_node_package_linux.sh all
+PP_NODE_RELEASE_VERSION=0.0.0-local bash scripts/platform/pp_node_package_linux.sh all
 <the app's lab driver> run --suite node   # hop + L0/L1/N-FANOUT/N-CAP N=4
 # or manual compose + ./scripts/test/pp_node_relay_smoke.sh
 ```
