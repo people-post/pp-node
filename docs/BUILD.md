@@ -75,3 +75,54 @@ PP_RELEASE_VERSION=0.0.0-local bash scripts/platform/pp_node_package_linux.sh al
 ```
 
   Keep build host and image on the same Ubuntu 24.04 family so glibc matches.
+
+## Adding pp-node to another project
+
+Another project may add pp-node's root (pp-specs cpp-source-layout CS013–CS019) for its libraries: the node's services
+(`pp::node_relay`, `pp::node_mailbox`, `pp::node_ledger`) and what a node hosts (`pp::node_hosting`), with pp-cpp-core's
+capabilities below them. Add it at a library tag (`lib-vX.Y.Z`, [RELEASE § Library tags](RELEASE.md#library-tags)), with
+`pp_pin` and `pp_pin_make_available` (pp-cpp-common's `cmake/PpFetchPin.cmake`), `FetchContent` or `add_subdirectory`:
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(pp_node
+  GIT_REPOSITORY https://github.com/people-post/pp-node.git
+  GIT_TAG lib-vX.Y.Z)
+FetchContent_MakeAvailable(pp_node)
+target_link_libraries(your_target PRIVATE pp::node_relay)
+```
+
+What it needs and what it reads:
+
+- **CMake** 3.24 or newer.
+- **Languages:** C and C++ (`project()` must enable both). **C++20.** On Windows x64, pp-cpp-crypto's BoringSSL
+  assembles with NASM (`ASM_NASM`); without it BoringSSL builds without assembly.
+- **Systems:** its libraries build on Linux, macOS and Windows; the binaries (`PP_NODE_BUILD_APPS`) on Linux and macOS.
+- **Windows:** pp-node chooses no MSVC runtime library, `_WIN32_WINNT` or source encoding of its own; the consumer's
+  apply. googletest, when pp-node adds it, uses the shared runtime (`/MD`).
+- **Pins:** its dependencies at the tags in [`cmake/PpPins.cmake`](../cmake/PpPins.cmake). A pin the consumer made first
+  keeps its tag (a newer one here prints a warning naming both); `pp_pins_from(pp-node)` takes pp-node's set for
+  everything below it, the set its CI tested. `-D<PREFIX>_GIT_TAG`, `-D<PREFIX>_SOURCE_DIR` and `-DPP_SIBLINGS_DIR` are
+  the consumer's.
+- **Options** (each `PP_NODE_*` is pp-node's own; the defaults are as another project's):
+  - `PP_NODE_BUILD_APPS`, `PP_NODE_BUILD_TESTS`, `PP_NODE_BUILD_LAB`: off (on only as the top-level project). The
+    binaries go to `<pp-node's binary folder>/src/app/node`; the tests come with pp-cpp-core's capabilities' own.
+  - `PP_CAPABILITIES`: which capabilities to build, each with what is below it (default
+    `product;node;relay;mailbox;ledger`); `PP_WITH_LEDGER` (default on) the ledger role, which adds pp-ledger.
+  - `PP_HEADLESS`: the build's, if the consumer set it; otherwise pp-node's directory builds headless (no cache value
+    is set). The binaries need it on.
+  - `PP_NODE_VERSION`, `PP_NODE_RELEASE_VERSION`: pp-node's version. pp-cpp-core's product capability names the app's
+    version, `PP_VERSION` / `PP_RELEASE_VERSION`, the consumer's when it sets them.
+  - pp-cpp-core's `PP_WARNINGS_AS_ERRORS` (default on at core v5.3.0) also reaches pp-node's targets.
+- **Shared libraries:** googletest (`GTest::gtest`, with the tests only) and sqlite (`SQLite::SQLite3`, with the relay
+  or the mailbox) come from pp-cpp-third-party, zlib from pp-cpp-core, each unless the build already has it. A
+  consumer's own copy must be visible where pp-node is added (defined in the same directory or a parent, or
+  `IMPORTED GLOBAL`), or pp-node does not see it and adds its own.
+- pp-node forces no cache value and adds no directory-wide definitions to the consumer's scope. Its own settings are
+  its `PP_NODE_*` names and `PP_WITH_LEDGER`; the others it reads are the build's (the pins', `PP_CAPABILITIES`,
+  `PP_HEADLESS`). pp-cpp-core's root module, which pp-node includes, still forces some at v5.3.0 (the build type,
+  Release when none is given; `BUILD_SHARED_LIBS`, `BUILD_TESTING` and curl's options), until pp-cpp-core's own step.
+
+CI's `consumer` job configures [`cmake/consumers/library`](../cmake/consumers/library/CMakeLists.txt), a project that
+defines its own googletest and zlib first and then adds this repository this way, and fails if pp-node adds a binary,
+a test or a second copy of either.

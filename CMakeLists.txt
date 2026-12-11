@@ -11,7 +11,8 @@
 # On Windows the capabilities and their tests only (-DPP_NODE_BUILD_APPS=OFF), as an app builds them there.
 #
 # The binaries are under build/src/app/node, where the build of an app that pins this repo puts them too (the scripts
-# and labs find them there): such an app adds this repo's folders to its own configure.
+# and labs find them there): such an app adds this repo's folders to its own configure. Another project may also add
+# this root for the libraries alone (docs/BUILD.md § Adding pp-node to another project; cmake/consumers/library).
 cmake_minimum_required(VERSION 3.24)
 
 get_filename_component(_pp_root "${CMAKE_CURRENT_SOURCE_DIR}" ABSOLUTE)
@@ -63,10 +64,13 @@ if(CMAKE_SYSTEM_NAME MATCHES "iOS|Android" OR (WIN32 AND PP_NODE_BUILD_APPS))
   message(FATAL_ERROR "pp-node builds on Linux and macOS (on Windows its capabilities only: -DPP_NODE_BUILD_APPS=OFF)")
 endif()
 
-# Headless: pp-node draws nothing. PP_HEADLESS is the whole build's setting (CS018): the default here, at the top level,
-# and checked, not forced, where the binaries need it.
+# Headless: pp-node draws nothing. PP_HEADLESS is the whole build's setting (CS018): a default here, checked, not forced,
+# where the binaries need it. Inside another project that did not choose, the default is a plain variable in this
+# directory: pp-node's capabilities build headless, and the consumer's cache is left alone.
 if(PROJECT_IS_TOP_LEVEL)
   set(PP_HEADLESS ON CACHE BOOL "Headless: pp-node draws nothing")
+elseif(NOT DEFINED PP_HEADLESS)
+  set(PP_HEADLESS ON)
 endif()
 if(PP_NODE_BUILD_APPS AND DEFINED PP_HEADLESS AND NOT PP_HEADLESS)
   message(FATAL_ERROR "pp-node's binaries are headless: PP_HEADLESS=OFF builds only its capabilities "

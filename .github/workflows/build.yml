@@ -355,9 +355,6 @@ jobs:
         if: always()
         run: ccache --show-stats || true
 
-  # The one check branch protection requires: every job passed or was skipped as planned. A build the changes job skips
-  # reports no check of its own (a docs-only PR builds nothing, a scripts-only one Linux alone), so branch protection
-  # asks for this one instead of each build.
   # Every mode this repository supports, configured (not built), before a tag (cpp-source-layout CS010): the node with
   # and without its tests (packaging builds without), and the libraries alone (what an app links), with and without.
   configure-modes:
@@ -397,8 +394,28 @@ jobs:
           done
           exit "$failed"
 
+  # pp-node inside another project (cpp-source-layout CS019; docs/BUILD.md § Adding pp-node to another project): a minimal
+  # consumer with its own googletest and zlib adds this checkout, configured (not built). It fails if pp-node adds a
+  # binary, a test or a second googletest or zlib there.
+  consumer:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build pkg-config python3
+      - name: Configure the consumer
+        run: cmake -S cmake/consumers/library -B build-consumer -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+  # The one check branch protection requires: every job passed or was skipped as planned. A build the changes job skips
+  # reports no check of its own (a docs-only PR builds nothing, a scripts-only one Linux alone), so branch protection
+  # asks for this one instead of each build.
   required:
-    needs: [lint, changes, build, node-editions, configure-modes]
+    needs: [lint, changes, build, node-editions, configure-modes, consumer]
     if: always()
     runs-on: ubuntu-24.04
     steps:
