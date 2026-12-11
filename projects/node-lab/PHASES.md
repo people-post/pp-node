@@ -32,7 +32,8 @@ rows at the lab.
   - [x] **6a. N3's seats:** the client's media commands (`media_quote`, `media_attach`, `media_subscribe`,
         `media_send`, `media_stop`, `media_stats`, `media_detach`); N3 on the public node with seats behind symmetric
         and cone NATs: forwarding (counts, gaps), a receive-only seat, B `lossy`, B cut and its seat taken again, a
-        vanished seat let go, nothing left when the seats leave. N3 with v10.1.0's `pp-node` too.
+        vanished seat let go (within 55 s, today's window, pinned), nothing left when the seats leave. N3 with
+        v10.1.0's `pp-node` too.
   - [x] **6b. The old seat** (NL004): `--old-seat`, this commit's client at an older pp-cpp-mesh tag
         (`tools/lab/build_old_seat.sh`); `N3@old-seat-b`.
   - [x] **6c. pp-cpp-mesh v13.5.0's `publishers` across versions** ([DESIGN § Versions meet](DESIGN.md#versions-meet-nl004)):

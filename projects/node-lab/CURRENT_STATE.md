@@ -42,14 +42,20 @@ how to run it:
   gaps).
 - **The old seat** (`--old-seat`, `tools/lab/build_old_seat.sh`): this commit's client at an older pp-cpp-mesh tag.
   Shown first with v13.3.0 on the v13.4.0 pin (`N3@old-seat-b` three of three), then with v13.4.0 on v13.5.0's.
-- **`publishers` across versions** (N3-pub, five runs of five each, about 8 s a run): **(a)** `N3-pub@old-node`
-  (v10.1.0's `pp-node`, seats at v13.5.0): every quote answers `publishers` false, nothing is ever told, every seat
-  hears the others (150 of 150 frames in 3 s), and `N3@old-node` passes as above; **(b)** `N3-pub@old-seat-b` (the node
-  at v13.5.0, B at v13.4.0): B's answers carry no `publishers`; A and C hear B's stream join in the same millisecond
-  as its first frame (about 1.05–1.15 s after their attach), never their own; B keeps every frame it subscribed to
-  (150 of 150 from A and from C); D, late, is told 1, 2, 3 at its attach (3 ms), and B's detach as a leave (about
-  50 ms); **(c)** `N3-pub`: the same with B new, which is told A's and C's streams and never its own. A seat lost
-  rather than detached is told as a leave only after its hot link's window (50 s): not run yet.
+- **`publishers` across versions** (N3-pub, five runs of five each, about 8 s a run before the vanished seat, about 59 s
+  since): **(a)** `N3-pub@old-node` (v10.1.0's `pp-node`, seats at v13.5.0): every quote answers `publishers` false,
+  nothing is ever told, every seat hears the others (150 of 150 frames in 3 s), and `N3@old-node` passes as above;
+  **(b)** `N3-pub@old-seat-b` (the node at v13.5.0, B at v13.4.0): B's answers carry no `publishers`; A and C hear B's
+  stream join in the same millisecond as its first frame (about 1.05–1.15 s after their attach), never their own; B
+  keeps every frame it subscribed to (150 of 150 from A and from C); D, late, is told 1, 2, 3 at its attach (3 ms), and
+  B's detach as a leave (about 50 ms); **(c)** `N3-pub`: the same with B new, which is told A's and C's streams and
+  never its own.
+- **A vanished seat** (N3-pub, three runs of three each way): C killed, no detach. The node releases its seat at
+  50.0–50.5 s and A and D hear its stream leave in the same poll (50.0–50.5 s); on v10.1.0's node the seat is released
+  at 50.3 s (nothing is told there). N3's viewer, which never sent, is let go at 50.1–50.2 s (44.1 s on v10.1.0). The
+  check is "within 55 s": it pins today's window, a hot link's dead-peer window (2.5 × Amp's 20 s hot keepalive);
+  pp-cpp-mesh's owner plans liveness from traffic flowing (an Amp change), and the times kept in `summary.json`
+  (`vanished_c`, `v_seat_released_s`) will show the shrink.
 - **Found with N3** (tools/lab/README.md § What it found): a seat's link is hot, so a seat holds through a cut shorter
   than Amp's window (2.5 × the 20 s hot keepalive) and a vanished device's seat stays that long; a serving node seats
   32 a session, not a desktop's 8 (DESIGN's N3 row corrected). In pp-node itself: `-DPP_CPP_MESH_GIT_TAG=…` (any
