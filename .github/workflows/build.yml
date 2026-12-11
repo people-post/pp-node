@@ -25,7 +25,7 @@ jobs:
         run: python3 scripts/check/check_capability_edges.py
       - name: Test folders (only through pp_add_test_subdirectory)
         run: python3 scripts/check/check_test_subdirs.py
-      - name: pp-cpp-core's CMake modules (the copies a root loads before fetching it, CS012)
+      - name: The CMake modules a root loads before fetching its libraries (pp-cpp-common's and pp-cpp-core's copies, CS012)
         run: ./scripts/check/check_core_cmake_copies.sh
       - name: Release relay id check (self-test)
         run: |
