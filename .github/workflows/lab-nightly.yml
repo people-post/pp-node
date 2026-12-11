@@ -1,0 +1,143 @@
+name: lab-nightly
+
+# The node lab every night on main (tools/lab/README.md, projects/node-lab NL001): every scenario three times in the
+# lab's container, on the real pp-node and pp-node-plus of this commit, and the version scenarios again with a released
+# node (its GitHub release's tarball) and with the client of the newest release tag that has one (NL004). A scenario
+# that fails opens or updates an issue labelled lab-nightly; one that passes again closes it. Never on pull requests:
+# run it by hand for a change to a service the lab covers. Informational for its first two weeks (NL007); then
+# docs/RELEASE.md reads it before a release candidate.
+
+on:
+  schedule:
+    - cron: '53 9 * * *' # 09:53 UTC, past the libraries' labs
+  workflow_dispatch:
+    inputs:
+      scenarios:
+        description: 'Scenarios (space-separated; empty: all)'
+        default: ''
+      repeat:
+        description: 'Runs of each scenario'
+        default: '3'
+      old_tag:
+        description: 'The released node for the version runs (vX.Y.Z; empty: the newest release not this commit)'
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lab-nightly
+  cancel-in-progress: false
+
+jobs:
+  lab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      issues: write # one issue per failing scenario
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the tags: the version runs' older side
+
+      # The node-editions job's dependencies.
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build pkg-config python3
+
+      - name: Build pp-node, pp-node-plus and the lab client
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPP_BUILD_TESTS=OFF -DPP_NODE_BUILD_LAB=ON
+          cmake --build build --target pp-node pp-node-plus pp-node-lab-client
+
+      - name: The released node
+        id: old_node
+        env:
+          OLD_TAG: ${{ inputs.old_tag || '' }}
+        run: |
+          # The newest release (vX.Y.Z, not a candidate) whose commit is not this one (NL004).
+          tag="$OLD_TAG"
+          if [ -z "$tag" ]; then
+            head="$(git rev-parse HEAD)"
+            for t in $(git tag -l 'v[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$'); do
+              [ "$(git rev-list -n 1 "$t")" = "$head" ] && continue
+              tag="$t"
+              break
+            done
+          fi
+          if [ -z "$tag" ]; then
+            echo "No release yet: the version runs wait."
+            exit 0
+          fi
+          dir="${RUNNER_TEMP}/old-node"
+          mkdir -p "$dir"
+          if ! gh release download "$tag" --dir "$dir" --pattern 'pp-node*-linux-amd64.tar.gz'; then
+            echo "$tag has no Linux tarball: the node's version runs wait."
+            exit 0
+          fi
+          for archive in "$dir"/*.tar.gz; do
+            tar -xzf "$archive" -C "$dir" --strip-components=1
+          done
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+          echo "Version runs against the node of $tag."
+
+      - name: The released client
+        id: old_client
+        run: |
+          # The newest release tag that has the lab client, built at that tag with its pins (NL004); none yet: its
+          # cover starts at the first release after the lab.
+          head="$(git rev-parse HEAD)"
+          tag=""
+          for t in $(git tag -l 'v[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$'); do
+            [ "$(git rev-list -n 1 "$t")" = "$head" ] && continue
+            if git cat-file -e "$t:src/app/tools/lab-client/main.cpp" 2>/dev/null; then
+              tag="$t"
+              break
+            fi
+          done
+          if [ -z "$tag" ]; then
+            echo "No release has the lab client yet: its version runs wait."
+            exit 0
+          fi
+          git worktree add --detach "${RUNNER_TEMP}/old" "$tag"
+          cmake -S "${RUNNER_TEMP}/old" -B "${RUNNER_TEMP}/old-build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DPP_BUILD_TESTS=OFF -DPP_NODE_BUILD_LAB=ON
+          cmake --build "${RUNNER_TEMP}/old-build" --target pp-node-lab-client
+          echo "client=${RUNNER_TEMP}/old-build/src/app/node/pp-node-lab-client" >> "$GITHUB_OUTPUT"
+          echo "Version runs against the client of $tag."
+
+      - name: Run the lab
+        env:
+          SCENARIOS: ${{ inputs.scenarios || '' }}
+          REPEAT: ${{ inputs.repeat || '3' }}
+          OLD_NODE: ${{ steps.old_node.outputs.dir }}
+          OLD_CLIENT: ${{ steps.old_client.outputs.client }}
+        run: |
+          old=()
+          if [ -n "$OLD_NODE" ]; then
+            old+=(--old-node "$OLD_NODE")
+          fi
+          if [ -n "$OLD_CLIENT" ]; then
+            old+=(--old-client "$OLD_CLIENT")
+          fi
+          # shellcheck disable=SC2086 # scenarios are words
+          BUILD_DIR=build LAB_OUT="${GITHUB_WORKSPACE}/lab-out" \
+            tools/lab/run.sh build/src/app/node "${old[@]}" --repeat "$REPEAT" $SCENARIOS
+
+      - name: Keep the lab's logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab-nightly
+          path: lab-out
+          retention-days: 14
+
+      - name: Issues for failing scenarios
+        if: always() && github.event_name == 'schedule'
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 build/_deps/pp_cpp_amp-src/tools/lab/nightly_issues.py lab-out/summary.json
