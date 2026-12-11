@@ -7,7 +7,8 @@ Each scenario builds a network shape, starts the real pp-node or pp-node-plus as
 environment, its data folder, `pp-node-plus operator` for the relay's certificate) and devices (pp-node-lab-client,
 one per device), and judges the node from outside (NL009): what the devices get from it, and what it reports
 (/status, /metrics, its log, its data folder). A scenario in VERSIONS runs again with some processes from a released
-version (--old-node, --old-client), each way round (NL004)."""
+version (--old-node, --old-client), each way round (NL004), or with a device whose mesh is older than the node's
+(--old-seat: this commit's client at an older pp-cpp-mesh pin)."""
 
 import argparse
 import glob
@@ -186,11 +187,12 @@ class LabClient(LabNode):
 
 class NodeScenario(Scenario):
     """Amp's Scenario with the node lab's two kinds of process: `server` (pp-node / pp-node-plus) and `client`
-    (pp-node-lab-client), each from this build or, where `versions` says "old", a released one."""
+    (pp-node-lab-client), each from this build or, where `versions` says "old", a released one; a client where it says
+    "old-seat", this commit's built at an older pp-cpp-mesh pin."""
 
-    def __init__(self, name, bin_dir, out, old_node=None, old_client=None, versions=None):
+    def __init__(self, name, bin_dir, out, old_node=None, old_client=None, versions=None, old_seat=None):
         super().__init__(name, os.path.join(bin_dir, "pp-node-lab-client"), out, LabClient)
-        self.bin_dir, self.old_node, self.old_client = bin_dir, old_node, old_client
+        self.bin_dir, self.old_node, self.old_client, self.old_seat = bin_dir, old_node, old_client, old_seat
         self.versions = versions or {}
         self.servers = []
 
@@ -202,9 +204,7 @@ class NodeScenario(Scenario):
         return node
 
     def client(self, name, ns, *args):
-        binary = self.binary
-        if self.versions.get(name) == "old":
-            binary = self.old_client
+        binary = {"old": self.old_client, "old-seat": self.old_seat}.get(self.versions.get(name), self.binary)
         node = LabClient(binary, name, ["--port", str(PORT), "--account-seed", seed_hex(name, "account"), *args],
                          prefix=["ip", "netns", "exec", ns],
                          log_path=os.path.join(self.out, f"{self.name}-{name}.log"))
@@ -551,10 +551,216 @@ def relay_role(s):
     s.results["registrations_after_revoke"] = metric(m, "pp_relay_registrations")
 
 
+# N3's numbers (DESIGN § The scenarios): a frame every 20 ms; no gap past 250 ms on a clean path; at least 90 % of a
+# publisher's frames through a lossy link; a cut longer than Amp's 5 s liveness window; a reattach heard within 5 s.
+MEDIA_INTERVAL_MS = 20
+MEDIA_MAX_GAP_MS = 250
+MEDIA_LOSSY_SHARE = 0.9
+MEDIA_LOSSY_S = 20
+MEDIA_CUT_S = 8
+MEDIA_REATTACH_MS = 5000
+# A seat whose device vanished is let go once its link's window has passed: Amp's hot keepalive every 20 s, dead after
+# 2.5 of them (pp-cpp-amp docs/KEEPALIVE.md), and a margin.
+VANISHED_SEAT_S = 60
+# The lossy profile (the compose labs' `lossy`, DESIGN § The network shapes), on a device's access link both ways.
+LOSSY = "delay 75ms 15ms loss 3%"
+# A cut: the device's router forwards no UDP datagram either way (a drop in the device's own namespace would fail its
+# sends there and then, which no cut on the way does).
+UDP_CUT = "table inet cut {\n  chain held {\n    type filter hook forward priority 0;\n    meta l4proto udp drop\n  }\n}\n"
+
+
+def impair(s, device, router, spec):
+    """`spec` (netem) on `device`'s access link, both ways: its own egress and its router's towards it."""
+    s.net.netem(device, "eth0", spec)
+    s.net.netem(router, "lan", spec)
+
+
+def clear_impairment(device, router):
+    for ns, dev in ((device, "eth0"), (router, "lan")):
+        subprocess.run(["ip", "netns", "exec", ns, "tc", "qdisc", "del", "dev", dev, "root"], check=False,
+                       stderr=subprocess.DEVNULL)
+
+
+def media_window(seats, seconds):
+    """Each seat's media_stats over the next `seconds` (counted from now: the counts are reset first)."""
+    for seat in seats:
+        seat.do("media_stats")
+    time.sleep(seconds)
+    return {seat.name: seat.do("media_stats") for seat in seats}
+
+
+def heard(stats, stream):
+    return (stats.get("rx") or {}).get(str(stream)) or {}
+
+
+def hears_again(seat, streams, timeout):
+    """`seat`'s media_stats polled until a frame of each of `streams` came (or `timeout`): what it heard, and whether
+    the seat held."""
+    frames = {str(stream): 0 for stream in streams}
+    stats = {}
+    end = time.monotonic() + timeout
+    while True:
+        stats = seat.do("media_stats")
+        for stream in streams:
+            frames[str(stream)] += heard(stats, stream).get("frames", 0)
+        if all(frames.values()) or time.monotonic() > end:
+            return {"frames": frames, "attached": stats.get("attached"), "ended": stats.get("ended")}
+        time.sleep(0.25)
+
+
+def media_relay(s):
+    """N3 — the media relay's seats. A public pp-node (media relay on); A and B behind symmetric NATs, C behind a cone
+    NAT, a viewer V behind another cone NAT. A quotes the session; A, B and C attach (a seat each, publishing streams
+    1, 2 and 3, each subscribed to the two others) and V attaches receive-only (subscribed to all three); A, B and C
+    send a frame every 20 ms: each hears the two others, no gap past 250 ms, V hears all three and sends nothing. B's
+    access link lossy (3 % loss, 75 ± 15 ms, both ways) for 20 s: at least 90 % of each publisher's frames still
+    arrive, both ways. B cut (its router forwards no UDP) for 8 s: A and C never stop hearing each other; B's seat
+    holds (its link is hot) and it hears both again within 5 s of the cut's end; B takes its seat again, the old one
+    replaced, and hears both within 5 s, and they hear it. V vanishes (killed after the clean window): the node lets its
+    seat go within 60 s (the hot link's window). When every seat detaches, the node holds no seat and no session."""
+    ip = public_node(s)
+    node = s.server("node", "node", ip, "pp-node", {"PP_NODE_CAP_MEDIA_RELAY": "1"})
+    node.start()
+    s.results["node"] = node.peer_id
+    behind_nat(s, "a", 1, "a", "symmetric")
+    behind_nat(s, "b", 2, "b", "symmetric")
+    behind_nat(s, "c", 3, "a", "cone")
+    behind_nat(s, "v", 4, "b", "cone")
+    seed = node.multiaddr()
+    a, b, c, v = (s.client(name, name, "--seed", seed) for name in ("a", "b", "c", "v"))
+    publishers = {"a": 1, "b": 2, "c": 3}
+    seats = {"a": a, "b": b, "c": c}
+    session = f"n3-{s.name}"
+
+    quote = a.do("media_quote", node=node.peer_id, session=session, participants=4)
+    s.results["quote"] = quote
+    s.expect("A quotes the session", quote.get("ok") and quote.get("quote"), quote)
+
+    def attach(seat, **extra):
+        """A seat in the session, publishing its stream (V: 4, never sent) and subscribed to the others'."""
+        others = [stream for name, stream in publishers.items() if name != seat.name]
+        return seat.do("media_attach", node=node.peer_id, session=session, participants=4,
+                       stream=publishers.get(seat.name, 4), subscribe=others, **extra)
+
+    for seat in (a, b, c):
+        attached = attach(seat)
+        s.expect(f"{seat.name.upper()} attaches (a seat)", attached.get("ok"), attached)
+    viewer = attach(v, receive_only=True)
+    s.expect("V attaches receive-only (a viewer)", viewer.get("ok"), viewer)
+    a.do("media_subscribe", streams=[4])  # V's stream: nothing may come on it
+    for seat in seats.values():
+        sending = seat.do("media_send", interval_ms=MEDIA_INTERVAL_MS)
+        s.expect(f"{seat.name.upper()} sends a frame every {MEDIA_INTERVAL_MS} ms", sending.get("ok"), sending)
+    s.expect("a receive-only seat refuses to send", not v.do("media_send", interval_ms=MEDIA_INTERVAL_MS).get("ok"), "")
+    m = node.metrics()
+    s.results["seats_attached"] = {"participants": metric(m, "pp_media_relay_participants"),
+                                   "sessions": metric(m, "pp_media_relay_sessions")}
+    s.expect("the node holds four seats in one session",
+             s.results["seats_attached"] == {"participants": 4, "sessions": 1}, s.results["seats_attached"])
+
+    time.sleep(1)  # each data lane open, the first frames through
+    clean = media_window([a, b, c, v], 5)
+    s.results["clean"] = clean
+    for name, seat in seats.items():
+        for other, stream in publishers.items():
+            if other == name:
+                continue
+            got, sent = heard(clean[name], stream), clean[other].get("tx", 0)
+            s.expect(f"{name.upper()} hears {other.upper()}: its frames, no gap past {MEDIA_MAX_GAP_MS} ms",
+                     sent > 0 and got.get("frames", 0) >= MEDIA_LOSSY_SHARE * sent
+                     and 0 < got.get("max_gap_ms", 0) <= MEDIA_MAX_GAP_MS, {"heard": got, "sent": sent})
+    for other, stream in publishers.items():
+        got, sent = heard(clean["v"], stream), clean[other].get("tx", 0)
+        s.expect(f"V hears {other.upper()}", sent > 0 and got.get("frames", 0) >= MEDIA_LOSSY_SHARE * sent,
+                 {"heard": got, "sent": sent})
+    s.expect("V sends nothing: A hears nothing on its stream",
+             clean["v"].get("tx") == 0 and not heard(clean["a"], 4).get("frames"), clean["v"])
+    # V vanishes (its process killed: no detach, no close); the node is checked for letting its seat go at the end.
+    v.proc.kill()
+    v.proc.wait()
+    v_killed = time.monotonic()
+
+    # B's access link lossy, both ways.
+    impair(s, "b", "r2", LOSSY)
+    lossy = media_window([a, b, c], MEDIA_LOSSY_S)
+    clear_impairment("b", "r2")
+    s.results["lossy"] = lossy
+    for name, other in (("b", "a"), ("b", "c"), ("a", "b"), ("c", "b")):
+        got, sent = heard(lossy[name], publishers[other]), lossy[other].get("tx", 0)
+        s.expect(f"B lossy {MEDIA_LOSSY_S} s: {name.upper()} hears at least {MEDIA_LOSSY_SHARE:.0%} of "
+                 f"{other.upper()}'s frames", sent > 0 and got.get("frames", 0) >= MEDIA_LOSSY_SHARE * sent,
+                 {"heard": got, "sent": sent})
+
+    # B cut: its router forwards nothing for 8 s. Its link to the node is hot (the seat's channels ask for it), so
+    # neither end gives it up within its window (Amp's hot keepalive: 20 s, the window 2.5 times that): the seat holds
+    # and its frames come back on their own; B then takes its seat again, as an app does after a gap.
+    for seat in (a, c):
+        seat.do("media_stats")
+    subprocess.run(["ip", "netns", "exec", "r2", "nft", "-f", "-"], input=UDP_CUT, text=True, check=True)
+    time.sleep(MEDIA_CUT_S)
+    during = {seat.name: seat.do("media_stats") for seat in (a, c)}
+    s.results["during_cut"] = during
+    for name, other in (("a", "c"), ("c", "a")):
+        got, sent = heard(during[name], publishers[other]), during[other].get("tx", 0)
+        s.expect(f"B cut {MEDIA_CUT_S} s: {name.upper()} never stops hearing {other.upper()}",
+                 sent > 0 and got.get("frames", 0) >= MEDIA_LOSSY_SHARE * sent
+                 and 0 < got.get("max_gap_ms", 0) <= MEDIA_MAX_GAP_MS, {"heard": got, "sent": sent})
+    subprocess.run(["ip", "netns", "exec", "r2", "nft", "delete", "table", "inet", "cut"], check=True)
+    resumed = hears_again(b, [publishers["a"], publishers["c"]], MEDIA_REATTACH_MS / 1000)
+    s.results["b_after_cut"] = resumed
+    s.expect(f"after the cut B's seat holds, and it hears A and C again within {MEDIA_REATTACH_MS / 1000:.0f} s",
+             resumed["attached"] and not resumed["ended"] and all(resumed["frames"].values()), resumed)
+    again = attach(b)
+    s.expect("B takes its seat again (the old one replaced)", again.get("ok"), again)
+    until(lambda: all(heard(b.do("media_stats"), publishers[o]).get("heard_ms", -1) >= 0 for o in ("a", "c")),
+          MEDIA_REATTACH_MS / 1000 + 2)
+    back = b.do("media_stats")
+    s.results["b_back"] = back
+    for other in ("a", "c"):
+        got = heard(back, publishers[other])
+        s.expect(f"B hears {other.upper()} within {MEDIA_REATTACH_MS / 1000:.0f} s of attaching again",
+                 0 <= got.get("heard_ms", -1) <= MEDIA_REATTACH_MS, got)
+    time.sleep(1)
+    after = {seat.name: seat.do("media_stats") for seat in (a, c)}
+    for name in ("a", "c"):
+        s.expect(f"{name.upper()} hears B again", heard(after[name], 2).get("frames", 0) > 0, heard(after[name], 2))
+
+    # V vanished (killed after the clean window): the node lets its seat go once its link's window has passed, and
+    # B's replaced seat is not counted twice.
+    released = until(lambda: metric(node.metrics(), "pp_media_relay_participants") == 3,
+                     max(1.0, VANISHED_SEAT_S - (time.monotonic() - v_killed)))
+    s.results["v_seat_released_s"] = round(time.monotonic() - v_killed, 1) if released else None
+    s.expect(f"the node lets V's vanished seat go within {VANISHED_SEAT_S} s; B's replaced seat counted once",
+             released, {"participants": metric(node.metrics(), "pp_media_relay_participants"),
+                        "since_v_killed_s": round(time.monotonic() - v_killed, 1)})
+
+    for seat in (a, b, c):
+        seat.do("media_detach")
+    gone = until(lambda: (lambda m: (metric(m, "pp_media_relay_participants"),
+                                     metric(m, "pp_media_relay_sessions")))(node.metrics()) == (0, 0), 10)
+    m = node.metrics()
+    s.results["metrics"] = {
+        "participants_after": metric(m, "pp_media_relay_participants"),
+        "sessions_after": metric(m, "pp_media_relay_sessions"),
+        "quotes_issued": metric(m, "pp_media_relay_quotes_total", result="issued"),
+        "attaches_ok": metric(m, "pp_media_relay_attaches_total", result="ok"),
+        "attaches_refused": metric(m, "pp_media_relay_attaches_total", result="refused"),
+        "frames_received": metric(m, "pp_media_relay_frames_total", direction="received"),
+        "frames_forwarded": metric(m, "pp_media_relay_frames_total", direction="forwarded"),
+        "dropped": {dict(l).get("reason"): x for (n, l), x in m.items()
+                    if n == "pp_media_relay_dropped_frames_total" and x},
+    }
+    s.expect("every seat detached: the node holds no seat and no session", gone, s.results["metrics"])
+    s.expect("the node counted the seats and forwarded the frames",
+             s.results["metrics"]["attaches_ok"] >= 5 and s.results["metrics"]["frames_forwarded"] > 0,
+             s.results["metrics"])
+
+
 SCENARIOS = {
     "N1": circuit_relay,
     "N1-cold": circuit_relay_cold,
     "N2": relay_role,
+    "N3": media_relay,
 }
 
 # Run again between versions (NL004): which processes take the older side, each way round. A run whose older side
@@ -564,9 +770,12 @@ VERSIONS = {
     # Each end holds A's link warm on its own (pp-cpp-mesh v13.4): a new device with an older node, and the other way.
     "N1-cold": [{"node": "old"}, {"a": "old"}],
     "N2": [{"node": "old"}, {"i": "old"}, {"o": "old"}],
+    # "old-seat": the lab client of this commit built at an older pp-cpp-mesh pin (--old-seat), a device whose mesh is
+    # behind the node's.
+    "N3": [{"node": "old"}, {"b": "old"}, {"b": "old-seat"}],
 }
 
-SCENARIO_EDITION = {"N1": "pp-node", "N1-cold": "pp-node", "N2": "pp-node-plus"}
+SCENARIO_EDITION = {"N1": "pp-node", "N1-cold": "pp-node", "N2": "pp-node-plus", "N3": "pp-node"}
 
 
 def older_side_missing(base, versions, args):
@@ -577,7 +786,19 @@ def older_side_missing(base, versions, args):
             return f"no older {edition}"
     if any(v == "old" for k, v in versions.items() if k != "node") and not args.old_client:
         return "no older pp-node-lab-client"
+    if "old-seat" in versions.values() and not args.old_seat:
+        return "no pp-node-lab-client at an older mesh pin"
     return None
+
+
+def version_tag(name, versions):
+    """A version run's name: N1@old-node, N1@old-a-b, N3@old-seat-b."""
+    parts = []
+    for side in ("old", "old-seat"):
+        names = sorted(k for k, v in versions.items() if v == side)
+        if names:
+            parts.append(side + "-" + "-".join(names))
+    return name + "@" + "-".join(parts)
 
 
 def main():
@@ -585,6 +806,8 @@ def main():
     parser.add_argument("--bin", required=True, help="pp-node, pp-node-plus and pp-node-lab-client of this build")
     parser.add_argument("--old-node", help="a released pp-node (and pp-node-plus) folder: the version runs")
     parser.add_argument("--old-client", help="pp-node-lab-client built at a release tag: the version runs")
+    parser.add_argument("--old-seat", help="this commit's pp-node-lab-client built at an older pp-cpp-mesh pin "
+                        "(build_old_seat.sh): the version runs' \"old-seat\" side")
     parser.add_argument("--out", required=True)
     parser.add_argument("--repeat", type=int, default=1, help="run each scenario this many times; every run must pass")
     parser.add_argument("scenarios", nargs="*")
@@ -597,9 +820,9 @@ def main():
             return 2
         for i in range(args.repeat):
             runs.append((name if args.repeat == 1 else f"{name}#{i + 1}", name, None))
-        if args.old_node or args.old_client:
+        if args.old_node or args.old_client or args.old_seat:
             for versions in VERSIONS.get(name, []):
-                tag = name + "@old-" + "-".join(sorted(versions))
+                tag = version_tag(name, versions)
                 why = older_side_missing(name, versions, args)
                 if why:
                     print(f"{tag}: not run ({why})", flush=True)
@@ -609,7 +832,7 @@ def main():
     summary = {}
     for run_name, base, versions in runs:
         s = NodeScenario(run_name.replace("#", "-").replace("@", "-"), args.bin, args.out, old_node=args.old_node,
-                         old_client=args.old_client, versions=versions)
+                         old_client=args.old_client, versions=versions, old_seat=args.old_seat)
         began = time.monotonic()
         try:
             SCENARIOS[base](s)
