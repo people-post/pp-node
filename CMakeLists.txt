@@ -85,6 +85,11 @@ set(PP_CAPABILITIES_DEFAULT "product;node;relay;mailbox;ledger")
 include("${_pp_root}/cmake/PpPins.cmake") # by path: a consumer's own PpPins is not this one
 include(PpCore) # pp-cpp-core: base, product, people, net and cmake/PpCapabilitiesRoot.cmake
 include(PpNodeCapabilities)
+# googletest before pp-cpp-core's root, which then adds none of its own (CS014, CS020).
+if(PP_NODE_BUILD_TESTS)
+  include(PpThirdParty)
+  pp_node_third_party(googletest)
+endif()
 include(PpCapabilitiesRoot)
 
 # This repo's libraries (include/node/<folder>/, src/<folder>/): what a node hosts (capability node, folder hosting)

@@ -84,7 +84,6 @@ jobs:
               - 'config/**'
               - 'cmake/**'
               - 'CMakeLists.txt'
-              - 'third_party/**'
               - '.github/workflows/build.yml'
       - name: Plan
         id: plan
