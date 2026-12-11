@@ -35,7 +35,8 @@ with a local pp-cpp-core or library. A packaged build and its image: `scripts/pl
 On Windows, `-DPP_NODE_BUILD_APPS=OFF` builds the capabilities (relay, mailbox, ledger) and their tests only, as
 an app builds them there.
 
-An app that pins this repo can build pp-node from it (its lab runs pp-node beside the app).
+An app that pins this repo can build pp-node from it (its lab runs pp-node beside the app). Another project may add
+this repository's root for its libraries alone: [docs/BUILD.md § Adding pp-node to another project](docs/BUILD.md#adding-pp-node-to-another-project).
 
 ## Contributing
 

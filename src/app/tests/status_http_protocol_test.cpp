@@ -155,26 +155,13 @@ TEST(StatusHttpProtocolTest, MetricsCollectorThrowingAnswers500) {
   EXPECT_EQ(pp::node::HandleStatusHttpRequest(req, auth, snap).status_code, 200) << "the next scrape works";
 }
 
-TEST(StatusHttpProtocolTest, ParseRequestExtractsAuthorization) {
-  const char* raw =
-      "GET /status HTTP/1.1\r\n"
-      "Host: 127.0.0.1:18518\r\n"
-      "Authorization: Bearer tok\r\n"
-      "\r\n";
-  auto req = pp::node::TryParseStatusHttpRequest(raw);
-  ASSERT_TRUE(req);
-  EXPECT_EQ(req->method, "GET");
-  EXPECT_EQ(req->path, "/status");
-  EXPECT_EQ(req->authorization, "Bearer tok");
-}
-
 // Lab only: off unless pp-node sets the action; a PeerId must be base58.
 TEST(StatusHttpProtocolTest, DhtFindIsOffUnlessSetAndTakesOnlyAPeerId) {
   pp::node::StatusHttpSnapshot snap;
-  const auto parsed = pp::node::TryParseStatusHttpRequest(
-      "GET /dht/find?peer_id=QmTWkSQAcGsETogTFKrPJ3GzdHG3vP9UwXVyp2HeK9YBvP HTTP/1.1\r\nHost: x\r\n\r\n");
-  ASSERT_TRUE(parsed.has_value());
-  const pp::node::StatusHttpRequest find = *parsed;
+  const pp::node::StatusHttpRequest find{.method = "GET",
+                                         .path = "/dht/find",
+                                         .query = "peer_id=QmTWkSQAcGsETogTFKrPJ3GzdHG3vP9UwXVyp2HeK9YBvP",
+                                         .authorization = {}};
   EXPECT_EQ(pp::node::HandleStatusHttpRequest(find, {}, snap).status_code, 404);
 
   std::vector<std::string> asked;
@@ -205,18 +192,6 @@ TEST(StatusHttpProtocolTest, UnknownPathAndMethod) {
 
   pp::node::StatusHttpRequest post{.method = "POST", .path = "/status", .authorization = {}};
   EXPECT_EQ(pp::node::HandleStatusHttpRequest(post, {}, snap).status_code, 405);
-}
-
-TEST(StatusHttpProtocolTest, ParseRequestWaitsForAnnouncedBody) {
-  const std::string body = R"({"state":"retiring"})";
-  ASSERT_EQ(body.size(), 20u);
-  const std::string head20 = "POST /control/state HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 20\r\n\r\n";
-  EXPECT_FALSE(pp::node::TryParseStatusHttpRequest(head20 + body.substr(0, 5)));
-  auto req = pp::node::TryParseStatusHttpRequest(head20 + body);
-  ASSERT_TRUE(req);
-  EXPECT_EQ(req->method, "POST");
-  EXPECT_EQ(req->body, body);
-  EXPECT_FALSE(pp::node::TryParseStatusHttpRequest("POST /x HTTP/1.1\r\nContent-Length: 99999\r\n\r\n"));
 }
 
 namespace {
@@ -323,14 +298,4 @@ TEST(StatusHttpProtocolTest, ControlStateRefusesBrowserAndRebindingRequests) {
   EXPECT_EQ(post("application/json", "[::1]:18518", false), 200);
   EXPECT_EQ(post("Application/JSON", "127.0.0.1", false), 200);
   EXPECT_EQ(calls, 3);
-}
-
-TEST(StatusHttpProtocolTest, ParseRequestExtractsContentTypeHostOrigin) {
-  auto req = pp::node::TryParseStatusHttpRequest(
-      "POST /control/state HTTP/1.1\r\nHost: 127.0.0.1:1\r\nOrigin: http://x\r\n"
-      "Content-Type: application/json\r\nContent-Length: 0\r\n\r\n");
-  ASSERT_TRUE(req);
-  EXPECT_EQ(req->host, "127.0.0.1:1");
-  EXPECT_EQ(req->content_type, "application/json");
-  EXPECT_TRUE(req->has_origin);
 }

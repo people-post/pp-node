@@ -59,9 +59,9 @@ how to run it:
 - **Found with N3** (tools/lab/README.md § What it found): a seat's link is hot, so a seat holds through a cut shorter
   than Amp's window (2.5 × the 20 s hot keepalive) and a vanished device's seat stays that long; a serving node seats
   32 a session, not a desktop's 8 (DESIGN's N3 row corrected). In pp-node itself: `-DPP_CPP_MESH_GIT_TAG=…` (any
-  `-D<PREFIX>_GIT_TAG`) on a fresh build folder gives way to the pin at the first configure (`cmake/PpFetchPin.cmake`
-  adopts the pin when it has no last pin recorded), though `cmake/PpPins.cmake` says it overrides a build's tag; a
-  second configure keeps it. `build_old_seat.sh` uses `-DPP_CPP_MESH_SOURCE_DIR` instead.
+  `-D<PREFIX>_GIT_TAG`) on a fresh build folder gave way to the pin at the first configure; since pp-node took
+  pp-cpp-common's `cmake/PpFetchPin.cmake` (cpp-source-layout CS016) a `-D` tag wins on the first configure too.
+  `build_old_seat.sh` keeps `-DPP_CPP_MESH_SOURCE_DIR`.
 
 - **The nightly** builds the old seat too, at the mesh pin before the last move (v13.4.0 now; `old_seat_mesh` names
   another), so `N3@old-seat-b` and `N3-pub@old-seat-b` run every night; written, not yet run on the hosted runner.

@@ -2,10 +2,9 @@
 # (cmake/PpPins.cmake; PP_CPP_AMP_GIT_TAG), a local checkout (PP_CPP_AMP_SOURCE_DIR) or a sibling (PP_SIBLINGS_DIR).
 # pp-cpp-core added it until v3.0.0; since then the app that needs it does.
 # Loaded by cmake/PpNodeCapabilitiesBuild.cmake, after pp-cpp-common and pp-cpp-crypto (core's PpCapabilitiesRoot):
-# Amp takes those targets from here. Its tests run in pp-cpp-amp's CI.
+# Amp takes those targets from here. Its tests and lab are its own CI's: off when another project adds it (pp-specs
+# cpp-source-layout CS014).
 include_guard(GLOBAL)
-
-set(PP_AMP_BUILD_TESTS OFF CACHE BOOL "Build pp-cpp-amp tests" FORCE)
 
 if(NOT TARGET pp_amp_l1)
   pp_pin_make_available(pp-cpp-amp)

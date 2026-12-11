@@ -5,9 +5,9 @@
 # CI / release, packaging.
 .github/                             @yhw1630
 packaging/                           @yhw1630
-# What the build pulls in: library pins, vendored sources.
+# What the build pulls in: library pins (third-party sources included: pp-cpp-third-party).
 cmake/PpPins.cmake                   @yhw1630
 cmake/PpCore.cmake                   @yhw1630
 cmake/PpLedger.cmake                 @yhw1630
 cmake/PpFetchPin.cmake               @yhw1630 @gzdemon77
-third_party/                         @yhw1630 @gzdemon77
+cmake/PpThirdParty.cmake             @yhw1630 @gzdemon77

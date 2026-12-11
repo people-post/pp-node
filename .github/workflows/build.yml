@@ -25,7 +25,7 @@ jobs:
         run: python3 scripts/check/check_capability_edges.py
       - name: Test folders (only through pp_add_test_subdirectory)
         run: python3 scripts/check/check_test_subdirs.py
-      - name: pp-cpp-core's CMake modules (the copies a root loads before fetching it, CS012)
+      - name: The CMake modules a root loads before fetching its libraries (pp-cpp-common's and pp-cpp-core's copies, CS012)
         run: ./scripts/check/check_core_cmake_copies.sh
       - name: Release relay id check (self-test)
         run: |
@@ -84,7 +84,6 @@ jobs:
               - 'config/**'
               - 'cmake/**'
               - 'CMakeLists.txt'
-              - 'third_party/**'
               - '.github/workflows/build.yml'
       - name: Plan
         id: plan
@@ -356,9 +355,6 @@ jobs:
         if: always()
         run: ccache --show-stats || true
 
-  # The one check branch protection requires: every job passed or was skipped as planned. A build the changes job skips
-  # reports no check of its own (a docs-only PR builds nothing, a scripts-only one Linux alone), so branch protection
-  # asks for this one instead of each build.
   # Every mode this repository supports, configured (not built), before a tag (cpp-source-layout CS010): the node with
   # and without its tests (packaging builds without), and the libraries alone (what an app links), with and without.
   configure-modes:
@@ -377,10 +373,10 @@ jobs:
         run: |
           # name and arguments; the libraries are fetched once, into one folder all modes share.
           modes=(
-            "the node, tests:-DPP_BUILD_TESTS=ON"
-            "the node, no tests (its packaging):-DPP_BUILD_TESTS=OFF"
-            "the libraries alone, tests:-DPP_NODE_BUILD_APPS=OFF -DPP_BUILD_TESTS=ON"
-            "the libraries alone, no tests:-DPP_NODE_BUILD_APPS=OFF -DPP_BUILD_TESTS=OFF"
+            "the node, tests:-DPP_NODE_BUILD_TESTS=ON"
+            "the node, no tests (its packaging):-DPP_NODE_BUILD_TESTS=OFF"
+            "the libraries alone, tests:-DPP_NODE_BUILD_APPS=OFF -DPP_NODE_BUILD_TESTS=ON"
+            "the libraries alone, no tests:-DPP_NODE_BUILD_APPS=OFF -DPP_NODE_BUILD_TESTS=OFF"
           )
           failed=0
           for i in "${!modes[@]}"; do
@@ -398,8 +394,28 @@ jobs:
           done
           exit "$failed"
 
+  # pp-node inside another project (cpp-source-layout CS019; docs/BUILD.md § Adding pp-node to another project): a minimal
+  # consumer with its own googletest and zlib adds this checkout, configured (not built). It fails if pp-node adds a
+  # binary, a test or a second googletest or zlib there.
+  consumer:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build pkg-config python3
+      - name: Configure the consumer
+        run: cmake -S cmake/consumers/library -B build-consumer -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+  # The one check branch protection requires: every job passed or was skipped as planned. A build the changes job skips
+  # reports no check of its own (a docs-only PR builds nothing, a scripts-only one Linux alone), so branch protection
+  # asks for this one instead of each build.
   required:
-    needs: [lint, changes, build, node-editions, configure-modes]
+    needs: [lint, changes, build, node-editions, configure-modes, consumer]
     if: always()
     runs-on: ubuntu-24.04
     steps:

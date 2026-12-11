@@ -16,6 +16,6 @@ pp_node_add_library(pp_node_mailbox
 # Whichever node build links the service starts it (src/app/main.cpp).
 target_compile_definitions(pp_node_mailbox PUBLIC PP_NODE_HAS_MAILBOX)
 
-if(PP_BUILD_TESTS)
+if(PP_NODE_BUILD_TESTS)
   pp_add_test_subdirectory(tests)
 endif()

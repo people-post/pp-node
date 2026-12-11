@@ -1,158 +1,96 @@
 #include "app/StatusHttpServer.h"
 
 #include "common/Logger.h"
-#include "core/sockets/TcpSockets.h"
 
-#include <chrono>
-#include <memory>
+#include <httplib.h> // pp::http, pp-cpp-core's fork of cpp-httplib
+
+#include <cerrno>
+#include <cstring>
+#include <mutex>
 #include <string>
 #include <utility>
-#include <vector>
+
+#ifdef _WIN32
+#include <ws2tcpip.h>
+#else
+#include <arpa/inet.h>
+#include <sys/socket.h>
+#endif
 #include "node/Names.h"
 
 namespace pp::node {
 using namespace ::pp::core;
 namespace {
 
-constexpr size_t kMaxRequestBytes = 16 * 1024;
-// A client that opens connections and sends nothing (or one byte a minute) cannot hold the
-// node's file descriptors: each request must arrive within the deadline, and only so many are open.
-constexpr std::chrono::seconds kRequestDeadline{5};
-constexpr int kMaxOpenConnections = 64;
-// How often the loop looks at deadlines and Stop when nothing happens.
-constexpr int kPollMs = 100;
+// A client that opens connections and sends nothing, or one byte at a time, cannot hold the node's threads or file
+// descriptors: a request must arrive within the deadline (from its first byte; a silent connection is dropped after
+// the keep-alive wait, also 5 s), stay within the byte budget, and only so many are served at once.
+httplib::ServerConfig StatusServerConfig() {
+  httplib::ServerConfig config;
+  config.timeouts.server_request_msec = 5000;
+  config.limits.request_max = 16 * 1024;
+  config.limits.payload_max = 1024;       // POST /control/state's body is a few bytes
+  config.limits.keep_alive_max_count = 1; // each answer is the connection's last (Connection: close)
+  config.pool.count = 4;
+  config.pool.max_count = 4;
+  config.pool.refuse_when_busy = true;
+  return config;
+}
 
-using Clock = std::chrono::steady_clock;
+bool IsNumericHost(const std::string& host) {
+  unsigned char address[16];
+  return inet_pton(AF_INET, host.c_str(), address) == 1 || inet_pton(AF_INET6, host.c_str(), address) == 1;
+}
 
-struct Connection {
-  sockets::OwnedSocket socket;
-  Clock::time_point deadline;
-  std::string in;
-  std::string out;
-  size_t sent = 0;
-  bool answering = false;
-};
+/** The request as StatusHttpProtocol's handler reads it: the path and query as sent, the headers it looks at. */
+StatusHttpRequest ToStatusRequest(const httplib::Request& req) {
+  StatusHttpRequest out;
+  out.method = req.method;
+  out.path = req.target;
+  if (const auto q = out.path.find('?'); q != std::string::npos) {
+    out.query = out.path.substr(q + 1);
+    out.path.resize(q);
+  }
+  out.authorization = req.get_header_value("Authorization");
+  out.content_type = req.get_header_value("Content-Type");
+  out.host = req.get_header_value("Host");
+  out.has_origin = req.has_header("Origin");
+  out.body = req.body;
+  return out;
+}
 
 } // namespace
 
 struct StatusHttpServer::Impl {
-  sockets::OwnedSocket listener;
+  Impl() : server(StatusServerConfig()) {}
+
+  httplib::Server server;
   StatusHttpAuthConfig auth;
   SnapshotFn snapshot;
   StatusHttpActions actions;
   std::string bound;
-  std::atomic<bool> stopping{false};
+  std::mutex answering; // one request at a time: the snapshot and the actions are not called concurrently
 
-  /** A complete request answered: what to write back. */
-  std::string Answer(const StatusHttpRequest& request) {
-    StatusHttpSnapshot snap;
-    try {
-      snap = snapshot ? snapshot() : StatusHttpSnapshot{};
-    } catch (...) {
-      snap = StatusHttpSnapshot{};
-    }
+  void Answer(const httplib::Request& req, httplib::Response& res) {
+    const StatusHttpRequest request = ToStatusRequest(req);
     StatusHttpResponse response;
-    try {
-      response = HandleStatusHttpRequest(request, auth, snap, actions);
-    } catch (...) {
-      response = StatusHttpInternalError(); // a request never stops the server
-    }
-    if (request.method == "HEAD") {
-      response.body.clear();
-    }
-    return FormatStatusHttpResponse(response);
-  }
-
-  /** Reads what is there; false when the connection is done (closed, too big, failed). */
-  bool ReadFrom(Connection& c) {
-    char chunk[1024];
-    while (true) {
-      const long n = sockets::Recv(c.socket.Get(), chunk, sizeof(chunk));
-      if (n == 0) {
-        return false;
+    {
+      std::lock_guard<std::mutex> lock(answering);
+      StatusHttpSnapshot snap;
+      try {
+        snap = snapshot ? snapshot() : StatusHttpSnapshot{};
+      } catch (...) {
+        snap = StatusHttpSnapshot{};
       }
-      if (n < 0) {
-        return sockets::WouldBlock();
-      }
-      c.in.append(chunk, static_cast<size_t>(n));
-      if (c.in.size() > kMaxRequestBytes) {
-        return false;
-      }
-      if (auto request = TryParseStatusHttpRequest(c.in)) {
-        c.out = Answer(*request);
-        c.answering = true;
-        return true;
+      try {
+        response = HandleStatusHttpRequest(request, auth, snap, actions);
+      } catch (...) {
+        response = StatusHttpInternalError(); // a request never stops the server
       }
     }
-  }
-
-  /** Writes what it can; false when the answer is out (or the write failed). */
-  bool WriteTo(Connection& c) {
-    while (c.sent < c.out.size()) {
-      const long n = sockets::Send(c.socket.Get(), c.out.data() + c.sent, c.out.size() - c.sent);
-      if (n < 0) {
-        return sockets::WouldBlock();
-      }
-      c.sent += static_cast<size_t>(n);
-    }
-    sockets::ShutdownBoth(c.socket.Get());
-    return false;
-  }
-
-  void Run() {
-    std::vector<std::unique_ptr<Connection>> connections;
-    while (!stopping.load()) {
-      std::vector<sockets::PollItem> items;
-      items.push_back({.socket = listener.Get(), .want_read = true});
-      for (const auto& c : connections) {
-        items.push_back({.socket = c->socket.Get(), .want_read = !c->answering, .want_write = c->answering});
-      }
-      if (sockets::Poll(items, kPollMs) < 0) {
-        logging::getLogger("pp-node").warning << "status HTTP poll: " << sockets::LastErrorText();
-        continue;
-      }
-      if (items[0].readable) {
-        while (true) {
-          const sockets::Socket accepted = sockets::Accept(listener.Get());
-          if (accepted == sockets::kInvalid) {
-            break;
-          }
-          sockets::OwnedSocket socket(accepted);
-          if (static_cast<int>(connections.size()) >= kMaxOpenConnections) {
-            continue; // full: refuse at once (closed here) rather than queue
-          }
-          sockets::SetNonBlocking(socket.Get(), true);
-          auto c = std::make_unique<Connection>();
-          c->socket = std::move(socket);
-          c->deadline = Clock::now() + kRequestDeadline;
-          connections.push_back(std::move(c));
-        }
-      }
-      const auto now = Clock::now();
-      std::vector<std::unique_ptr<Connection>> kept;
-      kept.reserve(connections.size());
-      for (size_t i = 0; i < connections.size(); ++i) {
-        Connection& c = *connections[i];
-        // An item polled this round (a connection accepted just now was not).
-        const sockets::PollItem* item = i + 1 < items.size() ? &items[i + 1] : nullptr;
-        bool keep = true;
-        if (item && item->socket == c.socket.Get()) {
-          if (!c.answering && (item->readable || item->failed)) {
-            keep = ReadFrom(c);
-          }
-          if (keep && c.answering && (item->writable || item->failed)) {
-            keep = WriteTo(c);
-          }
-        }
-        if (keep && !c.answering && now >= c.deadline) {
-          keep = false; // a request too slow to arrive
-        }
-        if (keep) {
-          kept.push_back(std::move(connections[i]));
-        }
-      }
-      connections = std::move(kept);
-    }
+    res.status = response.status_code;
+    res.set_header("Cache-Control", "no-store");
+    res.set_content(std::move(response.body), response.content_type);
   }
 };
 
@@ -171,38 +109,61 @@ std::string StatusHttpServer::BoundEndpoint() const {
 
 Roe<void> StatusHttpServer::Start(const StatusHttpBind& bind, StatusHttpAuthConfig auth, SnapshotFn snapshot,
                                   StatusHttpActions actions) {
-  if (running_.load()) {
+  if (impl_) {
     return Error("status HTTP server already running");
   }
   if (!snapshot) {
     return Error("status HTTP snapshot callback required");
   }
-
-  auto listener = sockets::Listen(bind.host, bind.port);
-  if (!listener) {
-    if (listener.error().message.rfind("not a numeric address", 0) == 0) {
-      return Error("invalid status HTTP bind host: " + bind.host);
-    }
-    return Error("status HTTP " + listener.error().message);
+  if (!IsNumericHost(bind.host)) {
+    return Error("invalid status HTTP bind host: " + bind.host);
   }
+
   auto impl = std::make_unique<Impl>();
-  impl->listener.Reset(listener->socket);
-  sockets::SetNonBlocking(impl->listener.Get(), true);
-  impl->bound = listener->bound;
   impl->auth = std::move(auth);
   impl->snapshot = std::move(snapshot);
   impl->actions = std::move(actions);
+  // Every path and method goes to StatusHttpProtocol's handler, which checks the token first and answers what it does
+  // not serve (404, 405) in JSON. GET serves HEAD too.
+  auto* raw = impl.get();
+  const auto answer = [raw](const httplib::Request& req, httplib::Response& res) { raw->Answer(req, res); };
+  impl->server.Get(".*", answer);
+  impl->server.Post(".*", answer);
+  impl->server.Put(".*", answer);
+  impl->server.Patch(".*", answer);
+  impl->server.Delete(".*", answer);
+  impl->server.Options(".*", answer);
+
+  // SO_REUSEADDR alone: pp::http's default adds SO_REUSEPORT where there is one, which would let a second node on the
+  // host bind the same port and take half its requests, where it must fail to start.
+  impl->server.set_socket_options([](::socket_t socket) {
+    int yes = 1;
+    ::setsockopt(socket, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&yes), sizeof(yes));
+  });
+
+  int port = bind.port;
+  errno = 0;
+  if (bind.port == 0) {
+    port = impl->server.bind_to_any_port(bind.host);
+  } else if (!impl->server.bind_to_port(bind.host, bind.port)) {
+    port = -1;
+  }
+  if (port <= 0) {
+    const int error = errno;
+    return Error("status HTTP cannot listen on " + bind.host + ":" + std::to_string(bind.port) +
+                 (error != 0 ? std::string(": ") + std::strerror(error) : std::string()));
+  }
+  impl->bound = bind.host + ":" + std::to_string(port);
 
   impl_ = std::move(impl);
   running_.store(true);
-
-  auto* raw = impl_.get();
   thread_ = std::thread([this, raw]() {
     logging::getLogger("pp-node").info << "status HTTP listening on " << raw->bound << " (/healthz, /status, /metrics)";
-    raw->Run();
+    raw->server.listen_after_bind();
     running_.store(false);
   });
-
+  // Listening once this returns: a Stop() from here on ends listen_after_bind.
+  raw->server.wait_until_ready();
   return {};
 }
 
@@ -210,7 +171,7 @@ void StatusHttpServer::Stop() {
   if (!impl_) {
     return;
   }
-  impl_->stopping.store(true);
+  impl_->server.stop(); // closes the listening socket; listen_after_bind then waits for its workers
   if (thread_.joinable()) {
     thread_.join();
   }

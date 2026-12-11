@@ -7,6 +7,9 @@ endif()
 
 include(PpCoreWarnings)
 include(PpNodeNoUiDeps)
+# The status server's HTTP: pp-cpp-core's pp::http alone (its cmake/PpCoreHttp.cmake, from core's files at the pin;
+# pp-specs cpp-source-layout CS020), plain HTTP.
+include(PpCoreHttp)
 
 # The node app's sources but main: both editions link them (projects/node-relay NR001).
 add_library(pp_app_node STATIC
@@ -45,6 +48,8 @@ target_link_libraries(pp_app_node PUBLIC
   Threads::Threads
   sodium
   CURL::libcurl
+PRIVATE
+  pp::http
 )
 pp_core_apply_warnings(pp_app_node)
 
@@ -66,7 +71,7 @@ install(TARGETS pp-node RUNTIME DESTINATION bin)
 # probes (pp-app-probe, pp-call-probe) are the app's, in src/app/probes.
 add_subdirectory(tools)
 
-if(PP_BUILD_TESTS)
+if(PP_NODE_BUILD_TESTS)
   add_executable(pp_node_test
 tests/status_http_protocol_test.cpp
 tests/node_config_test.cpp
@@ -99,6 +104,7 @@ NodeServiceAsks.cpp
     pp_core_tls
     pp_core_net
     pp_core_sockets
+    pp::http
     Threads::Threads
   )
   pp_core_apply_warnings(pp_node_test)

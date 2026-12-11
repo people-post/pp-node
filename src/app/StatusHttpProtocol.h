@@ -78,7 +78,7 @@ struct StatusHttpResponse {
   std::string body;
 };
 
-/** Parse request-line + headers blob (up to and including header terminator). */
+/** A request as the handler reads it (the server fills it from what arrived). */
 struct StatusHttpRequest {
   std::string method;
   std::string path;
@@ -88,18 +88,13 @@ struct StatusHttpRequest {
   std::string content_type;
   std::string host;
   bool has_origin = false;
-  /** Present only when Content-Length said so; the parse waits for all of it. */
+  /** The body, as long as Content-Length said (the server caps it). */
   std::string body;
 };
-
-/** Returns nullopt if the buffer (headers, and the body Content-Length announces) is incomplete or malformed. */
-std::optional<StatusHttpRequest> TryParseStatusHttpRequest(std::string_view raw);
 
 StatusHttpResponse HandleStatusHttpRequest(const StatusHttpRequest& request, const StatusHttpAuthConfig& auth,
                                            const StatusHttpSnapshot& snap, const StatusHttpActions& actions = {});
 
-/** Serialize a complete HTTP/1.1 response. */
-std::string FormatStatusHttpResponse(const StatusHttpResponse& response);
 /** 500 with a JSON error body (a handler threw). */
 StatusHttpResponse StatusHttpInternalError();
 

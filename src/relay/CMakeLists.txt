@@ -28,6 +28,6 @@ pp_node_add_library(pp_node_relay
 # Whichever node build links the service starts it (src/app/main.cpp), as PP_NODE_HAS_LEDGER does the ledger's.
 target_compile_definitions(pp_node_relay PUBLIC PP_NODE_HAS_RELAY)
 
-if(PP_BUILD_TESTS)
+if(PP_NODE_BUILD_TESTS)
   pp_add_test_subdirectory(tests)
 endif()

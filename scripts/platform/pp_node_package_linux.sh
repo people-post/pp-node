@@ -15,14 +15,22 @@ esac
 BUILD_DIR="${PP_NODE_BUILD_DIR:-${ROOT}/build-pp-node}"
 OUT_DIR="${PP_NODE_OUT_DIR:-${ROOT}/dist/${NAME}}"
 # Defaults come from CMakeLists.txt (the one place versions are set); CMake's
-# project() needs a numeric PP_VERSION, so there is no "dev" fallback.
+# project() needs a numeric PP_NODE_VERSION, so there is no "dev" fallback.
 cmake_default() {
   sed -n "s/^set($1 \"\([^\"]*\)\".*/\1/p" "${ROOT}/CMakeLists.txt" | head -1
 }
-RELEASE_VERSION="${PP_RELEASE_VERSION:-${PP_VERSION:-$(cmake_default PP_RELEASE_VERSION)}}"
+# The old names (PP_VERSION, PP_RELEASE_VERSION) are read in 10.2 only (pp-specs cpp-source-layout CS018).
+for old in PP_VERSION PP_RELEASE_VERSION; do
+  if [ -n "${!old:-}" ]; then
+    echo "warning: ${old} is now PP_NODE_${old#PP_}; the old name is read in 10.2 only" >&2
+  fi
+done
+PP_NODE_VERSION="${PP_NODE_VERSION:-${PP_VERSION:-}}"
+PP_NODE_RELEASE_VERSION="${PP_NODE_RELEASE_VERSION:-${PP_RELEASE_VERSION:-}}"
+RELEASE_VERSION="${PP_NODE_RELEASE_VERSION:-${PP_NODE_VERSION:-$(cmake_default PP_NODE_RELEASE_VERSION)}}"
 # CMakeLists.txt's release version is empty when it is the numeric one.
-RELEASE_VERSION="${RELEASE_VERSION:-$(cmake_default PP_VERSION)}"
-PROJECT_VERSION="${PP_VERSION:-${RELEASE_VERSION%%-*}}"
+RELEASE_VERSION="${RELEASE_VERSION:-$(cmake_default PP_NODE_VERSION)}"
+PROJECT_VERSION="${PP_NODE_VERSION:-${RELEASE_VERSION%%-*}}"
 JOBS="${PP_NODE_JOBS:-$(nproc 2>/dev/null || echo 2)}"
 
 usage() {
@@ -40,8 +48,8 @@ Environment:
   PP_NODE_SERVICES / PP_NODE_PLUS_SERVICES
                       the services built into each (;-list, e.g. "ledger;relay;mailbox"; default: the node and plus
                       presets, cmake/PpNodeServices.cmake). A set that is neither preset reports edition custom
-  PP_VERSION / PP_RELEASE_VERSION  version strings (default:
-                      the values in CMakeLists.txt)
+  PP_NODE_VERSION / PP_NODE_RELEASE_VERSION  version strings (default: the values in
+                      CMakeLists.txt; the old PP_VERSION / PP_RELEASE_VERSION are read in 10.2 only)
   PP_NODE_BUILD_DIR   build tree (default: ./build-pp-node)
   PP_NODE_OUT_DIR     output dir (default: ./dist/pp-node, ./dist/pp-node-plus)
   PP_NODE_JOBS        parallel compile jobs
@@ -74,10 +82,10 @@ do_configure() {
     -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DPP_HEADLESS=ON \
-    -DPP_BUILD_TESTS=OFF \
+    -DPP_NODE_BUILD_TESTS=OFF \
     -DPP_COMPILER_CACHE=ON \
-    -DPP_VERSION="${PROJECT_VERSION}" \
-    -DPP_RELEASE_VERSION="${RELEASE_VERSION}" \
+    -DPP_NODE_VERSION="${PROJECT_VERSION}" \
+    -DPP_NODE_RELEASE_VERSION="${RELEASE_VERSION}" \
     -DPP_API_URL_PROD="${PP_API_URL_PROD:-}" \
     -DPP_API_URL_STAGING="${PP_API_URL_STAGING:-}" \
     -DPP_API_URL_DEV="${PP_API_URL_DEV:-}" \
