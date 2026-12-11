@@ -6,7 +6,8 @@ The node's test purposes. The tiers and layers, and the app's purposes (`B-*`), 
 in CI (`ctest`); the smokes are this repo's `scripts/test/pp_node_*`, run by the lab driver of the app that pins this
 repo (`--suite …` below), which builds or finds this repo at its pin (`PP_NODE_ROOT` for a checkout). The hard-lab
 and mix smokes below (force, link, discovery, NAT, mix) are the app's too, beside its driver. The hard lab's app-side
-rows (`B-HARD-*`) stay listed here with the lab they share. The node lab is this repo's own: [§ The node lab](#the-node-lab).
+rows (`B-HARD-*`) stay listed here with the lab they share. The node lab is this repo's own: [§ The node lab](#the-node-lab); run it with `tools/lab/run.sh build/src/app/node`
+([tools/lab/README.md](../tools/lab/README.md)).
 
 ## The node lab
 
@@ -88,7 +89,8 @@ The hard lab's ladder (waves 1–7) is replaced by the node lab; where each of i
 | B-HARD-CALL-NAT-COLD / -COLD-DIRTY / -COLD-AWAIT | **Green** | Phases 5–7: product stack with `--signal-dir` (call control via `/share`, no pre-built peer link) — cold `PeerReachCoordinator` reach; dirty book + forced dial miss; offerer uplink delay for a cold answerer Await. ≥ 100 rx frames both sides. Moving to pp-cpp-comms' lab ([node-lab DESIGN](../projects/node-lab/DESIGN.md#what-the-compose-labs-become)) |
 | hard-w5 default phase | **all** | `circuit+stack+cold+cold-dirty+cold-await+upgrade+punch+flip+mobile+group+group-adjust+group-move+broadcast` |
 | N-HARD-* (other) / N-ADMIT-HARD | **Design** | The node lab: N4 (admission), N5 (DHT, directory), later a circuit through two nodes ([node-lab DESIGN](../projects/node-lab/DESIGN.md#the-scenarios)) |
-| N-RELAY-ROLE / N-VERSIONS | **Design** | The node lab's first cut: N1, N2 and their version runs ([node-lab PHASES](../projects/node-lab/PHASES.md)) |
+| N-RELAY-ROLE | **Covered** (node lab) | N2 in [`tools/lab`](../tools/lab/README.md): register, invites, receipts (issue, renew, revoke, `registrar_unavailable` across restarts), the mailbox's send, watch, poll, ack. Budgets and limits: N4 ([node-lab PHASES](../projects/node-lab/PHASES.md)) |
+| N-VERSIONS | **Partial** | `tools/lab/run.sh --old-node` / `--old-client` and the nightly's version runs; N1 against the newest release's `pp-node`. The client's runs start with the first release that has it, N2's node run with the first release with `pp-node-plus` |
 
 **Routing mode map** (direct / punch / circuit through a node / the media relay's seats → where each is checked): [node-lab DESIGN § Where each path is checked](../projects/node-lab/DESIGN.md#where-each-path-is-checked). A failed connect's teardown stays a gtest (`call_media_bridge_answerer_start_test`).
 

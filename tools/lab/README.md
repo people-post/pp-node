@@ -90,5 +90,5 @@ that has it.
 - **A revoked invitee still counts as registered** (`pp_relay_registrations`): it is kept, collect-only, until its
   registration ends, so the gauge stays at 2 after the revoke.
 
-Next (projects/node-lab PHASES): N1 against the newest release's `pp-node` (the version runs), then N3 (media relay)
-and N5 (a) to retire `docker-compose.hard-lab.yml`.
+N1 passes with v10.1.0's `pp-node` too (its release reads the PIN as `PP_BROWSER_PIN`; the lab sets the name each
+release reads). Next (projects/node-lab PHASES): N3 (media relay) and N5 (a), to retire `docker-compose.hard-lab.yml`.

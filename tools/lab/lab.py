@@ -40,7 +40,7 @@ def seed_hex(name, salt):
 class PpNode:
     """The real binary in a namespace, as an operator runs it (NL002), read from outside (NL009)."""
 
-    def __init__(self, scenario, name, ns, ip, binary, env):
+    def __init__(self, scenario, name, ns, ip, binary, env, released=False):
         self.s, self.name, self.ns, self.ip, self.binary = scenario, name, ns, ip, binary
         self.data_dir = os.path.join(scenario.out, f"{scenario.name}-{name}")
         shutil.rmtree(self.data_dir, ignore_errors=True)
@@ -49,7 +49,8 @@ class PpNode:
         self.env = {
             "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
             "HOME": self.data_dir,
-            "PP_PIN": "lab-pin",
+            # The profile's PIN under the name its release reads: PP_PIN since 10.2, PP_BROWSER_PIN before.
+            ("PP_BROWSER_PIN" if released else "PP_PIN"): "lab-pin",
             "PP_NODE_DATA_DIR": self.data_dir,
             "PP_NODE_AMP_UDP_PORT": str(PORT),
             "PP_NODE_STATUS_ADDR": f"127.0.0.1:{STATUS_PORT}",
@@ -194,10 +195,9 @@ class NodeScenario(Scenario):
         self.servers = []
 
     def server(self, name, ns, ip, edition="pp-node", env=None):
-        binary = os.path.join(self.bin_dir, edition)
-        if self.versions.get(name) == "old":
-            binary = os.path.join(self.old_node, edition)
-        node = PpNode(self, name, ns, ip, binary, env or {})
+        released = self.versions.get(name) == "old"
+        binary = os.path.join(self.old_node if released else self.bin_dir, edition)
+        node = PpNode(self, name, ns, ip, binary, env or {}, released)
         self.servers.append(node)
         return node
 

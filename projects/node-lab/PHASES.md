@@ -4,20 +4,21 @@ Ordering only; status lives in [CURRENT_STATE.md](CURRENT_STATE.md). Design: [DE
 
 ## The first cut
 
-- [ ] **1. The client** (NL002, NL006): `pp-node-lab-client` in `src/app/tools/lab-client/`, with the probe's Amp
+- [x] **1. The client** (NL002, NL006): `pp-node-lab-client` in `src/app/tools/lab-client/`, with the probe's Amp
       pieces moved to a source both link; the commands N1 and N2 need (links, `park`, the bridge commands, the relay
       role's commands, `snapshot`); the echo protocol. The probe and the relay-smoke scripts unchanged.
-- [ ] **2. The machinery here** (NL001): `tools/lab/lab.py` (`PpNode`, `LabClient`, `NodeScenario`, the public-node
+- [x] **2. The machinery here** (NL001): `tools/lab/lab.py` (`PpNode`, `LabClient`, `NodeScenario`, the public-node
       and behind-a-NAT shapes), `tools/lab/run.sh` on Amp's `tools/lab` at the pin, `tools/lab/README.md`.
 - [ ] **3. N1 and N2** (NL003): circuit relay through symmetric NATs; the relay role's register → receipt → mailbox,
       with `registrar_unavailable` and the revoke. Three passing runs each on a workstation and by hand on the hosted
-      runner.
-- [ ] **4. Versions** (NL004): `--old-node` (a release's tarball) and `--old-client` (a client built at a release tag);
+      runner. *Built; five passing runs each on a workstation (2026-12-11); the hosted runner's by hand is left.*
+- [x] **4. Versions** (NL004): `--old-node` (a release's tarball) and `--old-client` (a client built at a release tag);
       N1 against v10.1.0's `pp-node`. The rest wait for their older side: a release with the client, a release with
       `pp-node-plus`.
 - [ ] **5. The nightly** (NL001, NL007): `.github/workflows/lab-nightly.yml`, every scenario three times, the version
       runs, an issue per failing scenario. Informational for two weeks; then the gate goes into
-      [docs/RELEASE.md](../../docs/RELEASE.md) (read the lab before a release candidate).
+      [docs/RELEASE.md](../../docs/RELEASE.md) (read the lab before a release candidate). *The workflow is written;
+      its first runs on `main`, the two weeks and the gate are left.*
 
 ## Retiring the compose labs (NL005, NL008)
 
