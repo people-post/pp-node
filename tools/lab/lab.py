@@ -756,11 +756,130 @@ def media_relay(s):
              s.results["metrics"])
 
 
+def media_publishers(s):
+    """N3-pub — pp-cpp-mesh v13.5's `publishers` (the relay tells a seat who publishes in its session), across versions.
+    N3's node; A and B behind symmetric NATs, C and a late seat D behind cone NATs, publishing streams 1, 2, 3 (D: 4,
+    never sent), each subscribed to the others'. A seat whose mesh has the op offers it in its quote; a node that has it
+    answers it (`publishers` true), one before it does not (false), and an old seat says nothing of it. Where answered:
+    nobody told of anyone before a frame; B's stream joins at A and C on its first frame (within 2 s of B starting), and
+    never at B; then A's and C's; D, attaching late, is told the full set at once; B's detach is told as a leave. Where
+    not: nothing is ever told and nobody waits. Either way the frames flow, the old seat's subscribed frames too, and
+    nothing is left when the seats go."""
+    node_old = s.versions.get("node") == "old"
+    ip = public_node(s)
+    node = s.server("node", "node", ip, "pp-node", {"PP_NODE_CAP_MEDIA_RELAY": "1"})
+    node.start()
+    s.results["node"] = node.peer_id
+    behind_nat(s, "a", 1, "a", "symmetric")
+    behind_nat(s, "b", 2, "b", "symmetric")
+    behind_nat(s, "c", 3, "a", "cone")
+    behind_nat(s, "d", 4, "b", "cone")
+    seed = node.multiaddr()
+    a, b, c, d = (s.client(name, name, "--seed", seed) for name in ("a", "b", "c", "d"))
+    streams = {"a": 1, "b": 2, "c": 3, "d": 4}
+    session = f"n3pub-{s.name}"
+
+    def attach(seat):
+        others = [stream for name, stream in streams.items() if name != seat.name]
+        return seat.do("media_attach", node=node.peer_id, session=session, participants=4, stream=streams[seat.name],
+                       subscribe=others)
+
+    log = {name: [] for name in streams}  # every publishers change each seat was told
+
+    def told(seat, stats=None):
+        """What `seat` holds of who publishes (None: its mesh has no `publishers`, an old seat); the changes it was
+        told are kept in `log`."""
+        stats = stats or seat.do("media_stats")
+        log[seat.name] += stats.get("publisher_events") or []
+        return set(stats["publishers"]) if "publishers" in stats else None
+
+    answered = {}
+    for seat in (a, b, c):
+        attached = attach(seat)
+        s.results[f"{seat.name}_attach"] = attached
+        s.expect(f"{seat.name.upper()} attaches", attached.get("ok"), attached)
+        answered[seat.name] = attached.get("publishers")  # None: an old seat's mesh has no publishers
+        if s.versions.get(seat.name) == "old-seat":
+            s.expect(f"{seat.name.upper()}, an old seat, says nothing of publishers", "publishers" not in attached,
+                     attached)
+        else:
+            s.expect(f"{seat.name.upper()}'s quote answers publishers {not node_old}"
+                     f" ({'a node before v13.5' if node_old else 'the node reads it'})",
+                     attached.get("publishers") is (not node_old), attached)
+    hearing = [x for x in (a, c) if answered.get(x.name)]  # the seats the relay tells
+    time.sleep(1)
+    for seat in (a, b, c):
+        held = told(seat)
+        if held is not None:
+            s.expect(f"before any frame {seat.name.upper()} is told of no publisher", not held and not log[seat.name],
+                     {"held": sorted(held), "events": log[seat.name]})
+
+    began = time.monotonic()
+    s.expect("B sends", b.do("media_send", interval_ms=MEDIA_INTERVAL_MS).get("ok"), "")
+    for seat in hearing:
+        joined = until(lambda: 2 in (told(seat) or set()), 2)
+        s.results[f"{seat.name}_heard_b_join_s"] = round(time.monotonic() - began, 2) if joined else None
+        s.expect(f"{seat.name.upper()} hears B's stream join on its first frame (within 2 s)", joined,
+                 s.results[f"{seat.name}_heard_b_join_s"])
+    for seat in (a, c):
+        s.expect(f"{seat.name.upper()} sends", seat.do("media_send", interval_ms=MEDIA_INTERVAL_MS).get("ok"), "")
+    want = {"a": {2, 3}, "b": {1, 3}, "c": {1, 2}}
+    time.sleep(1)
+    for seat in (a, b, c):
+        held = told(seat)
+        s.results[f"{seat.name}_publishers"] = None if held is None else sorted(held)
+        if held is None:
+            continue
+        expected = want[seat.name] if answered.get(seat.name) else set()
+        s.expect(f"{seat.name.upper()} is told {sorted(expected) or 'nothing'}, never its own stream",
+                 held == expected and all(e.get("stream") != streams[seat.name] for e in log[seat.name]),
+                 {"held": sorted(held), "events": log[seat.name]})
+
+    window = media_window([a, b, c], 3)
+    s.results["window"] = window
+    for seat in (a, b, c):
+        told(seat, window[seat.name])
+    for name in ("a", "b", "c"):
+        for other in ("a", "b", "c"):
+            if other == name:
+                continue
+            got, sent = heard(window[name], streams[other]), window[other].get("tx", 0)
+            s.expect(f"{name.upper()} hears {other.upper()}'s frames (at least {MEDIA_LOSSY_SHARE:.0%})",
+                     sent > 0 and got.get("frames", 0) >= MEDIA_LOSSY_SHARE * sent, {"heard": got, "sent": sent})
+
+    late = attach(d)
+    s.expect("D attaches late", late.get("ok"), late)
+    if late.get("publishers"):
+        full = until(lambda: told(d) == {1, 2, 3}, 1)
+        s.expect("D is told the full set at its attach: 1, 2, 3, as joins", full
+                 and all(e.get("joined") for e in log["d"]), {"held": sorted(told(d)), "events": log["d"]})
+
+    b.do("media_detach")
+    for seat in hearing + ([d] if late.get("publishers") else []):
+        left = until(lambda: 2 not in (told(seat) or set()), 2)
+        s.expect(f"{seat.name.upper()} hears B's stream leave with its detach",
+                 left and {"stream": 2, "joined": False} in [{k: e.get(k) for k in ("stream", "joined")}
+                                                            for e in log[seat.name]], log[seat.name])
+    s.results["told"] = log
+    for seat in (a, c, d):
+        held = told(seat)
+        if held is not None and not answered.get(seat.name, late.get("publishers")):
+            s.expect(f"{seat.name.upper()} was told nothing, all along", not held and not log[seat.name],
+                     log[seat.name])
+
+    for seat in (a, c, d):
+        seat.do("media_detach")
+    gone = until(lambda: (lambda m: (metric(m, "pp_media_relay_participants"),
+                                     metric(m, "pp_media_relay_sessions")))(node.metrics()) == (0, 0), 10)
+    s.expect("every seat detached: the node holds no seat and no session", gone, "")
+
+
 SCENARIOS = {
     "N1": circuit_relay,
     "N1-cold": circuit_relay_cold,
     "N2": relay_role,
     "N3": media_relay,
+    "N3-pub": media_publishers,
 }
 
 # Run again between versions (NL004): which processes take the older side, each way round. A run whose older side
@@ -773,9 +892,11 @@ VERSIONS = {
     # "old-seat": the lab client of this commit built at an older pp-cpp-mesh pin (--old-seat), a device whose mesh is
     # behind the node's.
     "N3": [{"node": "old"}, {"b": "old"}, {"b": "old-seat"}],
+    # pp-cpp-mesh v13.5's publishers: a node before it (it answers no publishers), a seat before it (it offers none).
+    "N3-pub": [{"node": "old"}, {"b": "old-seat"}],
 }
 
-SCENARIO_EDITION = {"N1": "pp-node", "N1-cold": "pp-node", "N2": "pp-node-plus", "N3": "pp-node"}
+SCENARIO_EDITION = {"N1": "pp-node", "N1-cold": "pp-node", "N2": "pp-node-plus", "N3": "pp-node", "N3-pub": "pp-node"}
 
 
 def older_side_missing(base, versions, args):

@@ -35,9 +35,9 @@ rows at the lab.
         vanished seat let go, nothing left when the seats leave. N3 with v10.1.0's `pp-node` too.
   - [x] **6b. The old seat** (NL004): `--old-seat`, this commit's client at an older pp-cpp-mesh tag
         (`tools/lab/build_old_seat.sh`); `N3@old-seat-b`.
-  - [ ] **6c. pp-cpp-mesh v13.5.0's `publishers` across versions** ([DESIGN § Versions meet](DESIGN.md#versions-meet-nl004)):
-        the pin, the client's `publishers` (where its mesh has them), and the three checks: (a) a released node with
-        new seats, (b) a v13.4.0 seat and a v13.5.0 seat in one session on the new node, (c) the op itself.
+  - [x] **6c. pp-cpp-mesh v13.5.0's `publishers` across versions** ([DESIGN § Versions meet](DESIGN.md#versions-meet-nl004)):
+        the pin, the client's `publishers` (where its mesh has them), and the three checks as N3-pub: (a) a released
+        node with new seats, (b) a v13.4.0 seat and a v13.5.0 seat in one session on the new node, (c) the op itself.
   - [ ] **6d. The rest of N3:** the data track's repairs under `lossy`, `narrow`, the seat limit (32 on a serving
         node), a session moved to a second node; then N5 (a) and the retirement.
 - [ ] **7. Retire `docker-compose.hard-lab-cgnat.yml`.** Its node rows are N1 and N3 (with N3's second node for the

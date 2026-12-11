@@ -2,7 +2,8 @@ name: lab-nightly
 
 # The node lab every night on main (tools/lab/README.md, projects/node-lab NL001): every scenario three times in the
 # lab's container, on the real pp-node and pp-node-plus of this commit, and the version scenarios again with a released
-# node (its GitHub release's tarball) and with the client of the newest release tag that has one (NL004). A scenario
+# node (its GitHub release's tarball), with the client of the newest release tag that has one, and with this commit's
+# client at the mesh pin before the last move (the old seat) (NL004). A scenario
 # that fails opens or updates an issue labelled lab-nightly; one that passes again closes it. Never on pull requests:
 # run it by hand for a change to a service the lab covers. Informational for its first two weeks (NL007); then
 # docs/RELEASE.md reads it before a release candidate.
@@ -20,6 +21,9 @@ on:
         default: '3'
       old_tag:
         description: 'The released node for the version runs (vX.Y.Z; empty: the newest release not this commit)'
+        default: ''
+      old_seat_mesh:
+        description: 'The pp-cpp-mesh tag of the old seat (empty: the mesh pin before the last move)'
         default: ''
 
 permissions:
@@ -110,12 +114,33 @@ jobs:
           echo "client=${RUNNER_TEMP}/old-build/src/app/node/pp-node-lab-client" >> "$GITHUB_OUTPUT"
           echo "Version runs against the client of $tag."
 
+      - name: The old seat
+        id: old_seat
+        env:
+          OLD_SEAT_MESH: ${{ inputs.old_seat_mesh || '' }}
+        run: |
+          # This commit's client at the pp-cpp-mesh pin before the last move: a device whose mesh is behind the node's
+          # (DESIGN § Versions meet, the old seat).
+          tag="$OLD_SEAT_MESH"
+          if [ -z "$tag" ]; then
+            moved="$(git log -n 1 --format=%H -G 'pp_pin\(pp-cpp-mesh' -- cmake/PpPins.cmake)"
+            tag="$(git show "${moved}^:cmake/PpPins.cmake" 2>/dev/null | sed -nE 's/^pp_pin\(pp-cpp-mesh +TAG +([^ )]+)\).*/\1/p')"
+          fi
+          if [ -z "$tag" ]; then
+            echo "No earlier mesh pin: the old seat's runs wait."
+            exit 0
+          fi
+          client="$(tools/lab/build_old_seat.sh "$tag" "${RUNNER_TEMP}/old-seat")"
+          echo "client=$client" >> "$GITHUB_OUTPUT"
+          echo "Version runs with an old seat at pp-cpp-mesh $tag."
+
       - name: Run the lab
         env:
           SCENARIOS: ${{ inputs.scenarios || '' }}
           REPEAT: ${{ inputs.repeat || '3' }}
           OLD_NODE: ${{ steps.old_node.outputs.dir }}
           OLD_CLIENT: ${{ steps.old_client.outputs.client }}
+          OLD_SEAT: ${{ steps.old_seat.outputs.client }}
         run: |
           old=()
           if [ -n "$OLD_NODE" ]; then
@@ -123,6 +148,9 @@ jobs:
           fi
           if [ -n "$OLD_CLIENT" ]; then
             old+=(--old-client "$OLD_CLIENT")
+          fi
+          if [ -n "$OLD_SEAT" ]; then
+            old+=(--old-seat "$OLD_SEAT")
           fi
           # shellcheck disable=SC2086 # scenarios are words
           BUILD_DIR=build LAB_OUT="${GITHUB_WORKSPACE}/lab-out" \
