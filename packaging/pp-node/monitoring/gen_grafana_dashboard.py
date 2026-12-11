@@ -255,7 +255,11 @@ ts("Media relay frames",
    [(f"sum by (host_name, deployment_environment, direction) (rate(pp_media_relay_frames_total{{{SEL}}}[$__rate_interval]))",
      H + " {{direction}}"),
     (f"sum by (host_name, deployment_environment, reason) (rate(pp_media_relay_dropped_frames_total{{{SEL}}}[$__rate_interval]))",
-     H + " dropped {{reason}}")], unit="ops")
+     H + " dropped {{reason}}"),
+    # The live sessions' data track (traffic-classes TC009): repairs answered from the window, asked of the publisher,
+    # or missed (pp-cpp-mesh v13.2).
+    (f"sum by (host_name, deployment_environment, result) (rate(pp_media_relay_data_repairs_total{{{SEL}}}[$__rate_interval]))",
+     H + " data repairs {{result}}")], unit="ops")
 ts("Circuit relay", [(f"sum by (host_name, deployment_environment, state) (pp_circuit_relay_tunnels{{{SEL}}})", H + " tunnels {{state}}"),
                      (f"pp_circuit_relay_reservations{{{SEL}}}", H + " reservations")])
 end_row(8)

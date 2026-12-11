@@ -16,3 +16,11 @@ carry the CTest label `capability:node`.
 
 - Contracts: the directory a node serves: pp-cpp-mesh
   [MESH_DIRECTORY_AMP](https://github.com/people-post/pp-cpp-mesh/blob/main/docs/contracts/MESH_DIRECTORY_AMP.md)
+
+## The media relay's data track
+
+Since pp-cpp-mesh v13.2.0 (pp-specs traffic-classes TC009, [contracts/media](https://github.com/people-post/pp-specs/tree/main/contracts/media)),
+the media relay carries a live session's data channels for a participant whose quote asks (`data: true`), and answers
+their repairs from a window per seat: the mesh's defaults, 3 s and 256 KiB (`MeshHostConfig::media_relay_data`; no node
+setting yet). Repairs show as `pp_media_relay_data_repairs_total{result="answered"|"asked"|"missed"}`, on the
+dashboard's Relays row (Media relay frames).
