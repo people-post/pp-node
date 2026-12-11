@@ -27,12 +27,22 @@
 
 #include <sodium.h>
 
+// pp-cpp-mesh v13.5 tells a seat who publishes in its session (`publishers`). The client builds at each mesh tag the lab
+// crosses (an old seat is this source at an older tag, tools/lab/build_old_seat.sh): where the mesh has no such op, the
+// seat neither offers it nor answers its fields.
+#if __has_include("mesh/l4/media_relay/MediaRelayPublishers.h")
+#define PP_NODE_LAB_PUBLISHERS 1
+#else
+#define PP_NODE_LAB_PUBLISHERS 0
+#endif
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstring>
 #include <iostream>
 #include <mutex>
+#include <set>
 #include <thread>
 #include <utility>
 
@@ -311,6 +321,15 @@ struct LabClient::Media {
   std::map<uint32_t, Rx> rx;
   /** Why the seat ended other than by media_detach (transport_lost, replaced); empty while it holds. */
   std::string ended;
+  /** Who else publishes in the session, as the relay told this seat (`publishers`), and each change since the last
+   * media_stats: the stream, joined or left, ms after the last attach. */
+  std::set<uint32_t> publishers;
+  struct PublisherEvent {
+    uint32_t stream = 0;
+    bool joined = false;
+    int64_t ms = 0;
+  };
+  std::vector<PublisherEvent> publisher_events;
   /** The stream this seat publishes on. */
   std::atomic<uint32_t> stream{0};
   std::thread sender;
@@ -318,6 +337,19 @@ struct LabClient::Media {
   std::atomic<uint32_t> seq{0};
   std::atomic<int64_t> sent{0};
   int64_t sent_reported = 0;
+
+  void Told(const uint32_t stream, const bool joined) {
+    const std::lock_guard<std::mutex> lock(mu);
+    if (joined) {
+      publishers.insert(stream);
+    } else {
+      publishers.erase(stream);
+    }
+    publisher_events.push_back(
+        {stream, joined,
+         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - attached_at)
+             .count()});
+  }
 
   void Heard(const mesh::MediaDataFrame& frame) {
     const auto now = std::chrono::steady_clock::now();
@@ -374,6 +406,13 @@ Object LabClient::Start() {
       seat->ended = MediaLossName(loss);
     }
   });
+#if PP_NODE_LAB_PUBLISHERS
+  media_->SetPublisherHandler([weak = std::weak_ptr<Media>(seat_)](uint32_t stream, bool joined) {
+    if (const auto seat = weak.lock()) {
+      seat->Told(stream, joined);
+    }
+  });
+#endif
   ServeEcho();
   for (const std::string& seed_ma : options_.seeds) {
     Object endpoint;
@@ -1332,6 +1371,9 @@ std::variant<mesh::MediaRelayQuote, Object> LabClient::QuoteFrom(const std::stri
   request.session_id = session;
   request.participants = Int(command, "participants", 3);
   request.data = command.getIf<bool>("data").value_or(false);
+#if PP_NODE_LAB_PUBLISHERS
+  request.publishers = command.getIf<bool>("publishers").value_or(true); // offered, as an app at this mesh offers it
+#endif
   if (command.getIf<bool>("receive_only").value_or(false)) {
     request.video_levels.clear(); // a viewer offers no level to publish
   }
@@ -1384,6 +1426,9 @@ Object LabClient::MediaQuote(const Object& command) {
   o.set("quote", q.quote_id);
   o.set("data", q.data);
   o.set("video_levels", Object::array(std::move(levels)));
+#if PP_NODE_LAB_PUBLISHERS
+  o.set("publishers", q.publishers); // the relay tells this seat who publishes (a relay before v13.5 never says so)
+#endif
   o.set("mode", q.pricing_mode);
   o.set("ms", ElapsedMs(began));
   return o;
@@ -1399,13 +1444,15 @@ Object LabClient::MediaAttach(const Object& command) {
   const auto began = std::chrono::steady_clock::now();
   // A device quotes before it takes its seat, as an app does; `quote` takes one asked for already.
   std::string quote_id = Text(command, "quote");
+  std::optional<mesh::MediaRelayQuote> quoted;
   if (quote_id.empty()) {
     auto quote = QuoteFrom("media_attach", node, session, command);
     if (auto* refused = std::get_if<Object>(&quote)) {
       refused->set("ms", ElapsedMs(began));
       return *refused;
     }
-    quote_id = std::get<mesh::MediaRelayQuote>(quote).quote_id;
+    quoted = std::get<mesh::MediaRelayQuote>(quote);
+    quote_id = quoted->quote_id;
   }
   {
     const std::lock_guard<std::mutex> lock(seat_->mu);
@@ -1416,6 +1463,8 @@ Object LabClient::MediaAttach(const Object& command) {
     for (auto& [stream, rx] : seat_->rx) {
       rx.heard_ms = -1;
     }
+    // A session's end forgets who publishes; the new seat is told the full set at its attach.
+    seat_->publishers.clear();
   }
   seat_->stream.store(static_cast<uint32_t>(Int(command, "stream", 0)));
   tools::AsyncWait<mesh::MediaRelayAttachResult> wait;
@@ -1463,6 +1512,11 @@ Object LabClient::MediaAttach(const Object& command) {
   o.set("ok", true);
   o.set("seat", wait.result->session_token);
   o.set("quote", quote_id);
+#if PP_NODE_LAB_PUBLISHERS
+  if (quoted) {
+    o.set("publishers", quoted->publishers);
+  }
+#endif
   o.set("ms", ElapsedMs(began));
   return o;
 }
@@ -1558,6 +1612,23 @@ Object LabClient::MediaStats() {
     o.set("ended", seat_->ended);
     o.set("tx", sent - seat_->sent_reported);
     seat_->sent_reported = sent;
+#if PP_NODE_LAB_PUBLISHERS
+    std::vector<Value> publishers;
+    for (const uint32_t stream : seat_->publishers) {
+      publishers.emplace_back(static_cast<int64_t>(stream));
+    }
+    o.set("publishers", Object::array(std::move(publishers)));
+    std::vector<Value> events;
+    for (const Media::PublisherEvent& event : seat_->publisher_events) {
+      Object row;
+      row.set("stream", static_cast<int64_t>(event.stream));
+      row.set("joined", event.joined);
+      row.set("ms", event.ms);
+      events.emplace_back(pp::common::ObjectValue(row));
+    }
+    o.set("publisher_events", Object::array(std::move(events)));
+#endif
+    seat_->publisher_events.clear();
     for (auto& [stream, r] : seat_->rx) {
       Object row;
       row.set("frames", r.frames);
@@ -1577,6 +1648,10 @@ Object LabClient::MediaStats() {
 Object LabClient::MediaDetach() {
   StopSending();
   media_->Detach();
+  {
+    const std::lock_guard<std::mutex> lock(seat_->mu);
+    seat_->publishers.clear();
+  }
   Turn();
   Object o = Event("media_detach");
   o.set("ok", true);
