@@ -6,7 +6,30 @@ The node's test purposes. The tiers and layers, and the app's purposes (`B-*`), 
 in CI (`ctest`); the smokes are this repo's `scripts/test/pp_node_*`, run by the lab driver of the app that pins this
 repo (`--suite …` below), which builds or finds this repo at its pin (`PP_NODE_ROOT` for a checkout). The hard-lab
 and mix smokes below (force, link, discovery, NAT, mix) are the app's too, beside its driver. The hard lab's app-side
-rows (`B-HARD-*`) stay listed here with the lab they share.
+rows (`B-HARD-*`) stay listed here with the lab they share. The node lab is this repo's own: [§ The node lab](#the-node-lab).
+
+## The node lab
+
+A tier of its own between the smokes and the app's lab ([projects/node-lab](../projects/node-lab/), NL001–NL009):
+
+| Tier | What it runs | What it shows | Cadence |
+|------|--------------|---------------|---------|
+| In-process tests (`ctest`) | The services' libraries on loopback harnesses and fakes | The protocol, the stores, the limits' logic, pp-specs' vectors | Every PR |
+| Smokes (`scripts/test/pp_node_*`, the app's driver) | The packaged image or binary, probes on the host | It starts with its caps; capacity curves, soak, chaos (`N-SMOKE` … `N-MIX`) | Release (L0) and on demand |
+| **The node lab** (`tools/lab`) | The real `pp-node` / `pp-node-plus` in network namespaces behind cone and symmetric NATs, `tc netem`, a thin client per device, released versions | What a node does for others on real sockets, NATs and time, and between versions | Nightly on `main`; soft-required before a release candidate |
+| The app's lab | The app's product stacks | What needs a product (its GUI, push, devices) | The app's |
+
+Its scenarios and the purposes they carry:
+
+| Scenario | Purposes |
+|----------|----------|
+| N1 Circuit relay through NATs | N-HARD-FORCE (circuit half), N-HARD-SEED-ONLY, N-HARD-CGNAT-ISH, N-VERSIONS |
+| N2 The relay role: register → receipt → mailbox | N-RELAY-ROLE, N-VERSIONS |
+| N3 Media relay | N-HARD-FORCE (media half), N-HARD-LOSSY, N-HARD-BW, N-VERSIONS |
+| N4 Limits, budgets, admission | N-ADMIT-HARD, N-RELAY-ROLE |
+| N5 Discovery | N-HARD-STALE-ADDR, N-HARD-DHT |
+| N6 Lifecycle | N-CHAOS's restart on real networks |
+| N7 The ledger role | N-LEDGER on real sockets |
 
 ## Purpose catalog — pp-node (`N-*`)
 
@@ -30,9 +53,12 @@ rows (`B-HARD-*`) stay listed here with the lab they share.
 | **N-HARD-DIR** | Directory resolve under partition | Forced topo + directory | Resolve → dial → Wave 1 success | Nightly (when ready) |
 | **N-HARD-DHT** | DHT partition escape | Islands + DHT | Lookup → circuit/media | Weekly (when ready) |
 | **N-ADMIT-HARD** | Admission on forced topo | hop + stranger/allowlist | Expected reject/accept + counters | Nightly |
-| **N-HARD-MHOP-*** | Multi-hop circuit lab | A–R1–R2–B (R1↛B) | See [HARD_LAB.md](../packaging/pp-node/HARD_LAB.md) Wave 4 | After L3.5; weekly |
+| **N-HARD-MHOP-*** | Multi-hop circuit lab | A–R1–R2–B (R1↛B) | A circuit through two nodes ([node-lab DESIGN](../projects/node-lab/DESIGN.md#the-scenarios), later) | After L3.5; weekly |
+| **N-RELAY-ROLE** | The relay role serves accounts from outside | `pp-node-plus` + owner, invitee and stranger devices behind NATs | Register, invites, provider receipts (issue, renew, revoke, `registrar_unavailable`), mailbox send / poll / watch, budgets and limits answer as pp-specs' relay contract says | Nightly (node lab N2, N4) |
+| **N-VERSIONS** | A node and devices of other versions meet | This commit's node with a released client; a released node with this commit's clients | The marked scenarios pass each way round | Nightly (node lab, NL004) |
 
-Full hard-lab ladder (waves 1–7, BW/NAT/mix/soak IDs): [HARD_LAB.md](../packaging/pp-node/HARD_LAB.md).
+The hard lab's ladder (waves 1–7) is replaced by the node lab; where each of its scenarios lands:
+[node-lab DESIGN § What the compose labs become](../projects/node-lab/DESIGN.md#what-the-compose-labs-become).
 
 ### Inventory (thin)
 
@@ -47,23 +73,24 @@ Full hard-lab ladder (waves 1–7, BW/NAT/mix/soak IDs): [HARD_LAB.md](../packag
 | N-SOAK | **Covered** (scaffold) | `pp-node-probe --mode media-soak` + [`scripts/test/pp_node_soak_smoke.sh`](../scripts/test/pp_node_soak_smoke.sh); driver `--suite soak`. Default **120s**; weekly `PP_NODE_SOAK_SEC=3600`. Fail on hop death or 3 consecutive attach failures. |
 | N-CHAOS | **Covered** (scaffold) | [`scripts/test/pp_node_chaos_smoke.sh`](../scripts/test/pp_node_chaos_smoke.sh); driver `--suite chaos`. Kill client mid-attach; `docker restart`; pause/unpause. In-flight streams need not survive restart. |
 | N-MIX | **Covered** (scaffold) | The mix smoke: call-hop×2 ∥ N-FANOUT ∥ circuit-cap **M=2**. Combined load stays under N₀=8. Not chaos / cap sweep / soak. Driver `--suite mix`. |
-| N-HARD-FORCE | **Scaffold** | [`docker-compose.hard-lab.yml`](../packaging/pp-node/docker-compose.hard-lab.yml) + the force smoke; driver `--suite hard`. Isolation + circuit + media via hop. |
+| N-HARD-FORCE | **Scaffold** | [`docker-compose.hard-lab.yml`](../packaging/pp-node/docker-compose.hard-lab.yml) + the force smoke; driver `--suite hard`. Isolation + circuit + media via hop. Moves to the node lab's N1 and N3 (its phase 6). |
 | N-HARD-LOSSY | **Scaffold** | The link smoke `--profile lossy`; driver `--suite hard-w2`. Netem both peer legs; N-HARD-FORCE under impairment; one retry. |
 | N-HARD-ASYM | **Scaffold** | The link smoke `--profile asym`; `--suite hard-w2`. Netem peer-a only. |
 | N-HARD-BW | **Scaffold** | The link smoke `--profile bw`; `--suite hard-w2`. `tbf` both legs; B-HARD-CALL under cap. |
 | N-HARD-STALE-ADDR | **Scaffold** | The discovery smoke `--profile stale-addr`; `--suite hard-w3`. Stale direct fails; hop path with real MA. |
 | N-HARD-SEED-ONLY | **Scaffold** | The discovery smoke `--profile seed-only`; `--suite hard-w3`. Warm-hop + PeerId-only StartBridge. |
-| N-HARD-CGNAT-ISH | **Scaffold** | [`docker-compose.hard-lab-cgnat.yml`](../packaging/pp-node/docker-compose.hard-lab-cgnat.yml) + the NAT smoke; driver `--suite hard-w5`. Dual SNAT; hop public-only; A↛B + hop↛peer-private asserts. |
+| N-HARD-CGNAT-ISH | **Scaffold** | [`docker-compose.hard-lab-cgnat.yml`](../packaging/pp-node/docker-compose.hard-lab-cgnat.yml) + the NAT smoke; driver `--suite hard-w5`. Dual SNAT; hop public-only; A↛B + hop↛peer-private asserts. Moves to the node lab's N1 (its phase 7); the call phases below to pp-cpp-comms' lab. |
 | B-HARD-CALL-NAT | **Scaffold** | Phase-1: answerer `--warm-hop --min-rx-frames`; offerer `--via-hop --peer-id-only`. Status port **18628**. |
 | B-HARD-CALL-NAT-PRODUCT / -DIRTY | **Retired** | Probe-local reach copies (`--reach product|bridge`, removed) — replaced by the COLD phases on the product `PeerReachCoordinator`. |
 | B-HARD-CALL-NAT-STACK | **Green target** | Phase-4: `--product-stack` CallUiBackend StartCall/Accept/Leave + real Amp CallStack Wire (no BindTestMediaPath mocks). |
 | B-HARD-GROUP-ADJUST-NAT / -MOVE-NAT | **Green** | Phases 14–15: second hop `hop2` + per-probe gateway blocks. ADJUST: C cannot reach the planned hop → group forms on hop2 (one adjustment). MOVE: D invited mid-call cannot reach hop1 → owner moves A, B, C, D to hop2 once; 4-way per-publisher RX. |
 | B-HARD-GROUP-CALL-NAT | **Green** | Phase-13: 3 product stacks behind 3 symmetric NATs (`peer-c` / `gw-c`); A invites B+C, 2→3 SoftMigrate onto the hop's `media_relay`; probe-enforced per-publisher RX (`--min-rx-streams 2`), guest C leaves, A↔B keep audio. Needs the non-RFC1918 public net. |
-| B-HARD-CALL-NAT-COLD / -COLD-DIRTY / -COLD-AWAIT | **Green** | Phases 5–7: product stack with `--signal-dir` (call control via `/share`, no pre-built peer link) — cold `PeerReachCoordinator` reach; dirty book + forced dial miss; offerer uplink delay for a cold answerer Await. ≥ 100 rx frames both sides. [HARD_LAB.md](../packaging/pp-node/HARD_LAB.md) |
+| B-HARD-CALL-NAT-COLD / -COLD-DIRTY / -COLD-AWAIT | **Green** | Phases 5–7: product stack with `--signal-dir` (call control via `/share`, no pre-built peer link) — cold `PeerReachCoordinator` reach; dirty book + forced dial miss; offerer uplink delay for a cold answerer Await. ≥ 100 rx frames both sides. Moving to pp-cpp-comms' lab ([node-lab DESIGN](../projects/node-lab/DESIGN.md#what-the-compose-labs-become)) |
 | hard-w5 default phase | **all** | `circuit+stack+cold+cold-dirty+cold-await+upgrade+punch+flip+mobile+group+group-adjust+group-move+broadcast` |
-| N-HARD-* (other) / N-ADMIT-HARD | **Design** | [HARD_LAB.md](../packaging/pp-node/HARD_LAB.md) |
+| N-HARD-* (other) / N-ADMIT-HARD | **Design** | The node lab: N4 (admission), N5 (DHT, directory), later a circuit through two nodes ([node-lab DESIGN](../projects/node-lab/DESIGN.md#the-scenarios)) |
+| N-RELAY-ROLE / N-VERSIONS | **Design** | The node lab's first cut: N1, N2 and their version runs ([node-lab PHASES](../projects/node-lab/PHASES.md)) |
 
-**Routing mode map** (direct / punch / circuit hop / SFU `media_relay` / ConnectFailed teardown → tier): [HARD_LAB.md § Routing mode coverage](../packaging/pp-node/HARD_LAB.md#routing-mode-coverage-success-oracles).
+**Routing mode map** (direct / punch / circuit through a node / the media relay's seats → where each is checked): [node-lab DESIGN § Where each path is checked](../projects/node-lab/DESIGN.md#where-each-path-is-checked). A failed connect's teardown stays a gtest (`call_media_bridge_answerer_start_test`).
 
 ---
 
