@@ -7,14 +7,11 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
-#include <sstream>
 #include "node/Names.h"
 
 namespace pp::node {
 using namespace ::pp::core;
 namespace {
-
-constexpr size_t kMaxBodyBytes = 1024;
 
 std::string ToLowerAscii(std::string_view in) {
   std::string out;
@@ -116,33 +113,6 @@ StatusHttpResponse Forbidden() {
   return JsonResponse(403, body);
 }
 
-const char* StatusReason(int code) {
-  switch (code) {
-    case 200:
-      return "OK";
-    case 202:
-      return "Accepted";
-    case 400:
-      return "Bad Request";
-    case 401:
-      return "Unauthorized";
-    case 403:
-      return "Forbidden";
-    case 404:
-      return "Not Found";
-    case 405:
-      return "Method Not Allowed";
-    case 409:
-      return "Conflict";
-    case 415:
-      return "Unsupported Media Type";
-    case 500:
-      return "Internal Server Error";
-    default:
-      return "Error";
-  }
-}
-
 } // namespace
 
 StatusHttpResponse StatusHttpInternalError() {
@@ -205,72 +175,6 @@ std::optional<StatusHttpBind> ParseStatusHttpBind(std::string_view spec) {
 bool IsLoopbackStatusBindHost(std::string_view host) {
   const std::string lower = ToLowerAscii(Trim(host));
   return lower == "127.0.0.1" || lower == "::1" || lower == "localhost";
-}
-
-std::optional<StatusHttpRequest> TryParseStatusHttpRequest(std::string_view raw) {
-  const auto header_end = raw.find("\r\n\r\n");
-  if (header_end == std::string_view::npos) {
-    return std::nullopt;
-  }
-  const std::string_view headers = raw.substr(0, header_end);
-  const std::string_view after_headers = raw.substr(header_end + 4);
-  const auto line_end = headers.find("\r\n");
-  const std::string_view request_line = line_end == std::string_view::npos ? headers : headers.substr(0, line_end);
-
-  const auto sp1 = request_line.find(' ');
-  if (sp1 == std::string_view::npos) {
-    return std::nullopt;
-  }
-  const auto sp2 = request_line.find(' ', sp1 + 1);
-  if (sp2 == std::string_view::npos) {
-    return std::nullopt;
-  }
-
-  StatusHttpRequest req;
-  req.method = std::string(request_line.substr(0, sp1));
-  req.path = std::string(request_line.substr(sp1 + 1, sp2 - sp1 - 1));
-  // The query string apart from the path.
-  if (const auto q = req.path.find('?'); q != std::string::npos) {
-    req.query = req.path.substr(q + 1);
-    req.path.resize(q);
-  }
-
-  size_t content_length = 0;
-  if (line_end != std::string_view::npos) {
-    std::string_view rest = headers.substr(line_end + 2);
-    while (!rest.empty()) {
-      const auto nl = rest.find("\r\n");
-      const std::string_view line = nl == std::string_view::npos ? rest : rest.substr(0, nl);
-      const auto colon = line.find(':');
-      if (colon != std::string_view::npos) {
-        const auto name = Trim(line.substr(0, colon));
-        const auto value = Trim(line.substr(colon + 1));
-        if (EqualsIgnoreCase(name, "Authorization")) {
-          req.authorization = std::string(value);
-        } else if (EqualsIgnoreCase(name, "Content-Type")) {
-          req.content_type = std::string(value);
-        } else if (EqualsIgnoreCase(name, "Host")) {
-          req.host = std::string(value);
-        } else if (EqualsIgnoreCase(name, "Origin")) {
-          req.has_origin = true;
-        } else if (EqualsIgnoreCase(name, "Content-Length")) {
-          if (std::from_chars(value.data(), value.data() + value.size(), content_length).ec != std::errc{} ||
-              content_length > kMaxBodyBytes) {
-            return std::nullopt;
-          }
-        }
-      }
-      if (nl == std::string_view::npos) {
-        break;
-      }
-      rest.remove_prefix(nl + 2);
-    }
-  }
-  if (after_headers.size() < content_length) {
-    return std::nullopt;
-  }
-  req.body = std::string(after_headers.substr(0, content_length));
-  return req;
 }
 
 StatusHttpResponse HandleStatusHttpRequest(const StatusHttpRequest& request, const StatusHttpAuthConfig& auth,
@@ -390,18 +294,6 @@ StatusHttpResponse HandleStatusHttpRequest(const StatusHttpRequest& request, con
   }
 
   return NotFound();
-}
-
-std::string FormatStatusHttpResponse(const StatusHttpResponse& response) {
-  std::ostringstream out;
-  out << "HTTP/1.1 " << response.status_code << ' ' << StatusReason(response.status_code) << "\r\n"
-      << "Content-Type: " << response.content_type << "\r\n"
-      << "Content-Length: " << response.body.size() << "\r\n"
-      << "Connection: close\r\n"
-      << "Cache-Control: no-store\r\n"
-      << "\r\n"
-      << response.body;
-  return out.str();
 }
 
 } // namespace pp::node

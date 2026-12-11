@@ -144,7 +144,7 @@ endfunction()
 set(PP_NODE_LINK_ALLOWLIST
   "^pp_app_node$"
   "^pp_node_hosting$"
-  "^pp_core_(types|base|error|error_curl|runtime|diagnostics|sockets|tls|crypto|product|platform|product_data|people|people_types|people_card|net|net_cert|net_registration)$"
+  "^pp_core_(types|base|error|error_curl|runtime|diagnostics|sockets|tls|crypto|product|platform|product_data|people|people_types|people_card|net|net_cert|net_registration|http)$"
   "^pp_mesh(_(types|shared|reachability|dht|discovery|circuit|media_relay|host|reach|connectivity|media_plane|live))?$"
   "^pp_(common|crypto)$"
   "^pp_amp_"
