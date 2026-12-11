@@ -13,7 +13,8 @@ before a release candidate.
 - **`pp-node-lab-client`** (`src/app/tools/lab-client/`, NL006; built with the binaries when this repository is the
   top-level project, `-DPP_NODE_BUILD_LAB=ON` otherwise): a device. An Amp stack on a real UDP socket, the mesh's
   circuit client, and the relay protocol's calls over Amp (`/pp/rpc/relay/1.0.0`, one channel per call) signed with
-  pp-cpp-core's builders under an account whose keys come from `--account-seed`; the device key is its own. A bridge
+  pp-cpp-core's builders under an account whose keys come from `--account-seed`; the device key is its own; and the
+  mesh's media relay client, holding one seat at a time. A bridge
   opened to it is answered on the lab's echo protocol (`/test/node-lab-echo/1.0.0`: every frame back; a bridge's first
   frame, `hello:<PeerId>`, names the dialer). A parked device holds its reservation 30 s and renews it every 10 s, as
   the mesh's rendezvous does.
@@ -44,39 +45,49 @@ before a release candidate.
   | `{"cmd":"poll","node":P,"cursor":C}` | `{"event":"poll","ok":…,"records":[{"sender","size","index_key"}],"cursor":…}` |
   | `{"cmd":"ack","node":P,"cursor":C}` | `{"event":"ack","ok":…,"status":…,"code":…}` |
   | `{"cmd":"watch","node":P}` | `{"event":"watch","ok":…}`; then `{"event":"mail"}` per new mail and `{"event":"watch_end","reason":…}` |
+  | `{"cmd":"media_quote","node":P,"session":S,"participants":N,"data":B,"receive_only":B,"publishers":B}` | `{"event":"media_quote","ok":…,"session":S,"quote":Q,"data":…,"video_levels":[…],"publishers":…,"mode":…,"ms":…}`, or `code` (the client's `MediaRelayErr`, snake case; `refused`; `timeout`). `publishers` (pp-cpp-mesh v13.5): offered unless false, and the relay's answer; a client at an older mesh neither offers nor answers it |
+  | `{"cmd":"media_attach","node":P,"session":S,"stream":N,"subscribe":[N],"receive_only":B,"quote":Q}` | `{"event":"media_attach","ok":…,"seat":…,"quote":Q,"publishers":…,"ms":…}`, or `code`. Quotes first unless `quote` is given (then `publishers` is its quote's answer); `stream`: the one it publishes on; a new attach replaces the seat |
+  | `{"cmd":"media_subscribe","streams":[N]}` | `{"event":"media_subscribe","ok":…}` |
+  | `{"cmd":"media_send","interval_ms":N,"size":B}` | `{"event":"media_send","ok":…}`: an audio frame (channel 0, 120 B unless `size`) every N ms (20) on its stream, from a thread of its own, across reattaches; a receive-only seat refuses |
+  | `{"cmd":"media_stop"}` | `{"event":"media_stop","ok":true,"sent":…}` |
+  | `{"cmd":"media_stats"}` | `{"event":"media_stats","attached":…,"data_lane":…,"ended":…,"session":…,"stream":…,"tx":…,"rx":{stream:{"frames","max_gap_ms","lost","heard_ms"}}}`: frames sent and heard, the longest gap between two, seqs lost (late ones not), since the last `media_stats`; `heard_ms` from the last attach to the stream's first frame after it; `ended` why the seat went without a detach (`transport_lost`, `replaced`); with v13.5's mesh, `publishers` (the streams others publish, as the relay told this seat) and `publisher_events` (`{"stream","joined","ms"}` since the last `media_stats`, `ms` from the last attach) |
+  | `{"cmd":"media_detach"}` | `{"event":"media_detach","ok":true}` (the frames stop too) |
   | `{"cmd":"quit"}` | `{"event":"quit","ok":true}`, then exits 0 |
 
   An unknown command is answered `{"event":<it>,"ok":false,"error":"unknown command"}`. Flags: `--port N`,
   `--account-seed <64 hex>` (none: a random account), `--seed <multiaddr>` (repeatable: nodes it knows). It prints
   `{"event":"ready","ok":true,"peer_id":…,"account":…,"listen":[…]}` first; its log (stderr) names each command.
 
-  Later, with the scenarios that need them (DESIGN § The lab client): `media_quote`, `media_attach`, `media_send`,
-  `media_stop`, `media_stats`, `media_detach` (N3), `receipt_revoke` and `clear` (N4).
+  Later, with the scenario that needs them (DESIGN § The lab client): `receipt_revoke` and `clear` (N4).
 - **The machinery is pp-cpp-amp's** (`tools/lab` there, at pp-node's pin in `cmake/PpPins.cmake`; the build fetches
   it): `netlab.py` (namespaces, NAT and core routers, netem, conntrack, the scenario), `labnode.py` (drives a JSON-lines
   process), the container (`Dockerfile`) and `nightly_issues.py`. Nothing is copied here. Here: `lab.py` (`PpNode`,
   `LabClient`, `NodeScenario`, the shapes, the scenarios, `VERSIONS`) and `run.sh`. The node needs nothing past the
   base image, so there is no container layer of its own.
 
-`tools/lab/run.sh <bin dir> [--old-node <dir>] [--old-client <pp-node-lab-client>] [--repeat N] [scenario …]` (needs
-Docker). `<bin dir>` holds `pp-node`, `pp-node-plus` and `pp-node-lab-client` (`build/src/app/node`); `BUILD_DIR` says
-which build fetched Amp's machinery (default `build/`), or `LAB_LIB` points at it. Logs, the nodes' data folders,
-each NAT router's conntrack table when a run failed, and `summary.json` go in `LAB_OUT` (default `./lab-out`). With
-`--old-node` (a release's unpacked tarball) or `--old-client`, each scenario in `VERSIONS` runs again once per line
-there, the named processes from the older side (`N1@old-node`, `N1@old-a`, …); a run whose older side does not exist
-is not run, and the log says so. The version runs need the container on the release's base (`LAB_BASE_IMAGE=ubuntu:24.04`
-off the hosted runner).
+`tools/lab/run.sh <bin dir> [--old-node <dir>] [--old-client <pp-node-lab-client>] [--old-seat <pp-node-lab-client>]
+[--repeat N] [scenario …]` (needs Docker). `<bin dir>` holds `pp-node`, `pp-node-plus` and `pp-node-lab-client`
+(`build/src/app/node`); `BUILD_DIR` says which build fetched Amp's machinery (default `build/`), or `LAB_LIB` points at
+it. Logs, the nodes' data folders, each NAT router's conntrack table when a run failed, and `summary.json` go in
+`LAB_OUT` (default `./lab-out`). With `--old-node` (a release's unpacked tarball), `--old-client` or `--old-seat`, each
+scenario in `VERSIONS` runs again once per line there, the named processes from the older side (`N1@old-node`,
+`N1@old-a`, `N3@old-seat-b`, …); a run whose older side does not exist is not run, and the log says so. The old seat is
+this commit's client at an older pp-cpp-mesh tag, a device whose mesh is behind the node's: `tools/lab/build_old_seat.sh
+<mesh tag> <build dir>` builds it (the tag cloned into the build folder, every other pin this commit's) and prints its
+path. The version runs need the container on the release's base (`LAB_BASE_IMAGE=ubuntu:24.04` off the hosted runner).
 
 | Scenario | Shape | Expect |
 |---|---|---|
 | N1 | A public `pp-node` (circuit relay on) on the routed internet; devices A and B each behind its own symmetric NAT, on the two edges | B (and A) park on the node. A's direct dial to B (B's router's address, B's LAN address) fails within 10 s. A bridges to B by PeerId only within 5 s; 50 echoes of 1 KiB come back, none lost; B shows the bridge inbound from A. A bridge to a PeerId the node does not know is refused (`target_not_reserved`), not timed out. After both close the node holds no bridge (`pp_circuit_relay_tunnels`), the reservations stay, and a new bridge opens and carries bytes |
 | N1-cold | N1's | N1 without A's park: B parks; A associates with the node and nothing keeps its link warm but its circuit requests. Idle 7 s (past Amp's 5 s liveness window), A bridges to B by PeerId only within 5 s; 50 echoes of 1 KiB come back. Idle 7 s again, A bridges to a PeerId the node does not know: `target_not_reserved` (after the node's 6 s far-leg wait), not a closed channel. After A closes the node holds no bridge, B's reservation stays. `summary.json` keeps A's link to the node (`last_rx_age_ms`) before each request and the refusal's `ms` |
 | N2 | A public `pp-node-plus` (relay role on), self-certified with owner O; O behind a cone NAT, I (an invitee) behind a symmetric one, S (a stranger) behind another cone NAT | Each `relay_identity` names the relay and O, serves Amp, certifies the PeerId. O registers with a card listing the relay: 200, a receipt of at most 7 days, not past the registration. I and S without an invite: `invite_required`; I with O's invite: 200 and a receipt; I renews: a later receipt. I watches; O sends with I's grant: 200, `mail` within 2 s, I polls the record (sender O, its size) and acks. Restarted with the signing key moved aside: renew `registrar_unavailable` (503), poll still answers, mail kept; key back, restarted: renew 200, both registrations kept. O revokes I's invite: a receipt revoke; I's renew `receipt_revoked`; I still collects; a new send to I is refused (`recipient_not_registered`). `pp_relay_calls_total` moved for each op with its outcome; the node stops in order on `SIGTERM` within 10 s |
+| N3 | A public `pp-node` (media relay on); A and B behind symmetric NATs, C and a viewer V behind cone NATs | A quotes the session; A, B, C attach (streams 1, 2, 3, each subscribed to the others'), V receive-only (subscribed to all three); A, B, C send a frame every 20 ms: each hears the others, at least 90 % of what each sent, no gap past 250 ms; V hears all three and sends nothing; four seats in one session. B's link `lossy` (3 % loss, 75 ± 15 ms, both ways) 20 s: at least 90 % of each publisher's frames, both ways. B's router forwards no UDP for 8 s: A and C never stop hearing each other; B's seat holds and hears both again within 5 s of the cut's end; B attaches again (replacing its seat) and hears both within 5 s, they hear it. V killed: the node lets its seat go within 55 s. All detached: no seat, no session (`pp_media_relay_participants`, `_sessions`) |
+| N3-pub | N3's node; A, B behind symmetric NATs, C and a late seat D behind cone NATs | pp-cpp-mesh v13.5's `publishers`: A, B, C attach (streams 1, 2, 3, each subscribed to the others'); a seat with v13.5's mesh offers it, the node answers it (a node before v13.5: false; an old seat: no field). Where answered: nobody told of anyone before a frame; B's stream joins at A and C on its first frame (within 2 s), never at B; then A's and C's; D, attaching late, is told 1, 2, 3 at once; B's detach is told as a leave. Where not: nothing told. Every seat hears the others' frames either way. C killed (no detach): the node releases its seat and A and D hear its stream leave within 55 s (today's hot-link window, pinned; the times in `summary.json`, `vanished_c`); nothing left after |
 
 Versions (`VERSIONS` in `lab.py`): N1 with the node older, with A older, with A and B older; N1-cold with the node
-older, with A older; N2 with the node older
-(once a release carries `pp-node-plus`), with I older, with O older. The client's runs start with the first release
-that has it.
+older, with A older; N2 with the node older (once a release carries `pp-node-plus`), with I older, with O older; N3 with
+the node older, with B older, with B an old seat; N3-pub with the node older, with B an old seat. The client's runs
+start with the first release that has it.
 
 ## What it found (2026-12-11, its first runs)
 
@@ -93,5 +104,16 @@ that has it.
 - **A revoked invitee still counts as registered** (`pp_relay_registrations`): it is kept, collect-only, until its
   registration ends, so the gauge stays at 2 after the revoke.
 
+- **A seat holds through a short cut, and a vanished one lingers** (N3, 2026-12-11). A seat's channels keep its link to
+  the node hot (Amp's 20 s keepalive; the link is dead after 2.5 of them, pp-cpp-amp docs/KEEPALIVE.md): through 8 s of
+  nothing neither end gives the seat up and its frames come back alone, and a device that vanishes keeps its seat on the
+  node for that window (about 50 s; 44 s for a viewer on v10.1.0's node), its subscriptions forwarded to it until then,
+  and its leave is told to the others (`publishers`) only then. N3 and N3-pub pin it at 55 s and keep the times;
+  liveness from traffic flowing (an Amp change, planned by pp-cpp-mesh's owner) would shrink it. An app that sees a gap
+  takes its seat again (the old one is replaced at once, not counted twice).
+- **A serving node seats 32 a session** (pp-cpp-mesh's `kMediaRelayServeMaxParticipants`), not a desktop's 8: DESIGN's
+  N3 row said "the ninth refused".
+
 N1 passes with v10.1.0's `pp-node` too (its release reads the PIN as `PP_BROWSER_PIN`; the lab sets the name each
-release reads). Next (projects/node-lab PHASES): N3 (media relay) and N5 (a), to retire `docker-compose.hard-lab.yml`.
+release reads), and so does N3. Next (projects/node-lab PHASES): pp-cpp-mesh v13.5.0's `publishers` across versions,
+the rest of N3 and N5 (a), to retire `docker-compose.hard-lab.yml`.

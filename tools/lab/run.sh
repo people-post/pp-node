@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Run the node lab: tools/lab/run.sh <bin dir> [--old-node <dir>] [--old-client <pp-node-lab-client>] [--repeat N]
-# [scenario ...] (all when none named). <bin dir> holds pp-node, pp-node-plus and pp-node-lab-client (a build's
+# Run the node lab: tools/lab/run.sh <bin dir> [--old-node <dir>] [--old-client <pp-node-lab-client>]
+# [--old-seat <pp-node-lab-client>] [--repeat N] [scenario ...] (all when none named). --old-seat: this commit's client
+# built at an older pp-cpp-mesh pin (tools/lab/build_old_seat.sh). <bin dir> holds pp-node, pp-node-plus and pp-node-lab-client (a build's
 # build/src/app/node, configured with -DPP_NODE_BUILD_LAB=ON). Its machinery is pp-cpp-amp's (tools/lab there: the
 # container, netlab.py, labnode.py): LAB_LIB, by default the copy a build fetched at pp-node's pin (BUILD_DIR, default
 # build/: _deps/pp_cpp_amp-src/tools/lab). Needs Docker. Logs, the nodes' data folders and summary.json: LAB_OUT
@@ -34,6 +35,11 @@ while [ $# -gt 0 ]; do
     --old-client)
       mounts+=(-v "$(realpath "$2"):/lab/old-client:ro")
       args+=(--old-client /lab/old-client)
+      shift 2
+      ;;
+    --old-seat)
+      mounts+=(-v "$(realpath "$2"):/lab/old-seat:ro")
+      args+=(--old-seat /lab/old-seat)
       shift 2
       ;;
     *)

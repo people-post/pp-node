@@ -1,7 +1,7 @@
 # The node lab — design
 
 **Status:** NL001–NL009 accepted (Hongwei, 2026-12-11). First cut built: the client, `tools/lab`, N1 and N2, the
-nightly ([CURRENT_STATE.md](CURRENT_STATE.md)); the client's commands as built are in
+nightly; then N3's seats and the old seat ([CURRENT_STATE.md](CURRENT_STATE.md)); the client's commands as built are in
 [tools/lab/README.md](../../tools/lab/README.md).  
 **Date:** 2026-12-11  
 **Related:** pp-cpp-amp's [`tools/lab`](https://github.com/people-post/pp-cpp-amp/tree/main/tools/lab) (the machinery),
@@ -40,7 +40,8 @@ files), and each NAT router's conntrack table when a run failed.
 **The nightly** (`.github/workflows/lab-nightly.yml`, from comms' and the mesh's): every night on `main` (`53 9 * * *`,
 past the others'), on `ubuntu-24.04`, never on pull requests; `workflow_dispatch` with `scenarios`, `repeat` (3) and
 `old_tag`. Steps: check out with tags; the build's dependencies (the `node-editions` job's); configure Release and
-build `pp-node`, `pp-node-plus` and `pp-node-lab-client`; fetch the older side ([Versions meet](#versions-meet-nl004));
+build `pp-node`, `pp-node-plus` and `pp-node-lab-client`; fetch the older side and build the old seat at the mesh pin
+before the last move ([Versions meet](#versions-meet-nl004); `old_seat_mesh` names another);
 `run.sh` with `--repeat 3`; keep `lab-out` as an artifact (14 days); on a scheduled run, `nightly_issues.py
 lab-out/summary.json` (`issues: write`): an issue labelled `lab-nightly` per failing scenario, closed when it passes.
 Informational for two weeks, then soft-required before a release candidate (NL007).
@@ -89,10 +90,11 @@ removed.
 | `{"cmd":"bridge_echo","tunnel":T,"count":N,"size":B,"timeout_ms":N}` | `{"event":"bridge_echo","ok":…,"sent":…,"received":…,"max_rtt_ms":…}` |
 | `{"cmd":"bridge_close","tunnel":T}` | `{"event":"bridge_close","ok":true}` |
 | `{"cmd":"bridges"}` | `{"event":"bridges","open":[{"tunnel":…,"peer":…,"inbound":…}]}` (the bridges this device holds, opened to it too) |
-| `{"cmd":"media_quote","node":P,"data":B}` | `{"event":"media_quote","ok":…,"session":S}` (`data`: the data track) |
-| `{"cmd":"media_attach","node":P,"session":S,"receive_only":B}` | `{"event":"media_attach","ok":…,"seat":…}` |
-| `{"cmd":"media_send","interval_ms":N}`, `{"cmd":"media_stop"}` | a frame every N ms from a thread of its own / stop: `"sent"` |
-| `{"cmd":"media_stats"}` | `{"event":"media_stats","attached":…,"tx":…,"rx":{publisher:{"frames":…,"max_gap_ms":…}}}` (counted from the last `media_stats`) |
+| `{"cmd":"media_quote","node":P,"session":S,"participants":N,"data":B,"receive_only":B,"publishers":B}` | `{"event":"media_quote","ok":…,"session":S,"quote":Q,"data":…,"video_levels":[…],"publishers":…}`, or `code` (`data`: the data track; `publishers` offered unless false, answered only by a client whose mesh has it, v13.5) |
+| `{"cmd":"media_attach","node":P,"session":S,"stream":N,"subscribe":[N],"receive_only":B,"quote":Q}` | `{"event":"media_attach","ok":…,"seat":…,"quote":Q,"publishers":…,"ms":…}`, or `code` (quotes first unless `quote`; a seat at a time, a new attach replaces it) |
+| `{"cmd":"media_subscribe","streams":[N]}` | `{"event":"media_subscribe","ok":…}` |
+| `{"cmd":"media_send","interval_ms":N,"size":B}`, `{"cmd":"media_stop"}` | a frame every N ms on its `stream` from a thread of its own / stop: `"sent"` |
+| `{"cmd":"media_stats"}` | `{"event":"media_stats","attached":…,"ended":…,"tx":…,"rx":{stream:{"frames":…,"max_gap_ms":…,"lost":…,"heard_ms":…}},"publishers":[N],"publisher_events":[{"stream","joined","ms"}]}` (counted from the last `media_stats`; `heard_ms` from the last attach; `publishers`: who else publishes as the relay told it, with its mesh's v13.5) |
 | `{"cmd":"media_detach"}` | `{"event":"media_detach","ok":…}` |
 | `{"cmd":"relay_identity","node":P}` | `{"event":"relay_identity","ok":…,"relay_id":…,"owner":…,"amp":…}` (the certificate checked as an app checks it: it serves Amp and certifies the PeerId dialled) |
 | `{"cmd":"card","owned_relays":[R]}` | `{"event":"card","ok":true}` (this account's card, with `owned_relays`: ownership's card half) |
@@ -123,8 +125,8 @@ listens on 4001.
 | **Device behind a NAT** | a `router(…, nat="symmetric"\|"cone")` on edge A or B, the device on its LAN (192.168.x.0/24) | every device |
 | **Many /24s** | one core router with a /24 per node (a DHT bucket admits two per /24), no NAT | N5's DHT |
 | **Home node** | the node itself behind a cone NAT router on an edge, its seeds public | N6's rebinding |
-| **Impaired link** | `netem` on a device's access link: `lossy` (3 % loss, 75 ± 15 ms), `asym` (one side 5 %, 150 ± 20 ms), `narrow` (`tbf` 512 kbit) | N1 later, N3 |
-| **Cut** | nftables in a device's namespace dropping every UDP datagram, then removed | N3, N6 |
+| **Impaired link** | `netem` on a device's access link, both ways (its own egress and its router's towards it): `lossy` (3 % loss, 75 ± 15 ms), `asym` (one side 5 %, 150 ± 20 ms), `narrow` (`tbf` 512 kbit) | N1 later, N3 |
+| **Cut** | nftables on a device's router forwarding no UDP datagram, then removed (in the device's own namespace an output drop fails its sends there and then, which no cut on the way does) | N3, N6 |
 
 The compose labs' profile names (`lossy`, `asym`, `bw`) keep their numbers here, so their history still reads.
 
@@ -138,7 +140,8 @@ also run between versions.
 | **N1 Circuit relay through NATs** | Public node (`pp-node`, circuit relay on); devices A and B each behind its own symmetric NAT, on edges A and B | B parks on the node (A too, as an app's devices park on their seed). A dialling B directly (B's router's address, B's LAN address) fails within 10 s. A bridges to B **by PeerId only** through the node within 5 s; 50 echoes of 1 KiB come back, none lost; B shows the bridge inbound from A. A bridge to a PeerId the node does not know is refused, not timed out. After both close, the node holds no bridge (`/metrics`: `pp_circuit_relay_tunnels`), and a new bridge opens | node old; A old; A and B old |
 | **N1-cold N1 without A's park** | N1's | B parks; A does not: it associates with the node, then nothing keeps its link warm but its circuit requests (pp-cpp-mesh v13.4 holds the link warm while a request waits, each end on its own). Idle 7 s (past Amp's 5 s liveness window), A bridges to B by PeerId only within 5 s; 50 echoes of 1 KiB come back. Idle 7 s again, A bridges to a PeerId the node does not know: `target_not_reserved` arrives after the node's 6 s far-leg wait, not a closed channel. After A closes, the node holds no bridge and B's reservation still | node old; A old |
 | **N2 The relay role: register → receipt → mailbox** | Public node (`pp-node-plus`, relay role on, self-certified with owner O); O's device behind a cone NAT, I's (an invitee) behind a symmetric one, S (a stranger) behind another cone NAT | Each device's `relay_identity` names the relay, its owner O, serves Amp and certifies the PeerId dialled. O registers with a card listing the relay (`owned_relays`): 200 and a receipt of at most 7 days, not past the registration. I without an invite: `invite_required`; with O's invite: 200 and a receipt. I renews: a later receipt, the registration kept to its end. I watches; O sends to I with I's grant: 200, I's watch says `mail` within 2 s, I polls the record (sender O, its size) and acks. The node restarted with its signing key moved aside: I's renew answers `registrar_unavailable` (503), I's poll still answers; key back, restarted: renew 200; registrations and mail kept over both restarts. O revokes I's invite: answered with a receipt revoke; I's renew: `receipt_revoked`; I still collects what was there (collect-only), and a new send to I is refused. `pp_relay_calls_total` moved for each op with its outcome; `pp_relay_registrations` 2 (a revoked invitee stays registered, collect-only) | node old (once a release carries `pp-node-plus`); I old; O old |
-| N3 Media relay | Public node; A, B behind symmetric NATs, C behind a cone NAT; a second node for the move | A quotes a session; A, B and C attach (a seat each) and send a frame every 20 ms: each receives the two others, no gap past 250 ms. B's link `lossy` for 20 s: frames keep arriving (at least 90 %), the data track's repairs answered (`pp_media_relay_data_repairs_total`). B cut for 8 s: A and C never stop hearing each other; B attaches again and hears both within 5 s. A receive-only seat (a viewer) receives and sends nothing. The ninth participant (N₀ = 8) is refused at once. C on a `narrow` link: the call keeps the others' frames flowing. A whole session moved to the second node: every seat on the new node, nobody left on the old | node old; B old |
+| **N3 Media relay** (built: the seats, `lossy`, the cut, the viewer, a vanished seat) | Public node (`pp-node`, media relay on); A, B behind symmetric NATs, C and a viewer V behind cone NATs; later a second node for the move | A quotes the session; A, B and C attach (a seat each, publishing streams 1, 2, 3, each subscribed to the others'), V attaches receive-only; A, B, C send a frame every 20 ms: each hears the two others (at least 90 % of what each sent, no gap past 250 ms), V hears all three and sends nothing (a receive-only seat refuses to), the node holds four seats in one session. B's link `lossy` for 20 s: at least 90 % of each publisher's frames arrive, both ways. B cut for 8 s: A and C never stop hearing each other; B's seat holds (its link is hot: Amp's window is 2.5 × the 20 s hot keepalive) and hears both again within 5 s of the cut's end; B takes its seat again (the old one replaced, not counted twice) and hears both within 5 s, and they hear it. V vanishes (killed, no detach): the node lets its seat go within 55 s. Every seat detached: no seat, no session; `pp_media_relay_*` counted the attaches and forwarded frames. **Later in N3:** the data track's repairs under `lossy` (`pp_media_relay_data_repairs_total`; the client's repair loop first); C on a `narrow` link; the session's seat limit (a serving node seats 32, pp-cpp-mesh's `kMediaRelayServeMaxParticipants`, not a desktop's 8: the 33rd refused at once); a session moved to the second node | node old; B old; B an old seat (pp-cpp-mesh's media relay crossing versions, [below](#versions-meet-nl004)) |
+| **N3-pub `publishers` across versions** | N3's node; A, B behind symmetric NATs, C and a late seat D behind cone NATs | A, B, C attach (streams 1, 2, 3, each subscribed to the others'). A seat whose mesh has `publishers` (v13.5) offers it; the node answers it true, a node before it false, an old seat says nothing of it. Where answered: nobody is told of anyone before a frame; B starts sending and its stream joins at A and C on its first frame (within 2 s), never at B; then A's and C's join; D attaching late is told the full set (1, 2, 3) at once, as joins; B's detach is told as a leave. Where not answered: nothing is ever told. Either way every seat hears the others' frames (at least 90 %), the old seat too. **A vanished seat:** C killed (no detach): the node releases its seat (`pp_media_relay_participants` drops) and, where answered, A and D hear its stream leave, both within 55 s of the kill; the times are kept in `summary.json` (`vanished_c`). This pins today's window, a hot link's dead-peer window (2.5 × Amp's 20 s hot keepalive, about 44–50 s); pp-cpp-mesh's owner plans liveness from traffic flowing (an Amp change), which would shrink it, and the kept times would show it. Nothing is left when the seats go | node old (a); B an old seat (b) |
 | N4 Limits, budgets, admission | N2's, with small settings (`PP_NODE_MAILBOX_MAX_RECORDS=5`, `PP_NODE_CAPACITY_BRIDGES=2`, …) | The sixth record to I: `busy`, accepted again after I clears; 121 sends in a minute from one sender: `rate_limited`; S's eleventh stranger send to I within the hour: `stranger_quota_exceeded`; a record over 128 KiB refused; the node's mailbox budget (`max_total_bytes`) reached: `busy` for everyone; a third bridge: refused while two are open. A node whose deploy profile refuses strangers refuses a stranger's bridge and accepts an allowed one, and its counters say so | — |
 | N5 Discovery | (a) N1's; (b) many /24s: a seed (fixed identity) and 12 DHT nodes (`PP_NODE_CAP_DHT=1`, `PP_NODE_DHT_K=3`) | (a) A holds a stale address for B (an address B no longer has): the direct dial fails within its budget and the bridge by PeerId still lands. (b) The routing tables fill (`dht_stats`), the seed stops, and every node finds every other's record through the DHT (`/dht/find`, behind `PP_NODE_LAB_DHT_FIND`, NL009). Later: the directory, once a node's directory row is a client's path | — |
 | N6 Lifecycle | (a) N1's and N3's at once, plus N2's accounts; (b) home node | (a) Under bridges, seats and watches, `SIGTERM`: an orderly stop within 10 s; restarted on the same folder with the same PeerId, devices bridge, attach and watch again within 10 s, registrations and mail intact; after `SIGKILL` too (the data-folder lock released, the stores open). (b) The home node's router drops its mappings and changes its public address: the node's links come back, `/status` shows the new address, and parked devices are reached through it again | — |
@@ -162,6 +165,24 @@ multi-hop circuit); N1 under `lossy` and `narrow`; a node that serves both a rel
 - **The older client** is built: `git worktree add --detach <tmp> <tag>` at the newest release tag that has
   `src/app/tools/lab-client`, configured with that tag's pins, target `pp-node-lab-client` only. None yet: the client
   arrives with this lab, so its cover starts at the first release after it.
+- **The old seat** (`--old-seat <pp-node-lab-client>`): this commit's client built at an older pp-cpp-mesh tag, a device
+  whose mesh is behind the node's when a pin moves the media relay's wire (`VERSIONS`' `"old-seat"`, e.g.
+  `N3@old-seat-b`). `tools/lab/build_old_seat.sh <mesh tag> <build dir>` clones the tag into the build folder and
+  configures with `-DPP_CPP_MESH_SOURCE_DIR` (every other pin this commit's), target `pp-node-lab-client` only, and
+  prints the binary. The client's source builds at each mesh tag the lab crosses: what a newer mesh adds it reads only
+  where the headers have it (`__has_include`), and the lines it adds are absent from an older seat's answers. Unlike
+  `--old-client` it needs no release of pp-node: the seat is old in its mesh alone.
+- **pp-cpp-mesh v13.5.0's `publishers`** (the media relay tells a seat who publishes in its session, negotiated in the
+  quote as `data` is: a seat offers `publishers`, a relay that reads it answers it and then sends the op; a relay before
+  it answers without the field and sends nothing, and a seat must not wait). Three checks, built as N3-pub and its
+  version runs (results in [CURRENT_STATE.md](CURRENT_STATE.md)): **(a)** v10.1.0's released `pp-node` with seats at
+  v13.5.0: each quote answers `publishers` false and the seats carry on (attach, subscribe, frames forwarded); **(b)**
+  the node at v13.5.0 with a v13.4.0 seat (the old seat) and a v13.5.0 seat in one session: the new seat hears the old
+  seat's stream join on its first frame (a relay learns a publisher from its frames), and the old seat keeps getting the
+  frames it subscribed to; **(c)** node and seats at v13.5.0: each seat learns the session's publishers as they join
+  (the full set at its attach, then each new stream) and leave (a seat detached; a seat lost, after the hot link's
+  window: within 55 s, pinned by N3-pub), never its own. (a) is `N3-pub@old-node` (and `N3@old-node`), (b)
+  `N3-pub@old-seat-b` (and `N3@old-seat-b`), (c) `N3-pub`.
 - **One base image:** a release's binary is built on Ubuntu 24.04 (glibc 2.39, `packaging/pp-node/Dockerfile`), so
   version runs need the container on `ubuntu:24.04`: the hosted runner gives that; elsewhere `LAB_BASE_IMAGE=ubuntu:24.04`
   with this build made for it.

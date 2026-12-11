@@ -29,6 +29,18 @@ rows at the lab.
 - [ ] **6. N3 and N5 (a); retire `docker-compose.hard-lab.yml`.** Media relay (seats, forwarding, `lossy` and
       `narrow` links, a cut and a reattach, a receive-only seat, the seat limit) and a stale address. The chat during
       a call goes on pp-cpp-comms' lab's list. The app's driver drops `--suite hard`, `hard-w2` and `hard-w3`.
+  - [x] **6a. N3's seats:** the client's media commands (`media_quote`, `media_attach`, `media_subscribe`,
+        `media_send`, `media_stop`, `media_stats`, `media_detach`); N3 on the public node with seats behind symmetric
+        and cone NATs: forwarding (counts, gaps), a receive-only seat, B `lossy`, B cut and its seat taken again, a
+        vanished seat let go (within 55 s, today's window, pinned), nothing left when the seats leave. N3 with
+        v10.1.0's `pp-node` too.
+  - [x] **6b. The old seat** (NL004): `--old-seat`, this commit's client at an older pp-cpp-mesh tag
+        (`tools/lab/build_old_seat.sh`); `N3@old-seat-b`.
+  - [x] **6c. pp-cpp-mesh v13.5.0's `publishers` across versions** ([DESIGN § Versions meet](DESIGN.md#versions-meet-nl004)):
+        the pin, the client's `publishers` (where its mesh has them), and the three checks as N3-pub: (a) a released
+        node with new seats, (b) a v13.4.0 seat and a v13.5.0 seat in one session on the new node, (c) the op itself.
+  - [ ] **6d. The rest of N3:** the data track's repairs under `lossy`, `narrow`, the seat limit (32 on a serving
+        node), a session moved to a second node; then N5 (a) and the retirement.
 - [ ] **7. Retire `docker-compose.hard-lab-cgnat.yml`.** Its node rows are N1 and N3 (with N3's second node for the
       session move); COLD-AWAIT, FLIP, PRIVATE, GROUP-MOVE's choice and BROADCAST go on pp-cpp-comms' lab's list (STACK
       and COLD-DIRTY are its C2, UPGRADE the mesh's L4 and L5 and comms' C3). The app's driver drops `--suite hard-w5`;

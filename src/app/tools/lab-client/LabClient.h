@@ -1,15 +1,16 @@
 #pragma once
 
 // pp-node-lab-client's device (tools/lab/README.md; projects/node-lab NL002, NL006): an Amp stack on a real UDP socket,
-// the mesh's circuit client, and the relay protocol's calls over Amp signed under one account. It runs one command at
-// a time, pumping its stack while it waits, and answers each with one JSON line; what happens between commands (a
-// watch's mail, a bridge opened to it) it says as an event line of its own.
+// the mesh's circuit and media relay clients, and the relay protocol's calls over Amp signed under one account. It runs
+// one command at a time, pumping its stack while it waits, and answers each with one JSON line; what happens between
+// commands (a watch's mail, a bridge opened to it, a seat's frames) it says as an event line of its own or counts.
 
 #include "tools/common/AmpPeer.h"
 
 #include "core/crypto/CryptoTypes.h"
 #include "core/crypto/MlDsa.h"
 #include "mesh/l4/circuit/client/CircuitClientCoordinator.h"
+#include "mesh/l4/media_relay/client/MediaRelayClientCoordinator.h"
 
 #include "common/Value.h"
 
@@ -20,6 +21,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace pp::node::lab {
@@ -73,6 +75,7 @@ private:
   struct Outbound;
   struct Inbound;
   struct Watch;
+  struct Media;
   struct CallAnswer {
     bool reached = false; // the relay answered at all
     std::string error;    // why not
@@ -110,6 +113,19 @@ private:
   Object Poll(const Object& command);
   Object Ack(const Object& command);
   Object StartWatch(const Object& command);
+  Object MediaQuote(const Object& command);
+  Object MediaAttach(const Object& command);
+  Object MediaSubscribe(const Object& command);
+  Object MediaSend(const Object& command);
+  Object MediaStop();
+  Object MediaStats();
+  Object MediaDetach();
+
+  /** A quote from `node` for `session`: the quote, or the answer that says why not. */
+  std::variant<mesh::MediaRelayQuote, Object> QuoteFrom(const std::string& event, const std::string& node,
+                                                        const std::string& session, const Object& command);
+  /** Stops the frame thread, if one runs: the frames it sent. */
+  int64_t StopSending();
 
   void ServeEcho();
 
@@ -118,6 +134,9 @@ private:
   bool quit_ = false;
   std::unique_ptr<tools::AmpPeer> peer_;
   std::unique_ptr<mesh::CircuitClientCoordinator> circuit_;
+  std::unique_ptr<mesh::MediaRelayClientCoordinator> media_;
+  /** This device's seat on a node's media relay (one at a time, as a device holds one), and what it heard. */
+  std::shared_ptr<Media> seat_;
   std::optional<LabAccount> account_;
   /** The addresses given per PeerId (`endpoint`, `--seed`): every one is registered. */
   std::map<std::string, std::vector<std::string>> endpoints_;
