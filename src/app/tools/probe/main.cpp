@@ -1,7 +1,5 @@
 #include "amp/L1/Clock.h"
-#include "amp/L1/OsUdpDatagramIo.h"
 #include "amp/L1/Types.h"
-#include "core/crypto/MlDsa.h"
 #include "mesh/l4/shared/ProductChannelPolicies.h"
 #include "amp/L3/ChannelSession.h"
 #include "amp/link/AdpMultiaddr.h"
@@ -10,10 +8,9 @@
 #include "mesh/l4/media_relay/client/MediaRelayClientCoordinator.h"
 #include "mesh/l4/circuit/client/CircuitClientCoordinator.h"
 #include "mesh/l4/media_relay/MediaRelayTypes.h"
-#include "amp/link/PeerId.h"
-#include "crypto/PeerId.h"
 
 #include "common/Logger.h"
+#include "tools/common/AmpPeer.h"
 
 #include <algorithm>
 #include <atomic>
@@ -35,6 +32,13 @@
 #include <vector>
 
 namespace {
+
+using pp::node::tools::AmpPeer;
+using pp::node::tools::AsyncWait;
+using pp::node::tools::MakeAmpPeer;
+using pp::node::tools::PumpPeers;
+using pp::node::tools::PumpUntil;
+using pp::node::tools::WhyNot;
 
 constexpr const char* kProbeBridgeProtocol = "/test/node-probe-bridge/1.0.0";
 
@@ -207,101 +211,6 @@ std::string RewriteListenHost(std::string multiaddr, const std::string& host) {
   return multiaddr;
 }
 
-/**
- * A probe peer is a client of the node, as a device is: Amp's default budgets (on since pp-cpp-amp v8, the desktop
- * preset) guard what it receives, as they do a device's. What it hammers is the node, whose serving-node budgets are
- * the node's own; nothing a probe takes in (the node's channels to it, one per bridge or attach) nears its own.
- */
-pp::amp::PeerLinkConfig MakeProbeLinkConfig() {
-  pp::amp::PeerLinkConfig config;
-  config.peer_id_from_identity = pp::amp::PeerIdFromIdentityKey;
-  return config;
-}
-
-struct AmpPeer {
-  std::shared_ptr<pp::adp::WallClock> clock;
-  std::unique_ptr<pp::amp::AmpStack> stack;
-  std::string peer_id;
-  std::string listen_ma;
-
-  void Pump() {
-    if (stack) {
-      stack->Pump();
-      stack->Tick();
-    }
-  }
-
-  /** Amp's supported surface (docs/HOST_API.md in pp-cpp-amp): no link manager, link or mux. */
-  pp::amp::AmpRuntime& Runtime() { return stack->Runtime(); }
-};
-
-void PumpPeers(const std::vector<AmpPeer*>& peers) {
-  for (auto* p : peers) {
-    if (p) {
-      p->Pump();
-    }
-  }
-}
-
-template <typename Pred>
-bool PumpUntil(const std::vector<AmpPeer*>& peers, Pred&& done, const int timeout_ms) {
-  const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
-  while (std::chrono::steady_clock::now() < deadline) {
-    if (done()) {
-      return true;
-    }
-    PumpPeers(peers);
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
-  }
-  return done();
-}
-
-pp::Roe<std::unique_ptr<AmpPeer>> MakeAmpPeer(const pp::adp::IpEndpoint& bind_ep, const bool accept_inbound) {
-  auto keys = pp::crypto::MlDsa::GenerateKeyPair();
-  if (!keys) {
-    return keys.error();
-  }
-  auto peer_id = pp::crypto::PeerIdFromMlDsaPublicKey(keys->public_key);
-  if (!peer_id) {
-    return peer_id.error();
-  }
-
-  auto bound = pp::adp::OsUdpDatagramIo::Bind(bind_ep);
-  if (!bound) {
-    return bound.error();
-  }
-
-  auto peer = std::make_unique<AmpPeer>();
-  peer->clock = std::make_shared<pp::adp::WallClock>();
-  peer->peer_id = *peer_id;
-
-  pp::amp::MshIdentity identity;
-  identity.ml_dsa_secret_key = std::move(keys->secret_key);
-  identity.ml_dsa_public_key = std::move(keys->public_key);
-
-  pp::amp::AmpStack::Config cfg;
-  cfg.identity = std::move(identity);
-  cfg.local_peer_id = peer->peer_id;
-  cfg.link_config = MakeProbeLinkConfig();
-
-  std::shared_ptr<pp::adp::DatagramIo> io = std::move(*bound);
-  auto stack = pp::amp::AmpStack::Create(std::move(io), peer->clock, std::move(cfg));
-  if (!stack) {
-    return stack.error();
-  }
-  peer->stack = std::move(*stack);
-  peer->stack->Start();
-  peer->Runtime().SetAcceptInbound(accept_inbound);
-
-  auto listen = pp::amp::FormatAdpMultiaddr(peer->stack->LocalEndpoint(), peer->peer_id);
-  if (!listen) {
-    return listen.error();
-  }
-  peer->listen_ma = *listen;
-  peer->Runtime().SetLocalListenMultiaddrs({peer->listen_ma});
-  return peer;
-}
-
 pp::Roe<std::unique_ptr<AmpPeer>> MakeLanClient() {
   // Bind all interfaces so Docker/netns peers can dial / be dialed on bridge IPs.
   return MakeAmpPeer(pp::adp::IpEndpoint::V4(0, 0, 0, 0, 0), false);
@@ -330,55 +239,6 @@ bool ReadTargetFile(const std::string& path, std::string& peer_id, std::string& 
   }
   return !peer_id.empty() && !multiaddr.empty();
 }
-
-/** The failure type a mesh completion carries for `Result` (docs/ERRORS.md in pp-cpp-mesh). */
-template <typename Result>
-struct WaitFailure {
-  using type = pp::Error;
-};
-template <>
-struct WaitFailure<pp::mesh::CircuitTunnelBridgeResult> {
-  using type = pp::mesh::CircuitClientCoordinator::Failure;
-};
-template <>
-struct WaitFailure<pp::mesh::MediaRelayQuote> {
-  using type = pp::mesh::MediaRelayFailure;
-};
-template <>
-struct WaitFailure<pp::mesh::MediaRelayAttachResult> {
-  using type = pp::mesh::MediaRelayFailure;
-};
-
-/** Why a completion is not a success: its failure, or none at all yet. */
-template <typename T, typename E>
-std::string WhyNot(const pp::ResultOrError<T, E>& result) {
-  return result ? std::string("no answer") : result.error().message;
-}
-
-template <typename Result>
-struct AsyncWait {
-  using Failure = typename WaitFailure<Result>::type;
-  using RoeT = pp::ResultOrError<Result, Failure>;
-  std::atomic<bool> done{false};
-  RoeT result = Pending();
-
-  static Failure Pending() {
-    Failure pending;
-    pending.message = "pending";
-    return pending;
-  }
-
-  std::function<void(RoeT)> Fn() {
-    return [this](RoeT r) {
-      result = std::move(r);
-      done.store(true, std::memory_order_release);
-    };
-  }
-
-  bool PumpUntilDone(const std::vector<AmpPeer*>& peers, const int timeout_ms = 10000) {
-    return PumpUntil(peers, [this] { return done.load(std::memory_order_acquire); }, timeout_ms);
-  }
-};
 
 void ArmProbeBridgeTarget(AmpPeer& target, std::mutex& mu, bool& got, std::vector<uint8_t>& payload,
                           std::vector<std::shared_ptr<pp::amp::ChannelSession>>& keep_alive) {

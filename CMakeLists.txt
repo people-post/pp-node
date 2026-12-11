@@ -25,6 +25,8 @@ set(PP_RELEASE_VERSION "" CACHE STRING "Full release version (e.g. 10.1.0-rc.1);
 
 project(pp-node VERSION ${PP_VERSION} LANGUAGES CXX C)
 option(PP_NODE_BUILD_APPS "The pp-node binaries; OFF: the capabilities and their tests only" ON)
+# On in this repository's own build, off when another project adds pp-node (pp-specs CS014, proposed).
+option(PP_NODE_BUILD_LAB "The node lab's client, pp-node-lab-client (tools/lab/README.md)" ${PROJECT_IS_TOP_LEVEL})
 if(CMAKE_SYSTEM_NAME MATCHES "iOS|Android" OR (WIN32 AND PP_NODE_BUILD_APPS))
   message(FATAL_ERROR "pp-node builds on Linux and macOS (on Windows its capabilities only: -DPP_NODE_BUILD_APPS=OFF)")
 endif()
