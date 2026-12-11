@@ -55,7 +55,7 @@ jobs:
 
       - name: Build pp-node, pp-node-plus and the lab client
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPP_BUILD_TESTS=OFF -DPP_NODE_BUILD_LAB=ON
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPP_NODE_BUILD_TESTS=OFF -DPP_NODE_BUILD_LAB=ON
           cmake --build build --target pp-node pp-node-plus pp-node-lab-client
 
       - name: The released node
@@ -109,7 +109,7 @@ jobs:
           fi
           git worktree add --detach "${RUNNER_TEMP}/old" "$tag"
           cmake -S "${RUNNER_TEMP}/old" -B "${RUNNER_TEMP}/old-build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DPP_BUILD_TESTS=OFF -DPP_NODE_BUILD_LAB=ON
+            -DPP_NODE_BUILD_TESTS=OFF -DPP_NODE_BUILD_LAB=ON
           cmake --build "${RUNNER_TEMP}/old-build" --target pp-node-lab-client
           echo "client=${RUNNER_TEMP}/old-build/src/app/node/pp-node-lab-client" >> "$GITHUB_OUTPUT"
           echo "Version runs against the client of $tag."

@@ -12,6 +12,6 @@ pp_node_add_library(pp_node_hosting
     pp_core_people
     pp_core_runtime)
 
-if(PP_BUILD_TESTS)
+if(PP_NODE_BUILD_TESTS)
   pp_add_test_subdirectory(tests)
 endif()

@@ -16,10 +16,8 @@ if(NOT PP_WITH_LEDGER OR TARGET pp_server)
   return()
 endif()
 
-# pp-ledger's own apps, HTTP server and tests build in its repo.
-set(PP_LEDGER_BUILD_APPS OFF CACHE BOOL "Build pp-ledger's apps" FORCE)
-set(PP_LEDGER_BUILD_HTTP OFF CACHE BOOL "Build pp-ledger's HTTP API server" FORCE)
-set(PP_LEDGER_BUILD_TESTS OFF CACHE BOOL "Build pp-ledger's tests" FORCE)
+# pp-ledger's own apps, HTTP server and tests build in its repo: each is off when another project adds it (its defaults;
+# pp-specs cpp-source-layout CS014).
 # Its -Werror follows ours, as pp-cpp-mesh's (cmake/PpCppMesh.cmake). A pp-ledger release before the switch ignores it.
 set(PP_LEDGER_WARNINGS_AS_ERRORS ${PP_WARNINGS_AS_ERRORS})
 

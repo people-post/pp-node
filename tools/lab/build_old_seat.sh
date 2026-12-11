@@ -23,7 +23,7 @@ if [ ! -d "${mesh}" ]; then
   git clone --quiet --depth 1 --branch "${tag}" \
     "${PP_CPP_MESH_REPOSITORY:-https://github.com/people-post/pp-cpp-mesh.git}" "${mesh}" >&2
 fi
-cmake -S "${repo}" -B "${dir}" -G Ninja -DCMAKE_BUILD_TYPE=Release -DPP_BUILD_TESTS=OFF -DPP_NODE_BUILD_LAB=ON \
+cmake -S "${repo}" -B "${dir}" -G Ninja -DCMAKE_BUILD_TYPE=Release -DPP_NODE_BUILD_TESTS=OFF -DPP_NODE_BUILD_LAB=ON \
   -DPP_CPP_MESH_SOURCE_DIR="${mesh}" "$@" >&2
 cmake --build "${dir}" --target pp-node-lab-client >&2
 echo "$(cd "${dir}" && pwd)/src/app/node/pp-node-lab-client"

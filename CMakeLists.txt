@@ -15,32 +15,74 @@
 cmake_minimum_required(VERSION 3.24)
 
 get_filename_component(_pp_root "${CMAKE_CURRENT_SOURCE_DIR}" ABSOLUTE)
-list(APPEND CMAKE_MODULE_PATH "${_pp_root}/cmake")
+# Ahead of a consumer's own modules: a project that adds pp-node may have modules of the same names (PpCore, PpPins).
+list(PREPEND CMAKE_MODULE_PATH "${_pp_root}/cmake")
 include(CompilerCache)
-pp_configure_compiler_cache()
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR) # the top-level project (PROJECT_IS_TOP_LEVEL, before project())
+  # The compiler cache is the top-level project's (pp-specs cpp-source-layout CS013): a project that adds pp-node keeps
+  # its own.
+  pp_configure_compiler_cache()
+  # The old names of pp-node's own settings (CS011 as amended, CS018), read for one release (10.2) and then ignored:
+  # one given (on the command line or left in the cache) is copied to its new name, with a deprecation message, and
+  # dropped from the cache. Only at the top level: inside another project PP_VERSION and the rest are that project's.
+  foreach(_pp_rename PP_VERSION:PP_NODE_VERSION PP_RELEASE_VERSION:PP_NODE_RELEASE_VERSION
+                     PP_BUILD_TESTS:PP_NODE_BUILD_TESTS)
+    string(REPLACE ":" ";" _pp_rename "${_pp_rename}")
+    list(GET _pp_rename 0 _pp_old)
+    list(GET _pp_rename 1 _pp_new)
+    if(DEFINED CACHE{${_pp_old}})
+      message(DEPRECATION "pp-node: ${_pp_old} is now ${_pp_new} (pp-specs cpp-source-layout CS018); "
+                          "${_pp_old}=${${_pp_old}} is read as ${_pp_new} in 10.2 only. Pass -D${_pp_new} instead.")
+      get_property(_pp_type CACHE ${_pp_old} PROPERTY TYPE)
+      if(_pp_type STREQUAL "UNINITIALIZED")
+        set(_pp_type STRING)
+      endif()
+      set(${_pp_new} "${${_pp_old}}" CACHE ${_pp_type} "" FORCE)
+      unset(${_pp_old} CACHE)
+    endif()
+  endforeach()
+endif()
 
-# A release passes both from its tag (release.yml); a development build is this line's.
-set(PP_VERSION "10.2.0" CACHE STRING "Numeric pp-node version for CMake project()")
-set(PP_RELEASE_VERSION "" CACHE STRING "Full release version (e.g. 10.1.0-rc.1); empty: PP_VERSION")
+# pp-node's own version (CS018). A release passes both from its tag (release.yml); a development build is this line's.
+set(PP_NODE_VERSION "10.2.0" CACHE STRING "Numeric pp-node version for CMake project()")
+set(PP_NODE_RELEASE_VERSION "" CACHE STRING "Full release version (e.g. 10.1.0-rc.1); empty: PP_NODE_VERSION")
 
-project(pp-node VERSION ${PP_VERSION} LANGUAGES CXX C)
+project(pp-node VERSION ${PP_NODE_VERSION} LANGUAGES CXX C)
 # pp-node's own default build type (Release, on a single-config generator, when none is given), set here rather than
-# relying on pp-cpp-core's root to force it (cpp-source-layout CS018). Only at the top level: a project that adds pp-node
-# keeps its own.
+# relying on pp-cpp-core's root to force it (CS018). Only at the top level: a project that adds pp-node keeps its own.
 if(PROJECT_IS_TOP_LEVEL AND NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
-option(PP_NODE_BUILD_APPS "The pp-node binaries; OFF: the capabilities and their tests only" ON)
-# On in this repository's own build, off when another project adds pp-node (pp-specs CS014, proposed).
+# What only this repository's own build needs is on at the top level and off when another project adds pp-node
+# (CS013, CS014): the binaries (which go to a fixed place in the build folder, build/src/app/node, where the scripts and
+# labs look), the tests and the lab's client. Such a project adds pp-node for its libraries (PP_CAPABILITIES).
+option(PP_NODE_BUILD_APPS "The pp-node binaries; OFF: the capabilities (and their tests) only" ${PROJECT_IS_TOP_LEVEL})
+option(PP_NODE_BUILD_TESTS "pp-node's tests (with pp-cpp-core's capabilities' own, at core's pin)" ${PROJECT_IS_TOP_LEVEL})
 option(PP_NODE_BUILD_LAB "The node lab's client, pp-node-lab-client (tools/lab/README.md)" ${PROJECT_IS_TOP_LEVEL})
 if(CMAKE_SYSTEM_NAME MATCHES "iOS|Android" OR (WIN32 AND PP_NODE_BUILD_APPS))
   message(FATAL_ERROR "pp-node builds on Linux and macOS (on Windows its capabilities only: -DPP_NODE_BUILD_APPS=OFF)")
 endif()
 
-set(PP_HEADLESS ON CACHE BOOL "Headless: pp-node draws nothing" FORCE)
+# Headless: pp-node draws nothing. PP_HEADLESS is the whole build's setting (CS018): the default here, at the top level,
+# and checked, not forced, where the binaries need it.
+if(PROJECT_IS_TOP_LEVEL)
+  set(PP_HEADLESS ON CACHE BOOL "Headless: pp-node draws nothing")
+endif()
+if(PP_NODE_BUILD_APPS AND DEFINED PP_HEADLESS AND NOT PP_HEADLESS)
+  message(FATAL_ERROR "pp-node's binaries are headless: PP_HEADLESS=OFF builds only its capabilities "
+                      "(-DPP_NODE_BUILD_APPS=OFF)")
+endif()
+# pp-cpp-core reads the shared names (its cmake/PpCapabilitiesRoot.cmake, at core's pin): the app's version, which its
+# product capability names, and whether its capabilities' tests and test helpers come in. Plain variables in this
+# directory: as the top-level project pp-node is the app; inside another project, a version that project set stays.
+if(PROJECT_IS_TOP_LEVEL OR NOT DEFINED PP_VERSION)
+  set(PP_VERSION "${PP_NODE_VERSION}")
+  set(PP_RELEASE_VERSION "${PP_NODE_RELEASE_VERSION}")
+endif()
+set(PP_BUILD_TESTS ${PP_NODE_BUILD_TESTS})
 set(PP_APP_ROOT "${_pp_root}") # pp-node's relay certificates (config/relay-certs) and its commit
 set(PP_CAPABILITIES_DEFAULT "product;node;relay;mailbox;ledger")
-include(PpPins)
+include("${_pp_root}/cmake/PpPins.cmake") # by path: a consumer's own PpPins is not this one
 include(PpCore) # pp-cpp-core: base, product, people, net and cmake/PpCapabilitiesRoot.cmake
 include(PpNodeCapabilities)
 include(PpCapabilitiesRoot)
@@ -69,5 +111,5 @@ foreach(_pp_capability node relay mailbox ledger)
 endforeach()
 
 if(PP_NODE_BUILD_APPS)
-  add_subdirectory(src/app ${CMAKE_BINARY_DIR}/src/app/node)
+  add_subdirectory(src/app ${CMAKE_CURRENT_BINARY_DIR}/src/app/node)
 endif()

@@ -1,7 +1,8 @@
 # The node's lab / smoke tools (not shipped in the node image). Their binaries land in the pp-node build dir (scripts and
 # the hard lab mount it as /probes). The app's probes (pp-app-probe, pp-call-probe) are in src/app/probes.
 include(PpCoreWarnings)
-set(_pp_node_tools_out "${CMAKE_BINARY_DIR}/src/app/node")
+# Beside the node binaries: src/app's binary folder (build/src/app/node at the top level).
+get_filename_component(_pp_node_tools_out "${CMAKE_CURRENT_BINARY_DIR}/.." ABSOLUTE)
 
 # Amp thin-client probes — ephemeral AmpStack, no Libp2pHost.
 set(_pp_probe_libs

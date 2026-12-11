@@ -12,6 +12,6 @@ pp_node_add_library(pp_node_ledger
 target_link_libraries(pp_node_ledger PRIVATE pp_server)
 target_compile_definitions(pp_node_ledger PUBLIC PP_NODE_HAS_LEDGER)
 
-if(PP_BUILD_TESTS)
+if(PP_NODE_BUILD_TESTS)
   pp_add_test_subdirectory(tests)
 endif()

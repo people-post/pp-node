@@ -66,7 +66,7 @@ install(TARGETS pp-node RUNTIME DESTINATION bin)
 # probes (pp-app-probe, pp-call-probe) are the app's, in src/app/probes.
 add_subdirectory(tools)
 
-if(PP_BUILD_TESTS)
+if(PP_NODE_BUILD_TESTS)
   add_executable(pp_node_test
 tests/status_http_protocol_test.cpp
 tests/node_config_test.cpp

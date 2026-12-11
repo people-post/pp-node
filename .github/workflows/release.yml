@@ -7,7 +7,7 @@ name: release
 #   ghcr.io/<owner>/pp-node:X.Y.Z-rc.<n> and a GitHub prerelease with the tarball.
 # - vX.Y.Z on the same commit as a candidate: the release. Nothing is rebuilt: the candidate's image gets the
 #   X.Y.Z / vX.Y.Z (and, for the newest release, latest) tags and the GitHub release gets its tarball.
-# - Run workflow (by hand) on a commit on main: an internal build, image X.Y.Z-dev.<sha> (X.Y.Z: PP_VERSION in CMakeLists.txt); tagged
+# - Run workflow (by hand) on a commit on main: an internal build, image X.Y.Z-dev.<sha> (X.Y.Z: PP_NODE_VERSION in CMakeLists.txt); tagged
 #   node-internal/<YYYY-MM-DD>.<n> after it passes. Not a release.
 # - vX.Y.Z-dev.<n> on main: a pin for the app between releases. Not a release: this workflow never runs on it.
 # The guard refuses every other tag, tags whose commit is not on release/X.Y, and internal builds off main.
@@ -73,9 +73,9 @@ jobs:
               exit 1
             fi
             kind="internal"
-            project_version="$(sed -nE 's/^set\(PP_VERSION "([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' CMakeLists.txt)"
+            project_version="$(sed -nE 's/^set\(PP_NODE_VERSION "([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' CMakeLists.txt)"
             if [[ -z "$project_version" ]]; then
-              echo "::error::PP_VERSION not found in CMakeLists.txt."
+              echo "::error::PP_NODE_VERSION not found in CMakeLists.txt."
               exit 1
             fi
             release_version="${project_version}-dev.$(git rev-parse --short=8 HEAD)"
@@ -200,8 +200,8 @@ jobs:
 
       - name: Build and package pp-node
         env:
-          PP_VERSION: ${{ needs.guard.outputs.project_version }}
-          PP_RELEASE_VERSION: ${{ needs.guard.outputs.release_version }}
+          PP_NODE_VERSION: ${{ needs.guard.outputs.project_version }}
+          PP_NODE_RELEASE_VERSION: ${{ needs.guard.outputs.release_version }}
           # The backend origin is compiled in (no built-in default since the per-backend profiles):
           # a node's registration / directory URLs derive from it.
           PP_API_URL_PROD: ${{ secrets.PP_API_URL_PROD }}

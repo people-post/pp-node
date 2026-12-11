@@ -377,10 +377,10 @@ jobs:
         run: |
           # name and arguments; the libraries are fetched once, into one folder all modes share.
           modes=(
-            "the node, tests:-DPP_BUILD_TESTS=ON"
-            "the node, no tests (its packaging):-DPP_BUILD_TESTS=OFF"
-            "the libraries alone, tests:-DPP_NODE_BUILD_APPS=OFF -DPP_BUILD_TESTS=ON"
-            "the libraries alone, no tests:-DPP_NODE_BUILD_APPS=OFF -DPP_BUILD_TESTS=OFF"
+            "the node, tests:-DPP_NODE_BUILD_TESTS=ON"
+            "the node, no tests (its packaging):-DPP_NODE_BUILD_TESTS=OFF"
+            "the libraries alone, tests:-DPP_NODE_BUILD_APPS=OFF -DPP_NODE_BUILD_TESTS=ON"
+            "the libraries alone, no tests:-DPP_NODE_BUILD_APPS=OFF -DPP_NODE_BUILD_TESTS=OFF"
           )
           failed=0
           for i in "${!modes[@]}"; do
