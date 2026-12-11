@@ -19,6 +19,7 @@
 #include "core/people/RelayGrantSigner.h"
 #include "core/types/ProtocolIds.h"
 #include "crypto/PeerId.h"
+#include "mesh/l4/shared/MediaFrame.h"
 #include "mesh/l4/shared/ProductChannelPolicies.h"
 
 #include "common/ExtArea.h"
@@ -27,9 +28,11 @@
 #include <sodium.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <iostream>
+#include <mutex>
 #include <thread>
 #include <utility>
 
@@ -52,6 +55,9 @@ constexpr int kParkHoldMs = 30000;
 constexpr auto kParkRenewEvery = std::chrono::seconds(10);
 /** A bridge's first frame names the dialer, so the device it reaches can say whom it serves. */
 constexpr char kHelloPrefix[] = "hello:";
+/** A seat's frames: audio (channel 0, forwarded as they come), an Opus frame's size, every 20 ms unless told. */
+constexpr uint16_t kMediaChannel = 0;
+constexpr int kMediaFrameBytes = 120;
 
 int64_t NowMs() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
@@ -120,6 +126,61 @@ const char* CircuitErrName(const mesh::CircuitTunnelErr err) {
       break;
   }
   return "generic";
+}
+
+/** A media relay failure's code (snake case, as the circuit's). */
+const char* MediaErrName(const mesh::MediaRelayErr err) {
+  switch (err) {
+    case mesh::MediaRelayErr::Ok:
+      return "ok";
+    case mesh::MediaRelayErr::NotStarted:
+      return "not_started";
+    case mesh::MediaRelayErr::BadRequest:
+      return "bad_request";
+    case mesh::MediaRelayErr::HopNoEndpoint:
+      return "hop_no_endpoint";
+    case mesh::MediaRelayErr::LinkFailed:
+      return "link_failed";
+    case mesh::MediaRelayErr::ChannelFailed:
+      return "channel_failed";
+    case mesh::MediaRelayErr::Timeout:
+      return "timeout";
+    case mesh::MediaRelayErr::Closed:
+      return "closed";
+    case mesh::MediaRelayErr::Aborted:
+      return "aborted";
+    case mesh::MediaRelayErr::BadReply:
+      return "bad_reply";
+    case mesh::MediaRelayErr::NotAttached:
+      return "not_attached";
+    case mesh::MediaRelayErr::HopBusy:
+      return "hop_busy";
+    case mesh::MediaRelayErr::HopRefused:
+      return "hop_refused";
+    case mesh::MediaRelayErr::AuthFailed:
+      return "auth_failed";
+    case mesh::MediaRelayErr::UnknownQuote:
+      return "unknown_quote";
+    case mesh::MediaRelayErr::QuoteDeclined:
+      return "quote_declined";
+    case mesh::MediaRelayErr::VersionMismatch:
+      return "version_mismatch";
+    case mesh::MediaRelayErr::Generic:
+      break;
+  }
+  return "generic";
+}
+
+const char* MediaLossName(const mesh::MediaRelayClientLoss loss) {
+  switch (loss) {
+    case mesh::MediaRelayClientLoss::TransportLost:
+      return "transport_lost";
+    case mesh::MediaRelayClientLoss::Replaced:
+      return "replaced";
+    case mesh::MediaRelayClientLoss::Detached:
+      break;
+  }
+  return "detached";
 }
 
 const char* PathKindName(const pp::amp::LinkPathKind kind) {
@@ -228,6 +289,58 @@ struct LabClient::Watch {
   bool closed = false;
 };
 
+/**
+ * The seat (`media_attach`): where, as what, and what it heard and sent. Its frames and its end are told on the io lane
+ * (this device's pumping thread), its frames are sent from a thread of its own (`media_send`), so all of it is under
+ * `mu` or atomic. It outlives each attach: a reattach goes on counting the same streams.
+ */
+struct LabClient::Media {
+  struct Rx {
+    int64_t frames = 0;     // since the last media_stats
+    int64_t max_gap_ms = 0; // the longest wait between two of its frames, since the last media_stats
+    int64_t lost = 0;       // seqs skipped and never late (frames lost on the way), since the last media_stats
+    int64_t heard_ms = -1;  // from the last attach to its first frame after it
+    std::optional<std::chrono::steady_clock::time_point> last;
+    uint32_t last_seq = 0;
+  };
+  std::mutex mu;
+  std::string node;
+  std::string session;
+  bool receive_only = false;
+  std::chrono::steady_clock::time_point attached_at;
+  std::map<uint32_t, Rx> rx;
+  /** Why the seat ended other than by media_detach (transport_lost, replaced); empty while it holds. */
+  std::string ended;
+  /** The stream this seat publishes on. */
+  std::atomic<uint32_t> stream{0};
+  std::thread sender;
+  std::atomic<bool> stop{false};
+  std::atomic<uint32_t> seq{0};
+  std::atomic<int64_t> sent{0};
+  int64_t sent_reported = 0;
+
+  void Heard(const mesh::MediaDataFrame& frame) {
+    const auto now = std::chrono::steady_clock::now();
+    const std::lock_guard<std::mutex> lock(mu);
+    Rx& r = rx[frame.stream_id];
+    if (r.last) {
+      r.max_gap_ms =
+          std::max<int64_t>(r.max_gap_ms, std::chrono::duration_cast<std::chrono::milliseconds>(now - *r.last).count());
+      if (frame.seq > r.last_seq + 1) {
+        r.lost += frame.seq - r.last_seq - 1;
+      } else if (frame.seq < r.last_seq && r.lost > 0) {
+        --r.lost; // a late frame, counted lost when the one after it came
+      }
+    }
+    if (r.heard_ms < 0) {
+      r.heard_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - attached_at).count();
+    }
+    r.last = now;
+    r.last_seq = std::max(r.last_seq, frame.seq);
+    ++r.frames;
+  }
+};
+
 LabClient::LabClient(Options options, Emit emit) : options_(std::move(options)), emit_(std::move(emit)) {}
 
 LabClient::~LabClient() {
@@ -252,6 +365,15 @@ Object LabClient::Start() {
   peer_ = std::move(*peer);
   circuit_ = std::make_unique<mesh::CircuitClientCoordinator>(peer_->Runtime());
   circuit_->Start();
+  media_ = std::make_unique<mesh::MediaRelayClientCoordinator>(peer_->Runtime());
+  media_->Start();
+  seat_ = std::make_shared<Media>();
+  media_->AddClientTransportLostObserver([weak = std::weak_ptr<Media>(seat_)](mesh::MediaRelayClientLoss loss) {
+    if (const auto seat = weak.lock(); seat && loss != mesh::MediaRelayClientLoss::Detached) {
+      const std::lock_guard<std::mutex> lock(seat->mu);
+      seat->ended = MediaLossName(loss);
+    }
+  });
   ServeEcho();
   for (const std::string& seed_ma : options_.seeds) {
     Object endpoint;
@@ -274,6 +396,12 @@ Object LabClient::Start() {
 }
 
 void LabClient::Stop() {
+  if (media_) {
+    StopSending();
+    media_->Detach();
+    media_->Stop();
+    media_.reset();
+  }
   if (circuit_) {
     circuit_->Stop();
     circuit_.reset();
@@ -488,6 +616,27 @@ Object LabClient::Handle(const Object& command) {
   }
   if (name == "watch") {
     return StartWatch(command);
+  }
+  if (name == "media_quote") {
+    return MediaQuote(command);
+  }
+  if (name == "media_attach") {
+    return MediaAttach(command);
+  }
+  if (name == "media_subscribe") {
+    return MediaSubscribe(command);
+  }
+  if (name == "media_send") {
+    return MediaSend(command);
+  }
+  if (name == "media_stop") {
+    return MediaStop();
+  }
+  if (name == "media_stats") {
+    return MediaStats();
+  }
+  if (name == "media_detach") {
+    return MediaDetach();
   }
   // A newer lab's command (NL004): said, not ignored.
   return Fail(name.empty() ? "error" : name, "unknown command");
@@ -1172,6 +1321,265 @@ Object LabClient::StartWatch(const Object& command) {
   Object o = Event("watch");
   o.set("ok", true);
   o.set("ms", ElapsedMs(began));
+  return o;
+}
+
+// --- The media relay's seat ---------------------------------------------------------------------------------------
+
+std::variant<mesh::MediaRelayQuote, Object> LabClient::QuoteFrom(const std::string& event, const std::string& node,
+                                                                 const std::string& session, const Object& command) {
+  mesh::MediaRelayQuoteRequest request;
+  request.session_id = session;
+  request.participants = Int(command, "participants", 3);
+  request.data = command.getIf<bool>("data").value_or(false);
+  if (command.getIf<bool>("receive_only").value_or(false)) {
+    request.video_levels.clear(); // a viewer offers no level to publish
+  }
+  const int timeout_ms = Int(command, "timeout_ms", 8000);
+  tools::AsyncWait<mesh::MediaRelayQuote> wait;
+  if (!media_->StartQuote(node, request, wait.Fn(), timeout_ms)) {
+    return Fail(event, "quote: not started");
+  }
+  if (!Until([&] { return wait.done.load(); }, timeout_ms + 2000)) {
+    Object o = Fail(event, "quote: no answer");
+    o.set("code", "timeout"); // this client's own wait, past the quote's
+    return o;
+  }
+  if (!wait.result) {
+    Object o = Fail(event, "quote: " + wait.result.error().message);
+    o.set("code", MediaErrName(wait.result.error().GetCode()));
+    return o;
+  }
+  if (!wait.result->ok) {
+    Object o = Fail(event, "quote: " + wait.result->error);
+    o.set("code", "refused");
+    return o;
+  }
+  return *wait.result;
+}
+
+Object LabClient::MediaQuote(const Object& command) {
+  const std::string node = Text(command, "node");
+  if (node.empty()) {
+    return Fail("media_quote", "node is needed");
+  }
+  std::string session = Text(command, "session");
+  if (session.empty()) {
+    session = "lab-" + peer_->peer_id.substr(peer_->peer_id.size() > 8 ? peer_->peer_id.size() - 8 : 0);
+  }
+  const auto began = std::chrono::steady_clock::now();
+  auto quote = QuoteFrom("media_quote", node, session, command);
+  if (auto* refused = std::get_if<Object>(&quote)) {
+    refused->set("ms", ElapsedMs(began));
+    return *refused;
+  }
+  const auto& q = std::get<mesh::MediaRelayQuote>(quote);
+  std::vector<Value> levels;
+  for (const uint8_t level : q.video_levels) {
+    levels.emplace_back(static_cast<int64_t>(level));
+  }
+  Object o = Event("media_quote");
+  o.set("ok", true);
+  o.set("session", session);
+  o.set("quote", q.quote_id);
+  o.set("data", q.data);
+  o.set("video_levels", Object::array(std::move(levels)));
+  o.set("mode", q.pricing_mode);
+  o.set("ms", ElapsedMs(began));
+  return o;
+}
+
+Object LabClient::MediaAttach(const Object& command) {
+  const std::string node = Text(command, "node");
+  const std::string session = Text(command, "session");
+  if (node.empty() || session.empty()) {
+    return Fail("media_attach", "node and session are needed");
+  }
+  const int timeout_ms = Int(command, "timeout_ms", 8000);
+  const auto began = std::chrono::steady_clock::now();
+  // A device quotes before it takes its seat, as an app does; `quote` takes one asked for already.
+  std::string quote_id = Text(command, "quote");
+  if (quote_id.empty()) {
+    auto quote = QuoteFrom("media_attach", node, session, command);
+    if (auto* refused = std::get_if<Object>(&quote)) {
+      refused->set("ms", ElapsedMs(began));
+      return *refused;
+    }
+    quote_id = std::get<mesh::MediaRelayQuote>(quote).quote_id;
+  }
+  {
+    const std::lock_guard<std::mutex> lock(seat_->mu);
+    seat_->node = node;
+    seat_->session = session;
+    seat_->receive_only = command.getIf<bool>("receive_only").value_or(false);
+    seat_->attached_at = std::chrono::steady_clock::now();
+    for (auto& [stream, rx] : seat_->rx) {
+      rx.heard_ms = -1;
+    }
+  }
+  seat_->stream.store(static_cast<uint32_t>(Int(command, "stream", 0)));
+  tools::AsyncWait<mesh::MediaRelayAttachResult> wait;
+  // The relay's auth stub takes the session id (MediaRelayAuthStubOk).
+  if (!media_->StartAttach(
+          node, quote_id, session, session,
+          [weak = std::weak_ptr<Media>(seat_)](mesh::MediaDataFrame frame) {
+            if (const auto seat = weak.lock()) {
+              seat->Heard(frame);
+            }
+          },
+          wait.Fn(), timeout_ms)) {
+    return Fail("media_attach", "attach: not started");
+  }
+  if (!Until([&] { return wait.done.load(); }, timeout_ms + 2000) || !wait.result || !wait.result->ok) {
+    Object o = Fail("media_attach", !wait.done.load() ? std::string("attach: no answer")
+                                    : !wait.result    ? "attach: " + wait.result.error().message
+                                                      : "attach: " + wait.result->error);
+    o.set("code", !wait.done.load() ? "timeout"
+                  : !wait.result    ? MediaErrName(wait.result.error().GetCode())
+                                    : "refused");
+    o.set("ms", ElapsedMs(began));
+    return o;
+  }
+  {
+    // A frame the seat it replaced took in while this one attached is not this seat's.
+    const std::lock_guard<std::mutex> lock(seat_->mu);
+    for (auto& [stream, rx] : seat_->rx) {
+      rx.heard_ms = -1;
+    }
+  }
+  media_->StartClientFrameReader();
+  if (const Array* streams = command.getArray("subscribe")) {
+    for (const Value& each : streams->elements) {
+      if (const auto stream = pp::common::asNonNegInt(each)) {
+        (void)media_->Subscribe(static_cast<uint32_t>(*stream), kMediaChannel);
+      }
+    }
+  }
+  {
+    const std::lock_guard<std::mutex> lock(seat_->mu);
+    seat_->ended.clear();
+  }
+  Object o = Event("media_attach");
+  o.set("ok", true);
+  o.set("seat", wait.result->session_token);
+  o.set("quote", quote_id);
+  o.set("ms", ElapsedMs(began));
+  return o;
+}
+
+Object LabClient::MediaSubscribe(const Object& command) {
+  const Array* streams = command.getArray("streams");
+  if (!streams) {
+    return Fail("media_subscribe", "streams are needed");
+  }
+  for (const Value& each : streams->elements) {
+    const auto stream = pp::common::asNonNegInt(each);
+    if (!stream) {
+      return Fail("media_subscribe", "a stream is a number");
+    }
+    if (auto subscribed = media_->Subscribe(static_cast<uint32_t>(*stream), kMediaChannel); !subscribed) {
+      Object o = Fail("media_subscribe", subscribed.error().message);
+      o.set("code", MediaErrName(subscribed.error().GetCode()));
+      return o;
+    }
+  }
+  Object o = Event("media_subscribe");
+  o.set("ok", true);
+  return o;
+}
+
+Object LabClient::MediaSend(const Object& command) {
+  if (!media_->IsAttached()) {
+    return Fail("media_send", "not attached");
+  }
+  if (const std::lock_guard<std::mutex> lock(seat_->mu); seat_->receive_only) {
+    return Fail("media_send", "a receive-only seat sends nothing");
+  }
+  StopSending();
+  const auto interval = std::chrono::milliseconds(std::max(1, Int(command, "interval_ms", 20)));
+  const auto size = static_cast<size_t>(std::max(1, Int(command, "size", kMediaFrameBytes)));
+  seat_->stop.store(false);
+  // A capture thread of its own, as a call's engine sends: SendFrame posts to the io lane, never waiting for it.
+  seat_->sender = std::thread([media = media_.get(), seat = seat_, interval, size] {
+    uint64_t instance = 0;
+    randombytes_buf(&instance, sizeof(instance));
+    instance |= 1; // 0 only on frames that are not sealed; the relay never opens them either way
+    const auto began = std::chrono::steady_clock::now();
+    auto next = began;
+    while (!seat->stop.load()) {
+      mesh::MediaDataFrame frame;
+      frame.stream_id = seat->stream.load();
+      frame.channel_id = kMediaChannel;
+      frame.channel_type = mesh::MediaChannelTypeFor(kMediaChannel);
+      frame.seq = ++seat->seq;
+      frame.capture_ts = static_cast<uint32_t>(ElapsedMs(began));
+      frame.instance = instance;
+      frame.payload.assign(size, 0x5a);
+      if (media->SendFrame(frame)) {
+        ++seat->sent;
+      }
+      next += interval;
+      std::this_thread::sleep_until(next);
+    }
+  });
+  Object o = Event("media_send");
+  o.set("ok", true);
+  return o;
+}
+
+int64_t LabClient::StopSending() {
+  if (seat_ && seat_->sender.joinable()) {
+    seat_->stop.store(true);
+    seat_->sender.join();
+  }
+  return seat_ ? seat_->sent.load() : 0;
+}
+
+Object LabClient::MediaStop() {
+  Object o = Event("media_stop");
+  o.set("ok", true);
+  o.set("sent", StopSending());
+  return o;
+}
+
+Object LabClient::MediaStats() {
+  const mesh::MediaRelayClientHealth health = media_->HealthSnapshot();
+  Object o = Event("media_stats");
+  o.set("ok", true);
+  o.set("attached", media_->IsAttached());
+  o.set("data_lane", health.data_lane);
+  o.set("lane_wait_drops", static_cast<int64_t>(health.lane_wait_drops));
+  const int64_t sent = seat_->sent.load();
+  Object rx;
+  {
+    const std::lock_guard<std::mutex> lock(seat_->mu);
+    o.set("session", seat_->session);
+    o.set("stream", static_cast<int64_t>(seat_->stream.load()));
+    o.set("ended", seat_->ended);
+    o.set("tx", sent - seat_->sent_reported);
+    seat_->sent_reported = sent;
+    for (auto& [stream, r] : seat_->rx) {
+      Object row;
+      row.set("frames", r.frames);
+      row.set("max_gap_ms", r.max_gap_ms);
+      row.set("lost", r.lost);
+      row.set("heard_ms", r.heard_ms);
+      rx.set(std::to_string(stream), row);
+      r.frames = 0;
+      r.max_gap_ms = 0;
+      r.lost = 0;
+    }
+  }
+  o.set("rx", rx);
+  return o;
+}
+
+Object LabClient::MediaDetach() {
+  StopSending();
+  media_->Detach();
+  Turn();
+  Object o = Event("media_detach");
+  o.set("ok", true);
   return o;
 }
 
