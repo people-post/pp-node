@@ -2,9 +2,10 @@
 # one relay or miner per node, on the node's mesh runtime. Target: pp_server (pp::server, with
 # RoleRunner); only pp_node_ledger (capabilities/ledger) links it, privately.
 #
-# At its pin (cmake/PpPins.cmake; PP_LEDGER_GIT_TAG: a pp-ledger release `vX.Y.Z` or, on main, a candidate
-# `vX.Y.Z-rc.N`; the `release/vX.Y.Z` tags before 2.0.0 were development pins), a local checkout (PP_LEDGER_SOURCE_DIR) or a sibling (PP_SIBLINGS_DIR). Include after pp-cpp-common,
-# pp-cpp-crypto and pp-cpp-amp (cmake/PpCppAmp.cmake): pp-ledger takes those targets from here. Off on mobile (no pp-node there).
+# At its pin (cmake/PpPins.cmake; PP_LEDGER_GIT_TAG: a library tag `lib-vX.Y.Z`, pp-ledger RL013), a local checkout
+# (PP_LEDGER_SOURCE_DIR) or a sibling (PP_SIBLINGS_DIR). Include after pp-cpp-common, pp-cpp-crypto and pp-cpp-amp
+# (cmake/PpCppAmp.cmake): pp-ledger takes those targets from here, and its own pin list (since lib-v2.2.0) gives way to
+# ours. Off on mobile (no pp-node there).
 
 if(PP_IS_MOBILE)
   set(_pp_ledger_default OFF)
@@ -17,9 +18,7 @@ if(NOT PP_WITH_LEDGER OR TARGET pp_server)
 endif()
 
 # pp-ledger's own apps, HTTP server and tests build in its repo: each is off when another project adds it (its defaults;
-# pp-specs cpp-source-layout CS014).
-# Its -Werror follows ours, as pp-cpp-mesh's (cmake/PpCppMesh.cmake). A pp-ledger release before the switch ignores it.
-set(PP_LEDGER_WARNINGS_AS_ERRORS ${PP_WARNINGS_AS_ERRORS})
+# pp-specs cpp-source-layout CS014). Its -Werror follows the build's PP_WARNINGS_AS_ERRORS (since lib-v2.2.0).
 
 pp_pin_make_available(pp-ledger)
 
