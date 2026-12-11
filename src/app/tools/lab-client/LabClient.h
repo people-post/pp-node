@@ -13,6 +13,7 @@
 
 #include "common/Value.h"
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -123,6 +124,8 @@ private:
   std::map<std::string, std::shared_ptr<Outbound>> outbound_;
   std::map<std::string, std::shared_ptr<Inbound>> inbound_;
   std::vector<std::shared_ptr<Watch>> watches_;
+  /** Nodes this device is parked on, and when it renews its reservation there next (as the mesh's rendezvous does). */
+  std::map<std::string, std::chrono::steady_clock::time_point> parks_;
   /** Events raised inside a pump (a watch's frames), said after it. */
   std::vector<Object> pending_events_;
   int next_tunnel_ = 1;

@@ -44,6 +44,12 @@ using ::pp::common::Value;
 constexpr int64_t kDayMs = 24LL * 60 * 60 * 1000;
 /** The lab's records: one stream, its index keys counted per device. */
 constexpr char kLabStream[] = "lab";
+/**
+ * A reservation lasts what its request asks (the relay caps it at a minute): held 30 s and renewed every 10 s, as the
+ * mesh's rendezvous holds a park (CircuitRendezvousCoordinator::kParkReserveHoldMs).
+ */
+constexpr int kParkHoldMs = 30000;
+constexpr auto kParkRenewEvery = std::chrono::seconds(10);
 /** A bridge's first frame names the dialer, so the device it reaches can say whom it serves. */
 constexpr char kHelloPrefix[] = "hello:";
 
@@ -332,8 +338,16 @@ void LabClient::ServeEcho() {
 }
 
 void LabClient::Turn() {
-  if (peer_) {
-    peer_->Pump();
+  if (!peer_) {
+    return;
+  }
+  peer_->Pump();
+  const auto now = std::chrono::steady_clock::now();
+  for (auto& [node, renew_at] : parks_) {
+    if (now >= renew_at) {
+      (void)circuit_->StartReserve(node, {}, kParkHoldMs);
+      renew_at = now + kParkRenewEvery;
+    }
   }
   for (auto& [id, in] : inbound_) {
     if (!in->session || in->closed) {
@@ -520,7 +534,7 @@ Object LabClient::Park(const Object& command) {
   // A device that can only be reached through the node keeps its link up while idle, and holds a reservation.
   peer_->Runtime().MarkWarm(node);
   tools::AsyncWait<mesh::CircuitTunnelBridgeResult> wait;
-  if (!circuit_->StartReserve(node, wait.Fn(), timeout_ms)) {
+  if (!circuit_->StartReserve(node, wait.Fn(), kParkHoldMs)) {
     return Fail("park", "reserve: not started");
   }
   if (!Until([&] { return wait.done.load(); }, timeout_ms + 2000) || !wait.result) {
@@ -530,6 +544,7 @@ Object LabClient::Park(const Object& command) {
     }
     return o;
   }
+  parks_[node] = std::chrono::steady_clock::now() + kParkRenewEvery;
   Object o = Event("park");
   o.set("ok", true);
   o.set("ms", ElapsedMs(began));
