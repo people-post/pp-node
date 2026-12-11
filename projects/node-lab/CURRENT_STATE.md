@@ -13,15 +13,11 @@ the compose labs retiring); NL006–NL009 proposed. Nothing built.
 - **The compose labs** stay as they are, driven by the app's lab driver, until phases 6–8;
   [`packaging/pp-node/HARD_LAB.md`](../../packaging/pp-node/HARD_LAB.md) is now a pointer here.
 
-**Open, with defaults until decided:**
-
-- The client as a tool of its own rather than a probe mode (NL006): default, its own tool.
-- The gate on release candidates only, after two informational weeks (NL007): default, as written.
-- The compose labs' call phases going to pp-cpp-comms' lab (NL008): default, as written; each goes on comms' list of
-  next scenarios before its compose file is deleted.
-- Older clients before the first release with the lab client: default, none (cover starts then), rather than an
-  adapter for the probe.
-- N6's rebinding: `lab.py` drops the router's mappings (`conntrack -F`) and renumbers its WAN address itself; if
-  Amp's lab grows a helper for its own rebinding scenario (its A2), the lab uses that instead.
+**Settled (Hongwei, 2026-12-11):** NL006–NL009 accepted as written (the client its own tool; the gate a release
+candidate's after two informational weeks; the compose labs' call phases go to the library that owns them, each on
+that lab's list before its compose file is deleted; the node read from outside). Older clients before the first
+release with the lab client: none (cover starts then), not an adapter for the probe. N6's rebinding: `lab.py` drops
+the router's mappings (`conntrack -F`) and renumbers its WAN address itself; if Amp's lab grows a helper for its own
+rebinding scenario (its A2), the lab uses that instead.
 
 **Next:** phase 1, the client.

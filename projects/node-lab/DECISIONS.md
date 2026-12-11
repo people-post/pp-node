@@ -84,7 +84,7 @@ node it tests.
 ## NL006 — The client is a new tool beside the probe, sharing its Amp pieces
 
 **Date:** 2026-12-11  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-11)  
 **Decision:** `pp-node-lab-client` (`src/app/tools/lab-client/`, built with the other lab tools into
 `build/src/app/node/`) is a long-lived JSON-lines process. It does not grow out of `pp-node-probe` as another mode: the
 probe is one run per mode, with flags, and the relay-smoke scripts depend on it as it is. The pieces both need (the
@@ -97,7 +97,7 @@ cannot hold; keeping the probe as it is keeps the image smokes working through t
 ## NL007 — The gate is a release candidate's; informational for two weeks first
 
 **Date:** 2026-12-11  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-11)  
 **Decision:** "soft-required before a tag" (NL001) means before a release candidate, `vX.Y.Z-rc.<n>` (a release
 promotes a candidate, so it is covered). Library tags (`lib-vX.Y.Z`) are not gated: they publish nothing that runs,
 and the app's lab covers what it links. The nightly is informational for its first two weeks on `main`; then
@@ -107,7 +107,7 @@ and the app's lab covers what it links. The nightly is informational for its fir
 ## NL008 — The compose labs' call phases go to the library that owns them
 
 **Date:** 2026-12-11  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-11)  
 **Decision:** of the compose labs' scenarios, this lab takes what the node does (a bridge, a seat, a record, a
 lookup). A call's behaviour on a path (cold, dirty book, upgrade, flip, a stranger's call, a group's moves, a
 broadcast) is pp-cpp-comms' lab's; a link's reach and punch are pp-cpp-mesh's; what needs a product (its GUI, its
@@ -118,7 +118,7 @@ scenarios before the compose file is deleted, so nothing is dropped unseen.
 ## NL009 — The node is read from outside; a lab switch only where nothing else shows it
 
 **Date:** 2026-12-11  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-11)  
 **Decision:** the lab reads the node through what an operator has: `/status`, `/metrics`, the log, the data folder.
 A lab-only switch in the binary (as `PP_NODE_LAB_DHT_FIND` for `/dht/find`) is added only where nothing an operator
 sees shows the behaviour, and it is off unless set.  
