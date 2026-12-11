@@ -1753,6 +1753,15 @@
           "expr": "sum by (host_name, deployment_environment, reason) (rate(pp_media_relay_dropped_frames_total{deployment_environment=~\"$env\",host_name=~\"$host\"}[$__rate_interval]))",
           "legendFormat": "{{host_name}} | {{deployment_environment}} dropped {{reason}}",
           "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (host_name, deployment_environment, result) (rate(pp_media_relay_data_repairs_total{deployment_environment=~\"$env\",host_name=~\"$host\"}[$__rate_interval]))",
+          "legendFormat": "{{host_name}} | {{deployment_environment}} data repairs {{result}}",
+          "refId": "C"
         }
       ]
     },
