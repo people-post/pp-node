@@ -70,21 +70,24 @@ off the hosted runner).
 | Scenario | Shape | Expect |
 |---|---|---|
 | N1 | A public `pp-node` (circuit relay on) on the routed internet; devices A and B each behind its own symmetric NAT, on the two edges | B (and A) park on the node. A's direct dial to B (B's router's address, B's LAN address) fails within 10 s. A bridges to B by PeerId only within 5 s; 50 echoes of 1 KiB come back, none lost; B shows the bridge inbound from A. A bridge to a PeerId the node does not know is refused (`target_not_reserved`), not timed out. After both close the node holds no bridge (`pp_circuit_relay_tunnels`), the reservations stay, and a new bridge opens and carries bytes |
+| N1-cold | N1's | N1 without A's park: B parks; A associates with the node and nothing keeps its link warm but its circuit requests. Idle 7 s (past Amp's 5 s liveness window), A bridges to B by PeerId only within 5 s; 50 echoes of 1 KiB come back. Idle 7 s again, A bridges to a PeerId the node does not know: `target_not_reserved` (after the node's 6 s far-leg wait), not a closed channel. After A closes the node holds no bridge, B's reservation stays. `summary.json` keeps A's link to the node (`last_rx_age_ms`) before each request and the refusal's `ms` |
 | N2 | A public `pp-node-plus` (relay role on), self-certified with owner O; O behind a cone NAT, I (an invitee) behind a symmetric one, S (a stranger) behind another cone NAT | Each `relay_identity` names the relay and O, serves Amp, certifies the PeerId. O registers with a card listing the relay: 200, a receipt of at most 7 days, not past the registration. I and S without an invite: `invite_required`; I with O's invite: 200 and a receipt; I renews: a later receipt. I watches; O sends with I's grant: 200, `mail` within 2 s, I polls the record (sender O, its size) and acks. Restarted with the signing key moved aside: renew `registrar_unavailable` (503), poll still answers, mail kept; key back, restarted: renew 200, both registrations kept. O revokes I's invite: a receipt revoke; I's renew `receipt_revoked`; I still collects; a new send to I is refused (`recipient_not_registered`). `pp_relay_calls_total` moved for each op with its outcome; the node stops in order on `SIGTERM` within 10 s |
 
-Versions (`VERSIONS` in `lab.py`): N1 with the node older, with A older, with A and B older; N2 with the node older
+Versions (`VERSIONS` in `lab.py`): N1 with the node older, with A older, with A and B older; N1-cold with the node
+older, with A older; N2 with the node older
 (once a release carries `pp-node-plus`), with I older, with O older. The client's runs start with the first release
 that has it.
 
 ## What it found (2026-12-11, its first runs)
 
-- **A cold link does not live to hear a refusal of an unknown PeerId.** A device whose only traffic with the node is a
-  pending bridge has a cold link (no keepalive either way), which Amp drops after its 5 s liveness window; the node's
-  answer to a bridge to a PeerId it does not know comes after its 6 s far-leg wait (pp-cpp-mesh's
-  `kCircuitServeDialFarLegWaitMs`). Such a device sees its channel close at 5 s, not `target_not_reserved` at 6 s. A
-  device parked on the node (as an app's devices park on their seed) has a warm link and hears the refusal; N1's A
-  parks. Where the two windows meet is pp-cpp-mesh's (its circuit client and its far-leg wait), so it is that
-  library's to settle.
+- **A cold link did not live to hear a refusal of an unknown PeerId** (fixed in pp-cpp-mesh v13.4). A device whose
+  only traffic with the node is a pending bridge has a cold link (no keepalive either way), which Amp drops after its
+  5 s liveness window; the node's answer to a bridge to a PeerId it does not know comes after its 6 s far-leg wait
+  (pp-cpp-mesh's `kCircuitServeDialFarLegWaitMs`). Such a device saw its channel close at 5 s, not
+  `target_not_reserved` at 6 s. Since pp-cpp-mesh v13.4 (on pp-cpp-amp v9.4's `ChannelSession::SetKeepaliveTier`) a
+  circuit request holds the link warm until answered, at each end on its own, so a new device is covered by an older
+  node too. N1-cold checks it (with v10.1.0's `pp-node` too); N1's A still parks, as an app's devices park on their
+  seed.
 - **A park is a lease.** A reservation lasts what its request asks (at most a minute); a device that does not renew it
   is let go, and a later bridge to it is refused. The client renews as the mesh's rendezvous does.
 - **A revoked invitee still counts as registered** (`pp_relay_registrations`): it is kept, collect-only, until its
