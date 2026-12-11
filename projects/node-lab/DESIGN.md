@@ -11,7 +11,7 @@ pp-cpp-mesh's [`tools/lab`](https://github.com/people-post/pp-cpp-mesh/tree/main
 
 ## The machinery (NL001)
 
-**From pp-cpp-amp, at pp-node's pin** (`cmake/PpPins.cmake`, v9.3.0 today, which has all of it): `netlab.py`
+**From pp-cpp-amp, at pp-node's pin** (`cmake/PpPins.cmake`, v9.4.0 today, which has all of it): `netlab.py`
 (`Topology`: namespaces, bridges, `router(…, nat="cone"|"symmetric")`, `core`, `routed_internet`, `netem`,
 `conntrack`; `Scenario`; `run`), `labnode.py` (`LabNode`: a JSON-lines process), the container (`Dockerfile`: the
 host's distribution plus iproute2, nftables, conntrack, python3) and `nightly_issues.py`. The build fetches pp-cpp-amp
@@ -130,11 +130,13 @@ The compose labs' profile names (`lossy`, `asym`, `bw`) keep their numbers here,
 
 ## The scenarios
 
-**First cut: N1 and N2** (NL003). Each runs three times a night; the marked ones also run between versions.
+**First cut: N1 and N2** (NL003), and N1-cold, N1 without A's park. Each runs three times a night; the marked ones
+also run between versions.
 
 | Scenario | Shape | Checks | Versions |
 |---|---|---|---|
 | **N1 Circuit relay through NATs** | Public node (`pp-node`, circuit relay on); devices A and B each behind its own symmetric NAT, on edges A and B | B parks on the node (A too, as an app's devices park on their seed). A dialling B directly (B's router's address, B's LAN address) fails within 10 s. A bridges to B **by PeerId only** through the node within 5 s; 50 echoes of 1 KiB come back, none lost; B shows the bridge inbound from A. A bridge to a PeerId the node does not know is refused, not timed out. After both close, the node holds no bridge (`/metrics`: `pp_circuit_relay_tunnels`), and a new bridge opens | node old; A old; A and B old |
+| **N1-cold N1 without A's park** | N1's | B parks; A does not: it associates with the node, then nothing keeps its link warm but its circuit requests (pp-cpp-mesh v13.4 holds the link warm while a request waits, each end on its own). Idle 7 s (past Amp's 5 s liveness window), A bridges to B by PeerId only within 5 s; 50 echoes of 1 KiB come back. Idle 7 s again, A bridges to a PeerId the node does not know: `target_not_reserved` arrives after the node's 6 s far-leg wait, not a closed channel. After A closes, the node holds no bridge and B's reservation still | node old; A old |
 | **N2 The relay role: register → receipt → mailbox** | Public node (`pp-node-plus`, relay role on, self-certified with owner O); O's device behind a cone NAT, I's (an invitee) behind a symmetric one, S (a stranger) behind another cone NAT | Each device's `relay_identity` names the relay, its owner O, serves Amp and certifies the PeerId dialled. O registers with a card listing the relay (`owned_relays`): 200 and a receipt of at most 7 days, not past the registration. I without an invite: `invite_required`; with O's invite: 200 and a receipt. I renews: a later receipt, the registration kept to its end. I watches; O sends to I with I's grant: 200, I's watch says `mail` within 2 s, I polls the record (sender O, its size) and acks. The node restarted with its signing key moved aside: I's renew answers `registrar_unavailable` (503), I's poll still answers; key back, restarted: renew 200; registrations and mail kept over both restarts. O revokes I's invite: answered with a receipt revoke; I's renew: `receipt_revoked`; I still collects what was there (collect-only), and a new send to I is refused. `pp_relay_calls_total` moved for each op with its outcome; `pp_relay_registrations` 2 (a revoked invitee stays registered, collect-only) | node old (once a release carries `pp-node-plus`); I old; O old |
 | N3 Media relay | Public node; A, B behind symmetric NATs, C behind a cone NAT; a second node for the move | A quotes a session; A, B and C attach (a seat each) and send a frame every 20 ms: each receives the two others, no gap past 250 ms. B's link `lossy` for 20 s: frames keep arriving (at least 90 %), the data track's repairs answered (`pp_media_relay_data_repairs_total`). B cut for 8 s: A and C never stop hearing each other; B attaches again and hears both within 5 s. A receive-only seat (a viewer) receives and sends nothing. The ninth participant (N₀ = 8) is refused at once. C on a `narrow` link: the call keeps the others' frames flowing. A whole session moved to the second node: every seat on the new node, nobody left on the old | node old; B old |
 | N4 Limits, budgets, admission | N2's, with small settings (`PP_NODE_MAILBOX_MAX_RECORDS=5`, `PP_NODE_CAPACITY_BRIDGES=2`, …) | The sixth record to I: `busy`, accepted again after I clears; 121 sends in a minute from one sender: `rate_limited`; S's eleventh stranger send to I within the hour: `stranger_quota_exceeded`; a record over 128 KiB refused; the node's mailbox budget (`max_total_bytes`) reached: `busy` for everyone; a third bridge: refused while two are open. A node whose deploy profile refuses strangers refuses a stranger's bridge and accepts an allowed one, and its counters say so | — |
@@ -151,8 +153,8 @@ multi-hop circuit); N1 under `lossy` and `narrow`; a node that serves both a rel
 - **Flags:** `--old-node <dir>` (a released `pp-node`, and `pp-node-plus` when that release has one) and
   `--old-client <pp-node-lab-client>` (a client built at a release tag). `VERSIONS` in `lab.py` says, per scenario,
   which processes take the older side, each way round, e.g. N1: `[{"node": "old"}, {"a": "old"}, {"a": "old", "b":
-  "old"}]`. Each is a run of its own (`N1@old-node`, `N1@old-a`, …) in `summary.json`, so a failing pair opens its
-  own issue. A version run whose older side does not exist (no `pp-node-plus` in that release, no client at that tag)
+  "old"}]`; N1-cold: the node older, then A (each end holds A's link warm on its own). Each is a run of its own
+  (`N1@old-node`, `N1@old-a`, …) in `summary.json`, so a failing pair opens its own issue. A version run whose older side does not exist (no `pp-node-plus` in that release, no client at that tag)
   is not run, and the log says so.
 - **The older node** is the release's own binary: `gh release download <tag> --pattern 'pp-node*-linux-amd64.tar.gz'`,
   unpacked; the nightly takes the newest `vX.Y.Z` whose commit is not this one (v10.1.0 today: `pp-node` only, so N2's

@@ -1,1 +1,5 @@
 .DS_Store
+
+# Python bytecode (tools/lab, scripts)
+__pycache__/
+*.pyc

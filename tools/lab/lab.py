@@ -277,9 +277,9 @@ def circuit_relay(s):
     a = s.client("a", "a", "--seed", seed)
     b = s.client("b", "b", "--seed", seed)
 
-    # Both park, as an app's devices park on their seed. A's park also keeps its link to the node warm: a cold link
-    # (no keepalive either way) is dropped after Amp's 5 s liveness window, before the node's refusal of an unknown
-    # PeerId can come (its far-leg wait is 6 s) — what the lab found on its first runs (README).
+    # Both park, as an app's devices park on their seed. A's park also keeps its link to the node warm; N1-cold runs
+    # without it (before pp-cpp-mesh v13.4 a cold link went at Amp's 5 s liveness window, before the node's refusal of
+    # an unknown PeerId came after its 6 s far-leg wait: README § What it found).
     parked = b.do("park", node=node.peer_id)
     s.expect("B parks on the node", parked.get("ok"), parked)
     s.expect("A parks on the node", a.do("park", node=node.peer_id).get("ok"), "")
@@ -339,6 +339,77 @@ def circuit_relay(s):
         echo = a.do("bridge_echo", tunnel=again["tunnel"], count=10, size=1024, timeout_ms=10000)
         s.expect("and carries bytes", echo.get("received") == 10, echo)
         a.do("bridge_close", tunnel=again["tunnel"])
+
+
+def link_to(client, peer):
+    """`client`'s links to `peer` as its snapshot gives them: [{"kind", "last_rx_age_ms"}] (none: no link)."""
+    return [{"kind": x.get("kind"), "last_rx_age_ms": x.get("last_rx_age_ms")}
+            for x in client.do("snapshot").get("links", []) if x.get("peer") == peer]
+
+
+def circuit_relay_cold(s):
+    """N1-cold — N1 without A's park: nothing keeps A's link to the node warm but its circuit requests (pp-cpp-mesh
+    v13.4 holds it warm while a request waits, at each end on its own). B parks on the node; A associates with it,
+    then stays idle past Amp's 5 s liveness window. A bridges to B by PeerId only within 5 s; 50 echoes of 1 KiB come
+    back. Idle again past the window, A bridges to a PeerId the node does not know: the coded refusal
+    target_not_reserved arrives (after the node's 6 s far-leg wait), not a closed channel. After A closes, the node
+    holds no bridge and B's reservation still."""
+    idle_s = 7  # past Amp's 5 s liveness window for a cold link
+    ip = public_node(s)
+    node = s.server("node", "node", ip, "pp-node", {"PP_NODE_CAP_CIRCUIT_RELAY": "1"})
+    node.start()
+    s.results["node"] = node.peer_id
+    behind_nat(s, "a", 1, "a", "symmetric")
+    behind_nat(s, "b", 2, "b", "symmetric")
+    seed = node.multiaddr()
+    a = s.client("a", "a", "--seed", seed)
+    b = s.client("b", "b", "--seed", seed)
+
+    parked = b.do("park", node=node.peer_id)
+    s.expect("B parks on the node", parked.get("ok"), parked)
+    # A does not park: a direct association and nothing after it.
+    dial = a.do("dial", peer=node.peer_id, timeout_ms=10000)
+    s.expect("A associates with the node", dial.get("ok"), dial)
+
+    time.sleep(idle_s)
+    s.results["a_link_before_bridge"] = link_to(a, node.peer_id)
+    bridge = a.do("bridge", node=node.peer_id, to=b.peer_id, timeout_ms=5000)
+    s.results["bridge"] = bridge
+    s.expect(f"A, idle {idle_s} s, bridges to B by PeerId through the node within 5 s",
+             bridge.get("ok") and bridge.get("ms", 1e9) <= 5000, bridge)
+    if bridge.get("ok"):
+        echo = a.do("bridge_echo", tunnel=bridge["tunnel"], count=50, size=1024, timeout_ms=20000)
+        s.expect("50 echoes of 1 KiB come back, none lost",
+                 echo.get("sent") == 50 and echo.get("received") == 50, echo)
+        a.do("bridge_close", tunnel=bridge["tunnel"])
+        for x in b.do("bridges").get("open", []):
+            b.do("bridge_close", tunnel=x["tunnel"])
+
+    ghost = s.client("ghost", "a", "--port", str(PORT + 1))
+    ghost_id = ghost.peer_id
+    ghost.quit()
+    time.sleep(idle_s)
+    s.results["a_link_before_refusal"] = link_to(a, node.peer_id)
+    refused = a.do("bridge", node=node.peer_id, to=ghost_id, timeout_ms=15000)
+    s.results["refusal"] = refused
+    s.results["a_link_after_refusal"] = link_to(a, node.peer_id)
+    s.expect(f"A, idle {idle_s} s, bridging to a PeerId the node does not know: target_not_reserved, not closed",
+             not refused.get("ok") and refused.get("code") == "target_not_reserved" and refused.get("ms", 1e9) < 15000,
+             refused)
+
+    tunnels = lambda m: (metric(m, "pp_circuit_relay_tunnels", state="bridged"),  # noqa: E731
+                         metric(m, "pp_circuit_relay_tunnels", state="setup"))
+    until(lambda: tunnels(node.metrics()) == (0, 0), 10)
+    after = node.metrics()
+    s.results["metrics"] = {
+        "tunnels_after": tunnels(after),
+        "reservations": metric(after, "pp_circuit_relay_reservations"),
+        "bridged_total": metric(after, "pp_circuit_relay_tunnels_total", result="bridged"),
+        "bridge_failures": {dict(l).get("reason"): v for (n, l), v in after.items()
+                            if n == "pp_circuit_relay_bridge_failures_total" and v},
+    }
+    s.expect("after A closes, the node holds no bridge, and B's reservation still",
+             tunnels(after) == (0, 0) and metric(after, "pp_circuit_relay_reservations") == 1, s.results["metrics"])
 
 
 def relay_role(s):
@@ -482,6 +553,7 @@ def relay_role(s):
 
 SCENARIOS = {
     "N1": circuit_relay,
+    "N1-cold": circuit_relay_cold,
     "N2": relay_role,
 }
 
@@ -489,10 +561,12 @@ SCENARIOS = {
 # does not exist (no pp-node-plus in that release, no older client) is skipped, and the log says so.
 VERSIONS = {
     "N1": [{"node": "old"}, {"a": "old"}, {"a": "old", "b": "old"}],
+    # Each end holds A's link warm on its own (pp-cpp-mesh v13.4): a new device with an older node, and the other way.
+    "N1-cold": [{"node": "old"}, {"a": "old"}],
     "N2": [{"node": "old"}, {"i": "old"}, {"o": "old"}],
 }
 
-SCENARIO_EDITION = {"N1": "pp-node", "N2": "pp-node-plus"}
+SCENARIO_EDITION = {"N1": "pp-node", "N1-cold": "pp-node", "N2": "pp-node-plus"}
 
 
 def older_side_missing(base, versions, args):
