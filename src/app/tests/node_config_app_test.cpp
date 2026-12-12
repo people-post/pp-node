@@ -126,6 +126,7 @@ const char* kFiles[] = {
     // pp-cpp-core v4: the link table is mesh.limits.max_links; the old mesh.capacity.links above is read into it, warned.
     R"({ "mesh": { "limits": { "max_links": 20000, "opens": 0, "turn_budget_us": 5000, "per_source": "x" },
                    "capacity": { "links": 100, "reservations": 40 } } })",
+    R"({ "mesh": { "limits": { "unanswered_send_window_ms": 30000, "min_rekey_interval_ms": 0 } } })",
     R"({ "mesh": { "capabilities": { "dht": true } } })",
     R"({ "node": { "relay": { "enabled": true, "retention_days": 3 } } })",
     R"({ "backend": { "env": "custom" }, "relay": { "base_url": "https://r.example.test/api/relay" },

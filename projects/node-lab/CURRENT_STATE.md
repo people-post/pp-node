@@ -61,7 +61,8 @@ how to run it:
   N3's 8 s cut lost B's seat in every run, with either node (B's own Amp let it go, `transport_lost`, at 7.1–7.2 s).
 - **Resolved by the unanswered-send window** (pp-cpp-amp v9.7.0, pp-cpp-mesh-types v2.4.0, pp-cpp-mesh v13.8.0;
   Hongwei, 2026-12-12): a link is probed after its sends go unanswered for 15 s, the same for every role and at both
-  ends, tunable (pp-node: `PP_NODE_LIMITS_UNANSWERED_SEND_WINDOW_MS`, docs/CONFIGURATION.md). Three runs of each:
+  ends, tunable (pp-node: `mesh.limits.unanswered_send_window_ms`, `PP_NODE_LIMITS_UNANSWERED_SEND_WINDOW_MS`;
+  docs/CONFIGURATION.md). Three runs of each:
   this build's node lets N3's viewer go at 17.0 s and N3-pub's C at 17.3–17.4 s (A and D hear its leave in the same
   poll); v10.1.0's node at 44.0–44.3 s and 50.2 s. The checks are within 20 s, or 55 s with a node before v9.6.0.
   N3's 8 s cut (`long_cut_8s`) is a check again: B's seat kept at B and at the node, B hears A and C again and they
