@@ -64,6 +64,9 @@ void MailboxService::Stop() {
   metrics_.Reset();
   upkeep_.Stop();
   started_ = false;
+  if (calls_) {
+    calls_->EndWatches(); // before the mesh stops: the endpoint's copy of the calls outlives this
+  }
   calls_.reset();
   store_.reset();
 }

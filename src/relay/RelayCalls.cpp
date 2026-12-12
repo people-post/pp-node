@@ -1,5 +1,6 @@
 #include "node/relay/RelayCalls.h"
 
+#include "amp/link/RequestServer.h"
 #include "common/ValueJson.h"
 #include "common/metrics/MetricsRegistry.h"
 
@@ -104,21 +105,23 @@ void RelayCallRouter::Remove(const std::string& op) {
   held_.erase(op);
 }
 
-std::optional<RelayAnswer> RelayCallRouter::RouteMaybeHeld(
-    const std::string& peer_id, const std::vector<uint8_t>& frame,
-    const std::function<std::shared_ptr<RelayStream>()>& open_stream) const {
+void RelayCallRouter::Serve(const std::string& peer_id, const std::vector<uint8_t>& frame,
+                            const std::shared_ptr<pp::amp::ServedReply>& reply) const {
   if (!held_.empty()) {
     const auto request = TryParseObject(std::string(frame.begin(), frame.end()));
     const std::string op = request ? request->getString("op").value_or("") : std::string();
     if (const auto it = held_.find(op); it != held_.end()) {
       static const Object kNoBody;
       const Object* body = request->getObject("body");
-      auto answer = it->second(peer_id, body ? *body : kNoBody, open_stream());
+      const auto answer = it->second(peer_id, body ? *body : kNoBody, reply);
       CountCall(op, answer ? *answer : RelayAnswer{});
-      return answer;
+      if (answer) {
+        (void)reply->Reply(EncodeRelayAnswer(*answer));
+      }
+      return;
     }
   }
-  return Route(peer_id, frame);
+  (void)reply->Reply(EncodeRelayAnswer(Route(peer_id, frame)));
 }
 
 RelayAnswer RelayCallRouter::Route(const std::string& peer_id, const std::vector<uint8_t>& frame) const {
