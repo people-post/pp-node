@@ -21,6 +21,15 @@
 #include <string>
 #include "node/Names.h"
 
+// The deprecated forwarders are still tested for their release (MSVC knows no GCC pragma: C4068, then C4996).
+#if defined(_MSC_VER)
+#define TESTS_ALLOW_DEPRECATED_BEGIN __pragma(warning(push)) __pragma(warning(disable : 4996))
+#define TESTS_ALLOW_DEPRECATED_END __pragma(warning(pop))
+#else
+#define TESTS_ALLOW_DEPRECATED_BEGIN \
+  _Pragma("GCC diagnostic push") _Pragma("GCC diagnostic ignored \"-Wdeprecated-declarations\"")
+#define TESTS_ALLOW_DEPRECATED_END _Pragma("GCC diagnostic pop")
+#endif
 namespace pp::core {}
 using namespace ::pp::core;
 
@@ -99,12 +108,11 @@ TEST(NodeMeshServicesTest, TheDeprecatedQueryPeersForwardToTheMeshs) {
   mesh::MeshDirectoryNode empty;
   const std::vector<std::string> seeds = {adp("1.2.3.4", "QmSeed1"), adp("5.6.7.8", "QmSeed2"),
                                           "/ip4/5.6.7.8/udp/443/adp/2"};
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+  TESTS_ALLOW_DEPRECATED_BEGIN
   EXPECT_EQ(CollectNodeQueryPeerKeys(seeds, {a, dup, unreachable, empty}),
             (std::vector<std::string>{"QmDirA", "QmSeed1", "QmSeed2"}));
   EXPECT_EQ(CollectNodeQueryPeerKeys(seeds), (std::vector<std::string>{"QmSeed1", "QmSeed2"}));
-#pragma GCC diagnostic pop
+  TESTS_ALLOW_DEPRECATED_END
 }
 
 // The node's row carries its account's keys as a key card does (mesh v10, docs/DIRECTORY.md): typed keys and a KEM
@@ -215,10 +223,9 @@ TEST(NodeMeshServicesTest, TheOrgSeedsRowIsWhatItSaysWithTheMeshsAddresses) {
     // advertised addresses first, then the host's (which depend on the machine's network), each once.
     const std::string configured = "/ip4/203.0.113.5/udp/443/adp/2/p2p/" + host.LocalPeerId();
     config.advertise_multiaddrs = {configured};
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+    TESTS_ALLOW_DEPRECATED_BEGIN
     const mesh::MeshNodeHit built = BuildLocalMeshNodeHit(identity, host, config, "9.9.9");
-#pragma GCC diagnostic pop
+    TESTS_ALLOW_DEPRECATED_END
     EXPECT_EQ(built.account_id, local.account_id);
     EXPECT_EQ(built.amp_wire, row->amp_wire);
     ASSERT_EQ(built.endpoints.size(), 1u);
