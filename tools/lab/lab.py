@@ -552,17 +552,33 @@ def relay_role(s):
 
 
 # N3's numbers (DESIGN § The scenarios): a frame every 20 ms; no gap past 250 ms on a clean path; at least 90 % of a
-# publisher's frames through a lossy link; a cut longer than Amp's 5 s liveness window; a reattach heard within 5 s.
+# publisher's frames through a lossy link; a short cut and a long one, both well inside Amp's unanswered-send window
+# (below); a reattach heard within 5 s.
 MEDIA_INTERVAL_MS = 20
 MEDIA_MAX_GAP_MS = 250
 MEDIA_LOSSY_SHARE = 0.9
 MEDIA_LOSSY_S = 20
-MEDIA_CUT_S = 8
+MEDIA_CUT_S = 4
+# A link that sends and hears nothing back for its unanswered-send window is probed and, unanswered 2 s later, dropped
+# at whichever end sends (pp-cpp-amp v9.7.0, pp-cpp-mesh v13.8.0: 15 s for every role, the same at both ends). An 8 s
+# gap of a device's own network is ridden through at both ends (`long_cut_8s`): the seat is kept, as before v9.6.0,
+# whose 5 s window (about 7 s with the grace) lost it.
+MEDIA_LONG_CUT_S = 8
 MEDIA_REATTACH_MS = 5000
-# A seat whose device vanished is let go once its link's window has passed: Amp's hot keepalive every 20 s, dead after
-# 2.5 of them (pp-cpp-amp docs/KEEPALIVE.md), and a margin. This pins today's window (44–50 s measured): liveness from
-# the traffic flowing (an Amp change, planned) would shrink it, and the times kept in summary.json would show it.
-VANISHED_SEAT_S = 55
+# A seat whose device vanished is let go once the node's link to it is judged dead. The node is the sender (it forwards
+# the others' frames to the seat), so its own Amp decides: its unanswered-send window (15 s) and the probe's 2 s grace,
+# then the next sweep, about 17 s, and a margin. A released node before pp-cpp-amp v9.6.0 (the version runs' older node)
+# waits out the hot link's window instead: Amp's hot keepalive every 20 s, dead after 2.5 of them (pp-cpp-amp
+# docs/KEEPALIVE.md), 44-50 s measured, and a margin. The times are kept in summary.json.
+VANISHED_SEAT_S = 20
+VANISHED_SEAT_OLD_NODE_S = 55
+
+
+def vanished_seat_s(s):
+    """The bound on letting a vanished seat go: the node's Amp decides (this build's, or a released node's)."""
+    return VANISHED_SEAT_OLD_NODE_S if s.versions.get("node") == "old" else VANISHED_SEAT_S
+
+
 # The lossy profile (the compose labs' `lossy`, DESIGN § The network shapes), on a device's access link both ways.
 LOSSY = "delay 75ms 15ms loss 3%"
 # A cut: the device's router forwards no UDP datagram either way (a drop in the device's own namespace would fail its
@@ -609,16 +625,59 @@ def hears_again(seat, streams, timeout):
         time.sleep(0.25)
 
 
+def long_cut(node, seat, router, streams, others, stream):
+    """`seat`'s router (`router`) forwards no UDP for MEDIA_LONG_CUT_S: when (if at all) the seat ends at its own
+    end and the node's seat count drops, whether it hears `streams` again after the cut, and whether `others` hear its
+    `stream` again."""
+    record = {"cut_s": MEDIA_LONG_CUT_S, "seat_lost_s": None, "ended": "", "node_seats_before": None,
+              "node_dropped_seat_s": None}
+    record["node_seats_before"] = metric(node.metrics(), "pp_media_relay_participants")
+    seat.do("media_stats")
+    subprocess.run(["ip", "netns", "exec", router, "nft", "-f", "-"], input=UDP_CUT, text=True, check=True)
+    began = time.monotonic()
+    try:
+        while time.monotonic() - began < MEDIA_LONG_CUT_S:
+            now = round(time.monotonic() - began, 1)
+            if record["seat_lost_s"] is None:
+                stats = seat.do("media_stats")
+                if not stats.get("attached") or stats.get("ended"):
+                    record["seat_lost_s"] = now
+                    record["ended"] = stats.get("ended", "")
+            if record["node_dropped_seat_s"] is None and \
+                    metric(node.metrics(), "pp_media_relay_participants") < record["node_seats_before"]:
+                record["node_dropped_seat_s"] = now
+            time.sleep(0.25)
+    finally:
+        subprocess.run(["ip", "netns", "exec", router, "nft", "delete", "table", "inet", "cut"], check=True)
+    for other in others:
+        other.do("media_stats")
+    after = hears_again(seat, streams, MEDIA_REATTACH_MS / 1000)
+    record["after"] = after
+    if record["seat_lost_s"] is None and (not after["attached"] or after["ended"]):
+        record["seat_lost_s"] = f"after the cut ({after['ended']})"
+        record["ended"] = after["ended"]
+    if record["node_dropped_seat_s"] is None and \
+            metric(node.metrics(), "pp_media_relay_participants") < record["node_seats_before"]:
+        record["node_dropped_seat_s"] = "after the cut"
+    record["seat_kept"] = record["seat_lost_s"] is None and record["node_dropped_seat_s"] is None
+    time.sleep(1)
+    record["others_heard"] = {other.name: heard(other.do("media_stats"), stream).get("frames", 0) for other in others}
+    return record
+
+
 def media_relay(s):
     """N3 — the media relay's seats. A public pp-node (media relay on); A and B behind symmetric NATs, C behind a cone
     NAT, a viewer V behind another cone NAT. A quotes the session; A, B and C attach (a seat each, publishing streams
     1, 2 and 3, each subscribed to the two others) and V attaches receive-only (subscribed to all three); A, B and C
     send a frame every 20 ms: each hears the two others, no gap past 250 ms, V hears all three and sends nothing. B's
     access link lossy (3 % loss, 75 ± 15 ms, both ways) for 20 s: at least 90 % of each publisher's frames still
-    arrive, both ways. B cut (its router forwards no UDP) for 8 s: A and C never stop hearing each other; B's seat
-    holds (its link is hot) and it hears both again within 5 s of the cut's end; B takes its seat again, the old one
-    replaced, and hears both within 5 s, and they hear it. V vanishes (killed after the clean window): the node lets its
-    seat go within 55 s (the hot link's window). When every seat detaches, the node holds no seat and no session."""
+    arrive, both ways. B cut (its router forwards no UDP) for 4 s: A and C never stop hearing each other; B's seat
+    holds and it hears both again within 5 s of the cut's end; B takes its seat again, the old one replaced, and hears
+    both within 5 s, and they hear it. B cut again for 8 s (`long_cut_8s`): its seat is kept at both ends (inside Amp's
+    15 s unanswered-send window), it hears both again within 5 s, and they hear it. V vanishes (killed after the clean
+    window): the node lets its seat go within 20 s (the window, its 2 s grace and a sweep; 55 s on a released node
+    before pp-cpp-amp v9.6.0, the hot link's window). When every seat detaches, the node holds no seat and no
+    session."""
     ip = public_node(s)
     node = s.server("node", "node", ip, "pp-node", {"PP_NODE_CAP_MEDIA_RELAY": "1"})
     node.start()
@@ -676,10 +735,17 @@ def media_relay(s):
                  {"heard": got, "sent": sent})
     s.expect("V sends nothing: A hears nothing on its stream",
              clean["v"].get("tx") == 0 and not heard(clean["a"], 4).get("frames"), clean["v"])
-    # V vanishes (its process killed: no detach, no close); the node is checked for letting its seat go at the end.
+    # V vanishes (its process killed: no detach, no close): the node lets its seat go once its link to V is judged dead
+    # (the node sends V the others' frames, so its own Amp decides); the time is kept.
     v.proc.kill()
     v.proc.wait()
     v_killed = time.monotonic()
+    bound = vanished_seat_s(s)
+    released = until(lambda: metric(node.metrics(), "pp_media_relay_participants") == 3, bound)
+    s.results["v_seat_released_s"] = round(time.monotonic() - v_killed, 1) if released else None
+    s.expect(f"the node lets V's vanished seat go within {bound} s", released,
+             {"participants": metric(node.metrics(), "pp_media_relay_participants"),
+              "since_v_killed_s": round(time.monotonic() - v_killed, 1)})
 
     # B's access link lossy, both ways.
     impair(s, "b", "r2", LOSSY)
@@ -692,9 +758,9 @@ def media_relay(s):
                  f"{other.upper()}'s frames", sent > 0 and got.get("frames", 0) >= MEDIA_LOSSY_SHARE * sent,
                  {"heard": got, "sent": sent})
 
-    # B cut: its router forwards nothing for 8 s. Its link to the node is hot (the seat's channels ask for it), so
-    # neither end gives it up within its window (Amp's hot keepalive: 20 s, the window 2.5 times that): the seat holds
-    # and its frames come back on their own; B then takes its seat again, as an app does after a gap.
+    # B cut: its router forwards nothing for 4 s, well inside Amp's unanswered-send window (15 s), so neither end,
+    # sending and hearing nothing back, probes the link yet: the seat holds and its frames come back on their own. B
+    # then takes its seat again, as an app does after a gap.
     for seat in (a, c):
         seat.do("media_stats")
     subprocess.run(["ip", "netns", "exec", "r2", "nft", "-f", "-"], input=UDP_CUT, text=True, check=True)
@@ -726,14 +792,22 @@ def media_relay(s):
     for name in ("a", "c"):
         s.expect(f"{name.upper()} hears B again", heard(after[name], 2).get("frames", 0) > 0, heard(after[name], 2))
 
-    # V vanished (killed after the clean window): the node lets its seat go once its link's window has passed, and
-    # B's replaced seat is not counted twice.
-    released = until(lambda: metric(node.metrics(), "pp_media_relay_participants") == 3,
-                     max(1.0, VANISHED_SEAT_S - (time.monotonic() - v_killed)))
-    s.results["v_seat_released_s"] = round(time.monotonic() - v_killed, 1) if released else None
-    s.expect(f"the node lets V's vanished seat go within {VANISHED_SEAT_S} s; B's replaced seat counted once",
-             released, {"participants": metric(node.metrics(), "pp_media_relay_participants"),
-                        "since_v_killed_s": round(time.monotonic() - v_killed, 1)})
+    # B's replaced seat is not counted twice (V's was let go above).
+    s.expect("B's replaced seat counted once: three seats",
+             until(lambda: metric(node.metrics(), "pp_media_relay_participants") == 3, 2),
+             {"participants": metric(node.metrics(), "pp_media_relay_participants")})
+
+    # B cut for 8 s: still inside the unanswered-send window at both ends (pp-cpp-amp v9.7.0: 15 s, the same for every
+    # role), so neither B nor the node drops the link: the seat is kept and the frames come back on their own. (With
+    # v9.6.0's 5 s window B's own Amp dropped it at about 7 s.)
+    cut = long_cut(node, b, "r2", [publishers["a"], publishers["c"]], [a, c], publishers["b"])
+    s.results["long_cut_8s"] = cut
+    s.expect(f"B cut {MEDIA_LONG_CUT_S} s: its seat is kept at both ends", cut["seat_kept"], cut)
+    s.expect(f"after the {MEDIA_LONG_CUT_S} s cut B hears A and C again within {MEDIA_REATTACH_MS / 1000:.0f} s",
+             all(cut["after"]["frames"].values()), cut["after"])
+    for name in ("a", "c"):
+        s.expect(f"after the {MEDIA_LONG_CUT_S} s cut {name.upper()} hears B again", cut["others_heard"][name] > 0,
+                 cut["others_heard"])
 
     for seat in (a, b, c):
         seat.do("media_detach")
@@ -765,8 +839,9 @@ def media_publishers(s):
     nobody told of anyone before a frame; B's stream joins at A and C on its first frame (within 2 s of B starting), and
     never at B; then A's and C's; D, attaching late, is told the full set at once; B's detach is told as a leave. Where
     not: nothing is ever told and nobody waits. Either way the frames flow, the old seat's subscribed frames too. C
-    vanishes (killed, no detach): the node releases its seat, and A and D hear its stream leave, within 55 s (today's
-    window: a hot link's, 2.5 × Amp's 20 s keepalive; the times are kept). Nothing is left when the seats go."""
+    vanishes (killed, no detach): the node releases its seat, and A and D hear its stream leave, within 20 s (Amp's
+    15 s unanswered-send window, its 2 s grace and a sweep; on a released node before pp-cpp-amp v9.6.0 within 55 s, a
+    hot link's window, 2.5 × Amp's 20 s keepalive; the times are kept). Nothing is left when the seats go."""
     node_old = s.versions.get("node") == "old"
     ip = public_node(s)
     node = s.server("node", "node", ip, "pp-node", {"PP_NODE_CAP_MEDIA_RELAY": "1"})
@@ -869,8 +944,8 @@ def media_publishers(s):
             s.expect(f"{seat.name.upper()} was told nothing, all along", not held and not log[seat.name],
                      log[seat.name])
 
-    # C vanishes (its process killed: no detach, no close). The node releases its seat once its hot link's window has
-    # passed, and the seats the relay tells hear its stream leave then; both times are kept.
+    # C vanishes (its process killed: no detach, no close). The node releases its seat once its link to C is judged
+    # dead, and the seats the relay tells hear its stream leave then; both times are kept.
     listening = [x for x in (a, d) if answered.get(x.name, late.get("publishers"))]
     seats_before = metric(node.metrics(), "pp_media_relay_participants")
     c.proc.kill()
@@ -878,7 +953,8 @@ def media_publishers(s):
     killed = time.monotonic()
     vanished = {"seats_before": seats_before, "released_s": None,
                 **{f"{x.name}_heard_leave_s": None for x in listening}}
-    while time.monotonic() - killed < VANISHED_SEAT_S + 5:
+    bound = vanished_seat_s(s)
+    while time.monotonic() - killed < bound + 5:
         now = round(time.monotonic() - killed, 1)
         if vanished["released_s"] is None and \
                 metric(node.metrics(), "pp_media_relay_participants") == seats_before - 1:
@@ -892,12 +968,12 @@ def media_publishers(s):
             break
         time.sleep(0.5)
     s.results["vanished_c"] = vanished
-    s.expect(f"C vanished: the node releases its seat within {VANISHED_SEAT_S} s",
-             vanished["released_s"] is not None and vanished["released_s"] <= VANISHED_SEAT_S, vanished)
+    s.expect(f"C vanished: the node releases its seat within {bound} s",
+             vanished["released_s"] is not None and vanished["released_s"] <= bound, vanished)
     for x in listening:
         took = vanished[f"{x.name}_heard_leave_s"]
-        s.expect(f"C vanished: {x.name.upper()} hears its stream leave within {VANISHED_SEAT_S} s",
-                 took is not None and took <= VANISHED_SEAT_S
+        s.expect(f"C vanished: {x.name.upper()} hears its stream leave within {bound} s",
+                 took is not None and took <= bound
                  and {"stream": 3, "joined": False} in [{k: e.get(k) for k in ("stream", "joined")}
                                                         for e in log[x.name]], vanished)
 

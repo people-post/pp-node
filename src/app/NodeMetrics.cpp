@@ -142,11 +142,16 @@ void CollectMesh(MetricsRegistry& r, mesh::MeshHost& mesh) {
     set_limit("max_sources", limits.max_sources);
     set_limit("per_association", limits.per_association);
     set_limit("opens", limits.opens);
-    const char* interval = "The mesh's time limits: a peer's rekeys at most this often, the io lane's turn budget.";
+    const char* interval =
+        "The mesh's time limits: a peer's rekeys at most this often, the io lane's turn budget, "
+        "how long a link's sends go unanswered before it is probed (0 = off).";
     r.Gauge("pp_node_limit_seconds", interval, {{"limit", "min_rekey_interval"}})
         .Set(limits.min_rekey_interval ? std::chrono::duration<double>(*limits.min_rekey_interval).count() : 0.0);
     r.Gauge("pp_node_limit_seconds", interval, {{"limit", "turn_budget"}})
         .Set(limits.turn_budget ? std::chrono::duration<double>(*limits.turn_budget).count() : 0.0);
+    r.Gauge("pp_node_limit_seconds", interval, {{"limit", "unanswered_send_window"}})
+        .Set(limits.unanswered_send_window ? std::chrono::duration<double>(*limits.unanswered_send_window).count()
+                                           : 0.0);
     // The link count is live; the open channels are as the io lane last counted them (each scrape asks for the next),
     // so they are a scrape interval old (zeros before the first).
     r.Gauge("pp_link_active", "Amp links in the link table.").Set(static_cast<double>(snap.links));

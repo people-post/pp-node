@@ -1,6 +1,6 @@
 # pp-cpp-core: base, product, people, payment and net, with the cmake helpers they
-# build with (Platform, the capability and test helpers, the library pins' Pp<Lib>.cmake) and their vendored curl,
-# zlib and googletest. Fetched at its pin (cmake/PpPins.cmake) like any library, or from a checkout
+# build with (Platform, the capability and test helpers, the library pins' Pp<Lib>.cmake) and its vendored curl (zlib
+# and googletest are pp-cpp-third-party's since v6.0.0). Fetched at its pin (cmake/PpPins.cmake) like any library, or from a checkout
 # (-DPP_CPP_CORE_SOURCE_DIR=…, -DPP_SIBLINGS_DIR=..), and never added as a project: the app adds its five folders
 # itself (src/CMakeLists.txt, or cmake/PpCapabilitiesRoot.cmake, core's, for a build without the app). Since v3.0.0
 # it adds pp-cpp-mesh-types but neither the mesh nor Amp: cmake/PpCppAmp.cmake and cmake/PpCppMesh.cmake do.

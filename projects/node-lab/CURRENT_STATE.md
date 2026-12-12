@@ -1,6 +1,6 @@
 # The node lab — current state
 
-**As of:** 2026-12-11
+**As of:** 2026-12-12
 
 NL001–NL009 accepted (Hongwei, 2026-12-11). The first cut is built ([PHASES.md](PHASES.md) 1, 2 and 4; 3 and 5 wait
 for the hosted runner), N3's seats and the old seat, and pp-cpp-mesh v13.5.0's `publishers` across versions (6a–6c);
@@ -56,6 +56,18 @@ how to run it:
   check is "within 55 s": it pins today's window, a hot link's dead-peer window (2.5 × Amp's 20 s hot keepalive);
   pp-cpp-mesh's owner plans liveness from traffic flowing (an Amp change), and the times kept in `summary.json`
   (`vanished_c`, `v_seat_released_s`) will show the shrink.
+- **Found on pp-cpp-amp v9.6.0** (2026-12-12): a link that sent and heard nothing back was probed after Amp's 5 s cold
+  window and dropped 2 s later. A vanished seat went in 7.1–7.4 s, but a sender lost its seat in a gap over about 7 s:
+  N3's 8 s cut lost B's seat in every run, with either node (B's own Amp let it go, `transport_lost`, at 7.1–7.2 s).
+- **Resolved by the unanswered-send window** (pp-cpp-amp v9.7.0, pp-cpp-mesh-types v2.4.0, pp-cpp-mesh v13.8.0;
+  Hongwei, 2026-12-12): a link is probed after its sends go unanswered for 15 s, the same for every role and at both
+  ends, tunable (pp-node: `PP_NODE_LIMITS_UNANSWERED_SEND_WINDOW_MS`, docs/CONFIGURATION.md). Three runs of each:
+  this build's node lets N3's viewer go at 17.0 s and N3-pub's C at 17.3–17.4 s (A and D hear its leave in the same
+  poll); v10.1.0's node at 44.0–44.3 s and 50.2 s. The checks are within 20 s, or 55 s with a node before v9.6.0.
+  N3's 8 s cut (`long_cut_8s`) is a check again: B's seat kept at B and at the node, B hears A and C again and they
+  hear B, on this build's node and on v10.1.0's (`N3@old-node`), where the device's 15 s decides. The 4 s cut stays.
+  `N3`, `N3@old-node`, `N3-pub` and `N3-pub@old-node` pass three of three: about 61 s a run (88 s with the older
+  node), N3-pub about 26 s (58 s).
 - **Found with N3** (tools/lab/README.md § What it found): a seat's link is hot, so a seat holds through a cut shorter
   than Amp's window (2.5 × the 20 s hot keepalive) and a vanished device's seat stays that long; a serving node seats
   32 a session, not a desktop's 8 (DESIGN's N3 row corrected). In pp-node itself: `-DPP_CPP_MESH_GIT_TAG=…` (any

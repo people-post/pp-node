@@ -86,11 +86,6 @@ protected:
     ASSERT_EQ(bound.rfind("127.0.0.1:", 0), 0u) << bound;
     port_ = static_cast<uint16_t>(std::stoi(bound.substr(bound.rfind(':') + 1)));
     ASSERT_NE(port_, 0);
-    // The server's workers are up once one answers (until then a connection could find them all "busy").
-    // (Any answer: a server with a token answers 401.)
-    ASSERT_TRUE(Eventually(
-        [this] { return Ask("GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").rfind("HTTP/1.1 ", 0) == 0; },
-        seconds(5)));
   }
   void TearDown() override { server_.Stop(); }
 

@@ -29,7 +29,7 @@ std::vector<std::string> ParsePpNodeBootstrapPeersCsv(std::string_view csv);
  *   PP_NODE_CAPACITY_RESERVATIONS / _BRIDGES / _GROUP_CALLS   (mesh.capacity; a positive count)
  *   PP_NODE_LIMITS_MAX_LINKS / _MAX_PENDING_INBOUND   (mesh.limits; a positive count)
  *   PP_NODE_LIMITS_PER_SOURCE / _MAX_SOURCES / _PER_ASSOCIATION / _OPENS   (mesh.limits; a count, 0 = that budget off)
- *   PP_NODE_LIMITS_MIN_REKEY_INTERVAL_MS / _TURN_BUDGET_US   (mesh.limits; 0 = off)
+ *   PP_NODE_LIMITS_MIN_REKEY_INTERVAL_MS / _TURN_BUDGET_US / _UNANSWERED_SEND_WINDOW_MS   (mesh.limits; 0 = off)
  *   PP_NODE_CAPACITY_LINKS   (deprecated: read as PP_NODE_LIMITS_MAX_LINKS, with a warning, unless that is set)
  *   PP_NODE_ADVERTISE_MULTIADDRS
  *   PP_NODE_MESH_PUBLISH

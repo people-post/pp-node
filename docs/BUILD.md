@@ -121,15 +121,16 @@ What it needs and what it reads:
     is set). The binaries need it on.
   - `PP_NODE_VERSION`, `PP_NODE_RELEASE_VERSION`: pp-node's version. pp-cpp-core's product capability names the app's
     version, `PP_VERSION` / `PP_RELEASE_VERSION`, the consumer's when it sets them.
-  - pp-cpp-core's `PP_WARNINGS_AS_ERRORS` (default on at core v5.3.0) also reaches pp-node's targets.
-- **Shared libraries:** googletest (`GTest::gtest`, with the tests only) and sqlite (`SQLite::SQLite3`, with the relay
-  or the mailbox) come from pp-cpp-third-party, zlib from pp-cpp-core, each unless the build already has it. A
-  consumer's own copy must be visible where pp-node is added (defined in the same directory or a parent, or
-  `IMPORTED GLOBAL`), or pp-node does not see it and adds its own.
+  - pp-cpp-core's `PP_WARNINGS_AS_ERRORS` (default on) also reaches pp-node's targets; its `PP_CORE_BUILD_TESTS` is
+    pp-node's `PP_NODE_BUILD_TESTS` inside pp-node's folder.
+- **Shared libraries:** googletest (`GTest::gtest`, with the tests only), sqlite (`SQLite::SQLite3`, with the relay or
+  the mailbox) and zlib (`ZLIB::ZLIB`, pp-cpp-core's) come from pp-cpp-third-party, each from that library's module
+  alone and only if the build has none yet. A consumer's own copy must be visible where pp-node is added (defined in
+  the same directory or a parent, or `IMPORTED GLOBAL`), or pp-node does not see it and adds its own.
 - pp-node forces no cache value and adds no directory-wide definitions to the consumer's scope. Its own settings are
   its `PP_NODE_*` names and `PP_WITH_LEDGER`; the others it reads are the build's (the pins', `PP_CAPABILITIES`,
-  `PP_HEADLESS`). pp-cpp-core's root module, which pp-node includes, still forces some at v5.3.0 (the build type,
-  Release when none is given; `BUILD_SHARED_LIBS`, `BUILD_TESTING` and curl's options), until pp-cpp-core's own step.
+  `PP_HEADLESS`). pp-cpp-core's root module, which pp-node includes, forces none either (since core v6.0.0): the build
+  type is the consumer's, and curl's options stay in curl's folder.
 
 CI's `consumer` job configures [`cmake/consumers/library`](../cmake/consumers/library/CMakeLists.txt), a project that
 defines its own googletest and zlib first and then adds this repository this way, and fails if pp-node adds a binary,
