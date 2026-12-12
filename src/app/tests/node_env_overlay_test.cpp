@@ -169,12 +169,13 @@ struct LimitsEnv {
   EnvGuard opens{"PP_NODE_LIMITS_OPENS"};
   EnvGuard rekey{"PP_NODE_LIMITS_MIN_REKEY_INTERVAL_MS"};
   EnvGuard turn{"PP_NODE_LIMITS_TURN_BUDGET_US"};
+  EnvGuard unanswered{"PP_NODE_LIMITS_UNANSWERED_SEND_WINDOW_MS"};
   EnvGuard old_links{"PP_NODE_CAPACITY_LINKS"};
 };
 
-// mesh.limits from the environment (pp-cpp-core v4's keys): the link table positive, Amp's budgets, the rekey interval
-// and the turn budget 0 or more (0 turns one off); anything else keeps the config's, and an unset one stays unset (the
-// serving node's preset).
+// mesh.limits from the environment (pp-cpp-core v4's keys): the link table positive, Amp's budgets, the rekey interval,
+// the turn budget and the unanswered-send window 0 or more (0 turns one off); anything else keeps the config's, and an
+// unset one stays unset (the serving node's preset).
 TEST(NodeEnvOverlayTest, LimitsComeFromTheEnvironment) {
   LimitsEnv env;
   pp::node::NodeConfig config;
@@ -188,6 +189,7 @@ TEST(NodeEnvOverlayTest, LimitsComeFromTheEnvironment) {
   SetEnv("PP_NODE_LIMITS_OPENS", "0");
   SetEnv("PP_NODE_LIMITS_MIN_REKEY_INTERVAL_MS", "5000");
   SetEnv("PP_NODE_LIMITS_TURN_BUDGET_US", "20000");
+  SetEnv("PP_NODE_LIMITS_UNANSWERED_SEND_WINDOW_MS", "30000");
   pp::node::ApplyPpNodeConfigEnvOverlays(config);
   const pp::node::mesh::MeshLimits& limits = config.mesh.limits;
   EXPECT_EQ(limits.max_links, std::optional<size_t>(20000));
@@ -199,11 +201,19 @@ TEST(NodeEnvOverlayTest, LimitsComeFromTheEnvironment) {
   EXPECT_EQ(limits.opens, std::optional<uint32_t>(0)) << "0: that budget off";
   EXPECT_EQ(limits.min_rekey_interval, std::optional<std::chrono::milliseconds>(5000));
   EXPECT_EQ(limits.turn_budget, std::optional<std::chrono::microseconds>(20000));
+  EXPECT_EQ(limits.unanswered_send_window, std::optional<std::chrono::milliseconds>(30000));
   EXPECT_FALSE(limits.active_heartbeat.has_value()) << "the live paths' timers are config only";
 
   SetEnv("PP_NODE_LIMITS_PER_ASSOCIATION", "4294967296");
+  SetEnv("PP_NODE_LIMITS_UNANSWERED_SEND_WINDOW_MS", "-1");
   pp::node::ApplyPpNodeConfigEnvOverlays(config);
   EXPECT_EQ(config.mesh.limits.per_association, std::optional<uint32_t>(512)) << "out of range keeps the config's";
+  EXPECT_EQ(config.mesh.limits.unanswered_send_window, std::optional<std::chrono::milliseconds>(30000))
+      << "negative keeps the config's";
+
+  SetEnv("PP_NODE_LIMITS_UNANSWERED_SEND_WINDOW_MS", "0");
+  pp::node::ApplyPpNodeConfigEnvOverlays(config);
+  EXPECT_EQ(config.mesh.limits.unanswered_send_window, std::optional<std::chrono::milliseconds>(0)) << "0: off";
 }
 
 // A deployed node's PP_NODE_CAPACITY_LINKS keeps working (warned) as the link table's size, until the new name is set.

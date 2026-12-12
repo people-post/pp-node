@@ -92,8 +92,9 @@ void ApplyLimitDurationEnv(const char* name, std::optional<Duration>& out) {
 
 /**
  * `mesh.limits` (pp-cpp-core v4, pp-cpp-mesh-types MeshLimits): the overrides of the serving node's preset an
- * operator tunes, named as the config's keys. The link table is positive; an Amp budget, the rekey interval and the
- * turn budget may be 0 (off). The live paths' timers are a call's, not a node's: config only.
+ * operator tunes, named as the config's keys. The link table is positive; an Amp budget, the rekey interval, the
+ * turn budget and the unanswered-send window may be 0 (off). The live paths' timers are a call's, not a node's: config
+ * only.
  */
 void ApplyLimitsEnv(mesh::MeshLimits& limits) {
   ApplyLimitCountEnv("PP_NODE_LIMITS_MAX_LINKS", LimitRange::Positive, limits.max_links);
@@ -104,6 +105,8 @@ void ApplyLimitsEnv(mesh::MeshLimits& limits) {
   ApplyLimitCountEnv("PP_NODE_LIMITS_OPENS", LimitRange::NonNegative, limits.opens);
   ApplyLimitDurationEnv("PP_NODE_LIMITS_MIN_REKEY_INTERVAL_MS", limits.min_rekey_interval);
   ApplyLimitDurationEnv("PP_NODE_LIMITS_TURN_BUDGET_US", limits.turn_budget);
+  // pp-cpp-mesh-types v2.4: a link whose sends go unanswered this long is probed, and let go if that goes unanswered.
+  ApplyLimitDurationEnv("PP_NODE_LIMITS_UNANSWERED_SEND_WINDOW_MS", limits.unanswered_send_window);
   // Deployed nodes (before pp-cpp-core v4): the link table was PP_NODE_CAPACITY_LINKS. Read into max_links, warned,
   // unless the new name is set.
   if (const char* old_links = EnvOrNull("PP_NODE_CAPACITY_LINKS")) {

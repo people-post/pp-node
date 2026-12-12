@@ -68,11 +68,13 @@ TEST(NodeMeshServicesTest, TheOperatorsLimitsReachTheHost) {
   mesh.limits.max_links = 20000;
   mesh.limits.opens = 0;
   mesh.limits.turn_budget = std::chrono::microseconds{5000};
+  mesh.limits.unanswered_send_window = std::chrono::milliseconds{30000};
   mesh::MeshHostConfig cfg;
   ApplyNodeHosting(cfg, mesh, /*node_role=*/true);
   EXPECT_EQ(cfg.limits.max_links, std::optional<size_t>(20000));
   EXPECT_EQ(cfg.limits.opens, std::optional<uint32_t>(0)) << "0 turns that budget off";
   EXPECT_EQ(cfg.limits.turn_budget, std::optional<std::chrono::microseconds>(5000));
+  EXPECT_EQ(cfg.limits.unanswered_send_window, std::optional<std::chrono::milliseconds>(30000));
   EXPECT_FALSE(cfg.limits.per_source.has_value()) << "unset: the role's preset";
   EXPECT_EQ(cfg.role, mesh::MeshHostConfig{}.role) << "the caller says the role";
 }
