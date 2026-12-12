@@ -50,7 +50,7 @@ void ConfigureNodeAmpDht(mesh::MeshHost& mesh, IdentityStore& identity, const Me
   const bool participate = node_role && config.capabilities.dht;
 
   mesh::AmpDhtProtocolConfig cfg;
-  cfg.local_peer_id = local_peer_id; // its records' addresses: none given, the mesh's own
+  cfg.local_peer_id = local_peer_id; // its records' addresses: none given, the mesh's (AdvertisedAddresses)
   if (auto priv = identity.GetDeviceMlDsaPrivateKey()) {
     cfg.device_signing_secret = *priv;
   }

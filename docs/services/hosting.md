@@ -31,16 +31,17 @@ know.
 - **The node's own row (MB002).** `LocalMeshOwnRow` says what the node is (its account and keys, its services, its
   version); `MeshHost::SetOwnDirectoryRow` serves it, with the PeerId, the wire version and the host's addresses at
   each request (`MeshHost::AdvertisedAddresses`: `mesh.advertise_multiaddrs` first, then the usable observed ones,
-  dial-worthy, never a wildcard bind). The DHT's records carry the usable observed addresses, read at each publish
-  (the mesh's rule, unchanged). `BuildLocalMeshNodeHit` is a
-  deprecated forwarder for one library release.
+  dial-worthy, never a wildcard bind). Since pp-cpp-mesh v13.10.0 the DHT's records list the same addresses, read at
+  each publish (before, the usable observed ones only). `BuildLocalMeshNodeHit` is a deprecated forwarder for one
+  library release.
 - **Protocols (MB003).** Each node service advertises the protocols it serves through a registration it holds while
   it serves (`MeshHost::AdvertiseProtocols`): the ledger role's and the relay's sit side by side, and neither
   withdraws the other's.
 
 What changed for an operator with it: the row lists the configured addresses first (they came after the observed ones
 before), is current at each request (it was fixed at start, so an address found later by UPnP or dial-back was not in
-it), and never lists a wildcard bind (the old fallback could).
+it), and never lists a wildcard bind (the old fallback could). The DHT's records now carry the configured addresses
+too, first, and drop a LAN address beside a public one, as the row does.
 
 ## The media relay's data track
 

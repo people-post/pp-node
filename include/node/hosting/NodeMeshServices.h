@@ -48,7 +48,7 @@ std::vector<std::string> CollectNodeQueryPeerKeys(const std::vector<std::string>
                                                   const std::vector<mesh::MeshDirectoryNode>& directory_nodes = {});
 
 /**
- * Amp DHT: participate (and publish relay records per capability, at the mesh's current addresses)
+ * Amp DHT: participate (and publish relay records per capability, at the host's AdvertisedAddresses)
  * only as a node with `dht`. `query_peer_keys`: none = the mesh's own (MeshHost::QueryPeerKeys: the
  * directory's nodes, then the seeds), kept current as they change; given = those, as they are.
  * `reach_held_down`: the reach record holds a peer down — the DHT neither dials nor keeps it
