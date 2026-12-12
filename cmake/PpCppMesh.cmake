@@ -19,10 +19,8 @@ foreach(_target pp_common pp_crypto pp_mesh_types pp_amp_link)
 endforeach()
 
 # Its tests and lab are pp-cpp-mesh's CI's: off when another project adds it (pp-specs cpp-source-layout CS014). UPnP
-# stays at the mesh's default, off (turning it on is a product decision).
-# Its -Werror follows ours: a plain variable overrides the library's option() (CMP0077), so turning
-# PP_WARNINGS_AS_ERRORS off reaches it in an existing build folder too.
-set(PP_MESH_WARNINGS_AS_ERRORS ${PP_WARNINGS_AS_ERRORS})
+# stays at the mesh's default, off (turning it on is a product decision). Its -Werror follows the build's
+# PP_WARNINGS_AS_ERRORS by its own default (since v13.7.0).
 
 pp_pin_make_available(pp-cpp-mesh)
 
