@@ -3,6 +3,7 @@
 // key), polls with the HTTPS relay's cursors, soft acks, clears, stream history, and watch told of new mail.
 
 #include "node/mailbox/MailboxCalls.h"
+#include "node/relay/RelayEndpoint.h"
 
 #include "core/base/Iso8601.h"
 #include "common/ValueJson.h"
@@ -12,14 +13,18 @@
 #include "core/net/RelayMailboxSignPayload.h"
 #include "core/people/AccountCard.h"
 #include "core/people/RelayGrantSigner.h"
+#include "common/metrics/MetricsRegistry.h"
+#include "mesh/host/MeshHost.h"
+#include "mesh/testing/host_testing.h"
+#include "mesh/testing/mesh_test_harness.h"
+#include "mesh/testing/raw_json_exchange.h"
 
 #include <gtest/gtest.h>
 #include <sodium.h>
 
-#include <atomic>
 #include <chrono>
 #include <filesystem>
-#include <mutex>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -56,19 +61,6 @@ struct Account {
     const core::ByteVector typed = SignTyped(keys.secret_key, core::ByteVector(bytes.begin(), bytes.end())).value();
     return Base64Encode(core::ByteVector(typed.begin() + 1, typed.end()));
   }
-};
-
-/** A watch's stream as the endpoint gives it: the frames it got, and whether it is open. */
-class FakeStream final : public relay::RelayStream {
-public:
-  void Send(const Object& frame) override {
-    const std::lock_guard<std::mutex> lock(mu);
-    frames.push_back(frame.getString("op").value_or(""));
-  }
-  bool Open() const override { return open.load(); }
-  std::mutex mu;
-  std::vector<std::string> frames;
-  std::atomic<bool> open{true};
 };
 
 class MailboxCallsTest : public ::testing::Test {
@@ -266,36 +258,141 @@ TEST_F(MailboxCallsTest, StreamHistoryReadsOneSendersStreamByIndexKey) {
   EXPECT_EQ(answer.body.getObject("cursor")->getIf<int64_t>("next_min_index_key"), 4);
 }
 
-TEST_F(MailboxCallsTest, AWatchIsToldOfNewMailAndOnlyWhileOpen) {
-  Object body;
-  body.set("requester_account_id", alice_.id);
-  body.set("cursor", "");
-  Envelope(body, alice_.Sign(BuildMailboxPollSignBytes(kAudience, alice_.id, "", now_)));
-  auto stream = std::make_shared<FakeStream>();
-  Object frame;
-  frame.set("op", "watch");
-  frame.set("body", body);
-  const std::string text = DumpJson(frame);
-  const auto answer = router_.RouteMaybeHeld("QmCaller", {text.begin(), text.end()}, [&] { return stream; });
-  EXPECT_FALSE(answer.has_value()) << "held";
-  EXPECT_EQ(calls_->Watching(alice_.id), 1u);
-
-  ASSERT_EQ(SendAsContact(bob_, alice_, 1).status, 200);
-  ASSERT_EQ(SendAsContact(bob_, alice_, 1).status, 200); // a duplicate: no second mail
-  {
-    const std::lock_guard<std::mutex> lock(stream->mu);
-    EXPECT_EQ(stream->frames, std::vector<std::string>{"mail"});
+/** The mailbox's calls served on a relay endpoint (B), a client (A) speaking to it by hand: for `watch`. */
+class MailboxWatchTest : public MailboxCallsTest {
+protected:
+  void SetUp() override {
+    MailboxCallsTest::SetUp();
+    auto created = mesh::test::AmpMeshHarness::Create();
+    ASSERT_TRUE(static_cast<bool>(created));
+    h_ = std::move(*created);
+    ASSERT_TRUE(static_cast<bool>(mesh::test::AttachAmpStack(host_b_, std::move(h_->stack_b), h_->ma_b)));
+    ASSERT_TRUE(static_cast<bool>(h_->runtime_a->RegisterEndpoint("relay", h_->ma_b)));
+    ASSERT_TRUE(static_cast<bool>(h_->runtime_b->RegisterEndpoint("client", h_->ma_a)));
   }
-  stream->open = false;
-  EXPECT_EQ(calls_->Watching(alice_.id), 0u);
+  void TearDown() override {
+    endpoint_.Stop();
+    calls_->EndWatches(); // the mailbox's Stop: before the mesh stops
+    h_->PumpBoth();
+    host_b_.Stop();
+    MailboxCallsTest::TearDown();
+  }
+  void Serve(pp::amp::ServedProtocol protocol = relay::RelayEndpoint::Protocol()) {
+    ASSERT_TRUE(static_cast<bool>(endpoint_.Start(host_b_, router_, std::move(protocol))));
+  }
+  std::string WatchFrame(const Account& who, const std::string& audience = kAudience) {
+    Object body;
+    body.set("requester_account_id", who.id);
+    body.set("cursor", "");
+    Envelope(body, who.Sign(BuildMailboxPollSignBytes(kAudience, who.id, "", now_)));
+    body.set("audience", audience);
+    Object frame;
+    frame.set("op", "watch");
+    frame.set("body", body);
+    return DumpJson(frame);
+  }
+  /** Opens a watch by hand; `while_open` runs once per round until it returns true, the channel still open. */
+  mesh::test::RawJsonReplies Watch(const std::string& frame, const std::function<bool()>& while_open,
+                                   const size_t want_frames) {
+    bool done = false;
+    return mesh::test::RawJsonExchange(
+        *h_->runtime_a,
+        [&] {
+          h_->PumpBoth();
+          if (!done && while_open) {
+            done = while_open();
+          }
+        },
+        "relay", core::kRpcRelayProtocolId, {frame}, want_frames);
+  }
 
-  body.set("audience", "QmAnotherRelay");
-  frame.set("body", body);
-  const std::string refused = DumpJson(frame);
-  const auto wrong = router_.RouteMaybeHeld("QmCaller", {refused.begin(), refused.end()},
-                                            [] { return std::make_shared<FakeStream>(); });
-  ASSERT_TRUE(wrong.has_value()) << "a refused watch is answered";
-  EXPECT_EQ(wrong->code, "wrong_audience");
+  std::unique_ptr<mesh::test::AmpMeshHarness> h_;
+  MetricsRegistry metrics_;
+  mesh::MeshHost host_b_{mesh::MeshExecutors{}, metrics_};
+  relay::RelayEndpoint endpoint_;
+};
+
+// AMP.md § watch: a watch is told `{op: "mail"}` of new mail while its channel is open, and dropped when it closes.
+TEST_F(MailboxWatchTest, AWatchIsToldOfNewMailAndOnlyWhileOpen) {
+  Serve();
+  const auto replies = Watch(
+      WatchFrame(alice_),
+      [&] {
+        if (calls_->Watching(alice_.id) != 1) {
+          return false;
+        }
+        EXPECT_EQ(SendAsContact(bob_, alice_, 1).status, 200);
+        EXPECT_EQ(SendAsContact(bob_, alice_, 1).status, 200); // a duplicate: no second mail
+        return true;
+      },
+      2);
+  ASSERT_EQ(replies.frames.size(), 1u) << "one mail, nothing more";
+  EXPECT_EQ(replies.frames.front(), R"({"op":"mail"})");
+  EXPECT_FALSE(replies.closed);
+  h_->PumpUntil([&] { return calls_->Watching(alice_.id) == 0; });
+  EXPECT_EQ(calls_->Watching(alice_.id), 0u) << "the client closed it";
+}
+
+TEST_F(MailboxWatchTest, ARefusedWatchIsAnsweredAndClosed) {
+  Serve();
+  const auto replies = Watch(WatchFrame(alice_, "QmAnotherRelay"), {}, 1);
+  ASSERT_EQ(replies.frames.size(), 1u);
+  const auto answer = TryParseObject(replies.frames.front());
+  ASSERT_TRUE(answer.has_value());
+  EXPECT_EQ(answer->getString("code").value_or(""), "wrong_audience");
+  EXPECT_TRUE(replies.closed);
+  EXPECT_EQ(calls_->Watching(alice_.id), 0u);
+}
+
+// The endpoint caps held calls; a watch past them is answered `rate_limited` (AMP.md's error shape) and closed.
+TEST_F(MailboxWatchTest, AWatchPastTheHeldCapsIsRateLimited) {
+  pp::amp::ServedProtocol protocol = relay::RelayEndpoint::Protocol();
+  protocol.max_held_per_peer = 1;
+  Serve(std::move(protocol));
+  mesh::test::RawJsonReplies second;
+  (void)Watch(
+      WatchFrame(alice_),
+      [&] {
+        if (calls_->Watching(alice_.id) != 1) {
+          return false;
+        }
+        second = Watch(WatchFrame(bob_), {}, 1);
+        return true;
+      },
+      1);
+  ASSERT_EQ(second.frames.size(), 1u);
+  const auto answer = TryParseObject(second.frames.front());
+  ASSERT_TRUE(answer.has_value());
+  EXPECT_EQ(answer->getIf<int64_t>("status"), 429);
+  EXPECT_EQ(answer->getString("code").value_or(""), "rate_limited");
+  EXPECT_TRUE(second.closed);
+  EXPECT_EQ(calls_->Watching(bob_.id), 0u);
+}
+
+// The mailbox stops before the mesh: its watches close, and a later watch is answered, not held.
+TEST_F(MailboxWatchTest, EndWatchesClosesThemAndHoldsNoMore) {
+  Serve();
+  bool ended = false;
+  const auto first = Watch(
+      WatchFrame(alice_),
+      [&] {
+        if (calls_->Watching(alice_.id) != 1) {
+          return false;
+        }
+        calls_->EndWatches();
+        ended = true;
+        return true;
+      },
+      1);
+  ASSERT_TRUE(ended);
+  EXPECT_TRUE(first.closed);
+  EXPECT_TRUE(first.frames.empty());
+  EXPECT_EQ(calls_->WatchingTotal(), 0u);
+  const auto later = Watch(WatchFrame(alice_), {}, 1);
+  ASSERT_EQ(later.frames.size(), 1u);
+  EXPECT_EQ(TryParseObject(later.frames.front())->getString("code").value_or(""), "busy");
+  EXPECT_TRUE(later.closed);
+  EXPECT_EQ(calls_->WatchingTotal(), 0u);
 }
 
 TEST_F(MailboxCallsTest, TheOwnersRevokeCanDeleteAnInviteesMail) {

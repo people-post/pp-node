@@ -13,6 +13,10 @@
 #include <vector>
 #include "node/Names.h"
 
+namespace pp::amp {
+class ServedReply;
+} // namespace pp::amp
+
 namespace pp::node::relay {
 using namespace ::pp::core;
 
@@ -42,24 +46,12 @@ std::vector<uint8_t> EncodeRelayAnswer(const RelayAnswer& answer);
 using RelayCallHandler = std::function<RelayAnswer(const std::string& peer_id, const Object& body)>;
 
 /**
- * The server's side of a held exchange (AMP.md § watch): frames it sends later, on any thread, while the channel is
- * open. The channel closes when the last holder lets go of it, or when the client goes.
- */
-class RelayStream {
-public:
-  virtual ~RelayStream() = default;
-  /** Sends one frame (`{op: "mail"}`); nothing once closed. */
-  virtual void Send(const Object& frame) = 0;
-  /** The channel is still open. */
-  virtual bool Open() const = 0;
-};
-
-/**
- * A held call's handler: the refusal to answer with (the channel then closes), or none, having kept `stream` to
- * send on later. Runs on a worker.
+ * A held call's handler (AMP.md § watch): its answer (a refusal; the channel then closes), or none, having held `reply`
+ * (ServedReply::Hold) and kept it to send on later. A Hold refused (past the endpoint's held caps) is answered in the
+ * protocol: `rate_limited`. Runs on a worker.
  */
 using RelayHeldHandler = std::function<std::optional<RelayAnswer>(const std::string& peer_id, const Object& body,
-                                                                  std::shared_ptr<RelayStream> stream)>;
+                                                                  const std::shared_ptr<pp::amp::ServedReply>& reply)>;
 
 /**
  * The calls a relay serves, by name (AMP.md § Frames: `op`), each added by the part that serves it: the relay role
@@ -83,11 +75,11 @@ public:
   RelayAnswer Route(const std::string& peer_id, const std::vector<uint8_t>& frame) const;
 
   /**
-   * Route for a channel that may be held: a held op gets the stream `open_stream` makes, and none is returned while
-   * its handler keeps it; any other request is answered as Route answers it.
+   * Serves one request on its channel (RelayEndpoint's handler): a held op's handler gets `reply`; any other request,
+   * and a held op's refusal, is answered on it as Route answers.
    */
-  std::optional<RelayAnswer> RouteMaybeHeld(const std::string& peer_id, const std::vector<uint8_t>& frame,
-                                            const std::function<std::shared_ptr<RelayStream>()>& open_stream) const;
+  void Serve(const std::string& peer_id, const std::vector<uint8_t>& frame,
+             const std::shared_ptr<pp::amp::ServedReply>& reply) const;
 
 private:
   std::map<std::string, RelayCallHandler> handlers_;

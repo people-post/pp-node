@@ -49,6 +49,11 @@ public:
   void AddTo(relay::RelayCallRouter& router) const;
   /** Deletes `account`'s waiting mail (the owner's `invite-revoke` with `delete_mail`). */
   void DeleteMailOf(const std::string& account) const;
+  /**
+   * Closes every watch and holds no more (a later one is answered `busy`): the mailbox stops, before the mesh does, as
+   * a held call is its holder's to close.
+   */
+  void EndWatches() const;
   /** How many watches are open for `account` (tests, status). */
   size_t Watching(const std::string& account) const;
   /** How many watches are open in all (metrics). */

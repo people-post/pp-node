@@ -77,10 +77,11 @@ TEST(RelayServiceTest, ItAdvertisesItsProtocolWhileServingAndWithdrawsOnlyItsOwn
   };
   const std::string other = "/pp-node/test/other-service/1.0.0";
   mesh::MeshRegistration other_service = mesh.AdvertiseProtocols({other});
+  const std::filesystem::path dir = FreshDir();
   {
     relay::RelayService relay;
     relay::RelayService::Options options;
-    options.work_dir = (FreshDir() / "relay").string();
+    options.work_dir = (dir / "relay").string();
     options.settings.enabled = true;
     ASSERT_TRUE(static_cast<bool>(relay.Start(mesh, options)));
     EXPECT_FALSE(advertises(core::kRpcRelayProtocolId)) << "not before it serves";
@@ -90,7 +91,9 @@ TEST(RelayServiceTest, ItAdvertisesItsProtocolWhileServingAndWithdrawsOnlyItsOwn
     relay.Stop();
     EXPECT_FALSE(advertises(core::kRpcRelayProtocolId)) << "withdrawn at Stop";
     EXPECT_TRUE(advertises(other)) << "the other service's stays";
-    std::filesystem::remove_all(std::filesystem::path(options.work_dir).parent_path());
   }
   mesh.Stop();
+  // Once the service and the mesh are gone: Windows deletes no file still open (the relay's store).
+  std::error_code ignored;
+  std::filesystem::remove_all(dir, ignored);
 }

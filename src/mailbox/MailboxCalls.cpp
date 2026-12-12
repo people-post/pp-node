@@ -2,6 +2,9 @@
 
 #include "node/relay/RelaySignedCall.h"
 
+#include "amp/link/RequestServer.h"
+#include "common/ValueJson.h"
+
 #include "core/base/Iso8601.h"
 #include "common/Utilities.h"
 #include "core/crypto/CryptoUtil.h"
@@ -95,7 +98,7 @@ uint64_t DecodeCursor(const std::string& cursor) {
   return ec == std::errc() && end == text.data() + text.size() ? seq : 0;
 }
 
-struct MailboxCalls::State {
+struct MailboxCalls::State : std::enable_shared_from_this<MailboxCalls::State> {
   explicit State(Deps d) : deps(std::move(d)) {}
 
   Deps deps;
@@ -104,8 +107,10 @@ struct MailboxCalls::State {
   mutable WindowQuota recipient_quota{kHourMs};
   mutable WindowQuota sender_rate{60 * 1000};
   mutable WindowQuota unverified_rate{60 * 1000};
-  /** Watch streams are kept alive here, so the channel stays open while the client watches. */
-  mutable std::map<std::string, std::vector<std::shared_ptr<relay::RelayStream>>> held;
+  /** Each account's watches, held here until their channels close (OnClosed drops them), or EndWatches. */
+  mutable std::map<std::string, std::vector<std::shared_ptr<pp::amp::ServedReply>>> watches;
+  /** EndWatches ran: a watch is answered, not held. */
+  mutable bool watches_ended = false;
 
   int64_t Now() const { return deps.clock ? deps.clock() : util::NowUnixMs(); }
 
@@ -200,25 +205,18 @@ struct MailboxCalls::State {
   }
 
   void Notify(const std::string& recipient) const {
-    std::vector<std::shared_ptr<relay::RelayStream>> open;
+    std::vector<std::shared_ptr<pp::amp::ServedReply>> open;
     {
       const std::lock_guard<std::mutex> lock(mu);
-      auto it = held.find(recipient);
-      if (it == held.end()) {
-        return;
-      }
-      auto& streams = it->second;
-      streams.erase(std::remove_if(streams.begin(), streams.end(), [](const auto& s) { return !s->Open(); }),
-                    streams.end());
-      open = streams;
-      if (streams.empty()) {
-        held.erase(it);
+      if (const auto it = watches.find(recipient); it != watches.end()) {
+        open = it->second;
       }
     }
     Object mail;
     mail.set("op", "mail");
-    for (const auto& stream : open) {
-      stream->Send(mail);
+    const std::string text = DumpJson(mail);
+    for (const auto& watch : open) {
+      (void)watch->Send({text.begin(), text.end()});
     }
   }
 
@@ -410,18 +408,42 @@ struct MailboxCalls::State {
     return answer;
   }
 
-  std::optional<relay::RelayAnswer> Watch(const Object& body, std::shared_ptr<relay::RelayStream> stream) const {
+  std::optional<relay::RelayAnswer> Watch(const Object& body,
+                                          const std::shared_ptr<pp::amp::ServedReply>& reply) const {
     const auto check = relay::CheckSignedCall(*relay::RelaySignedCallSpec("watch"), body, deps.audience, Now(),
                                               deps.registrations.Keys());
     if (!check.ok()) {
       return check.refusal;
     }
-    const std::lock_guard<std::mutex> lock(mu);
-    auto& streams = held[check.call->account_id];
-    streams.erase(std::remove_if(streams.begin(), streams.end(), [](const auto& s) { return !s->Open(); }),
-                  streams.end());
-    streams.push_back(std::move(stream));
+    if (!reply->Hold()) {
+      return relay::RelayRefusal("rate_limited", "Too many watches open");
+    }
+    const std::string& account = check.call->account_id;
+    {
+      const std::lock_guard<std::mutex> lock(mu);
+      if (watches_ended) {
+        // A final frame on the held channel, then its close.
+        return relay::RelayRefusal("busy", "The mailbox is stopping");
+      }
+      watches[account].push_back(reply);
+    }
+    // Outside the lock: told at once when the channel ended already.
+    reply->OnClosed([weak = weak_from_this(), account, gone = reply.get()]() {
+      if (const auto self = weak.lock()) {
+        self->DropWatch(account, gone);
+      }
+    });
     return std::nullopt;
+  }
+
+  void DropWatch(const std::string& account, const pp::amp::ServedReply* gone) const {
+    const std::lock_guard<std::mutex> lock(mu);
+    if (const auto it = watches.find(account); it != watches.end()) {
+      std::erase_if(it->second, [gone](const auto& watch) { return watch.get() == gone; });
+      if (it->second.empty()) {
+        watches.erase(it);
+      }
+    }
   }
 };
 
@@ -434,33 +456,43 @@ void MailboxCalls::AddTo(relay::RelayCallRouter& router) const {
   router.Add("ack_inbox", [s](const std::string&, const Object& body) { return s->Ack(body); });
   router.Add("clear_inbox", [s](const std::string&, const Object& body) { return s->Clear(body); });
   router.Add("stream_history", [s](const std::string&, const Object& body) { return s->History(body); });
-  router.AddHeld("watch", [s](const std::string&, const Object& body, std::shared_ptr<relay::RelayStream> stream) {
-    return s->Watch(body, std::move(stream));
-  });
+  router.AddHeld("watch", [s](const std::string&, const Object& body,
+                              const std::shared_ptr<pp::amp::ServedReply>& reply) { return s->Watch(body, reply); });
 }
 
 void MailboxCalls::DeleteMailOf(const std::string& account) const {
   (void)state_->deps.store->DeleteMailbox(account);
 }
 
+void MailboxCalls::EndWatches() const {
+  std::map<std::string, std::vector<std::shared_ptr<pp::amp::ServedReply>>> ended;
+  {
+    const std::lock_guard<std::mutex> lock(state_->mu);
+    state_->watches_ended = true;
+    ended.swap(state_->watches);
+  }
+  for (const auto& [account, watches] : ended) {
+    (void)account;
+    for (const auto& watch : watches) {
+      watch->Close();
+    }
+  }
+}
+
 size_t MailboxCalls::WatchingTotal() const {
   const std::lock_guard<std::mutex> lock(state_->mu);
   size_t open = 0;
-  for (const auto& [account, streams] : state_->held) {
+  for (const auto& [account, watches] : state_->watches) {
     (void)account;
-    open += static_cast<size_t>(std::count_if(streams.begin(), streams.end(), [](const auto& s) { return s->Open(); }));
+    open += watches.size();
   }
   return open;
 }
 
 size_t MailboxCalls::Watching(const std::string& account) const {
   const std::lock_guard<std::mutex> lock(state_->mu);
-  const auto it = state_->held.find(account);
-  if (it == state_->held.end()) {
-    return 0;
-  }
-  return static_cast<size_t>(
-      std::count_if(it->second.begin(), it->second.end(), [](const auto& s) { return s->Open(); }));
+  const auto it = state_->watches.find(account);
+  return it == state_->watches.end() ? 0 : it->second.size();
 }
 
 } // namespace pp::node::mailbox

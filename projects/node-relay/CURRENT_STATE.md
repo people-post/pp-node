@@ -34,8 +34,9 @@ Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR00
     only by pp-node-plus.
 
 - **NR3, the endpoint** (2026-11-30): the relay role serves `/pp/rpc/relay/1.0.0` (`RelayEndpoint`: one call per
-  channel, the call on a worker, the answer through `InboundReply`) from a router the role and each service add their
-  calls to (`RelayCallRouter`; an op it does not serve, or a frame it cannot read, is `relay_upgrade_required`). The
+  channel, the call on a worker, through pp-cpp-amp's `RequestServer` since v9.8, pp-specs mesh-node-boundary MB004)
+  from a router the role and each service add their calls to (`RelayCallRouter`; an op it does not serve, or a frame
+  it cannot read, is `relay_upgrade_required`). The
   role starts, the services add their calls, then it serves and advertises. `relay_identity` answers with the
   relay's certificate (`node.relay.certificate`: version 2 with the Amp binding, of this node's key, checked at start;
   none: `relay_identity_unavailable`). The ledger role and the relay each advertise their own protocols through a
@@ -74,7 +75,8 @@ Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR00
   (the HTTPS relay's `c1:<seq>` cursors, at most 100 records, bodies cut past 32 KiB so a page fits one Amp message),
   `ack_inbox` (soft), `clear_inbox`, `stream_history` (its cursor), and the held `watch` (`{op: "mail"}` on new mail,
   `{op: "ping"}` every 30 s). The endpoint holds a held call's channel open (no read timeout; a channel with no request
-  in 8 s is closed). The owner's `invite-revoke` with `delete_mail` deletes the invitee's mail.
+  in 8 s is closed; at most 8 held per peer and 16384 in all, `rate_limited` past them); the mailbox closes its
+  watches when it stops. The owner's `invite-revoke` with `delete_mail` deletes the invitee's mail.
 
 - **NR3, upkeep** (2026-12-01): the node's mailbox budget (`node.mailbox.max_total_bytes`, 1 GiB; past it `busy`),
   the HTTPS relay's send limits (120 a minute per sender; 120 a minute from one Amp peer for senders not registered
