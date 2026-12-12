@@ -31,7 +31,8 @@ know.
 - **The node's own row (MB002).** `LocalMeshOwnRow` says what the node is (its account and keys, its services, its
   version); `MeshHost::SetOwnDirectoryRow` serves it, with the PeerId, the wire version and the host's addresses at
   each request (`MeshHost::AdvertisedAddresses`: `mesh.advertise_multiaddrs` first, then the usable observed ones,
-  dial-worthy, never a wildcard bind). The DHT's records carry the same addresses. `BuildLocalMeshNodeHit` is a
+  dial-worthy, never a wildcard bind). The DHT's records carry the usable observed addresses, read at each publish
+  (the mesh's rule, unchanged). `BuildLocalMeshNodeHit` is a
   deprecated forwarder for one library release.
 - **Protocols (MB003).** Each node service advertises the protocols it serves through a registration it holds while
   it serves (`MeshHost::AdvertiseProtocols`): the ledger role's and the relay's sit side by side, and neither
