@@ -154,4 +154,12 @@ running; a relay that cannot be read sets no floor.
 
 JSON remains the durable seed profile (caps, budgets, pricing). Env is for secrets and per-instance overrides (Compose/Kubernetes). Implementation: `src/app/NodeEnvOverlay.*`.
 
+**Media relay terms** (file only; pp-specs mesh-node-boundary MB005): what the node's media relay states in each quote, set when the mesh starts.
+- `mesh.pricing.media_relay.rate`: the price per unit; `0` (the default) is free. The quote's label follows it, `volunteer` at 0 and `paid` above; `mesh.pricing.media_relay.mode` is not read.
+- `mesh.media_relay_budget.default_per_user_up_bps` / `_down_bps`: the bandwidth a quote states per participant.
+- `mesh.media_relay_budget.max_session_up_bps` / `_down_bps`: the bandwidth a quote states per session.
+- Any of these unset or `0` keeps the mesh's default (500 kbit/s up and 2 Mbit/s down per participant, 4 and 8 Mbit/s per session). `node_capacity_up_bps` / `_down_bps` are not read.
+
+Before pp-node lib-v2.10 (MB005) none of these reached a quote: every relay quoted volunteer, rate 0, at the defaults.
+
 **Initiation floor:** top-level `initiation_floor` (integer `pp_credit` minor units, default `0`) seeds `LocalIdentity.initiation_floor` when the identity value is still `0`. No Me UI yet — set in `config.json` for testing. It is published in the account card (version 3), which the relay takes at registration and reads strangers' price from; a sibling device's newer card sets it too.

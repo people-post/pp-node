@@ -93,6 +93,38 @@ TEST(NodeMeshServicesTest, TheOperatorsLimitsReachTheHost) {
 
 // The deprecated forwarder (one library release) answers as the mesh derives them (MB001): the directory's nodes that
 // list an address to dial them at, then the configured seeds' PeerIds; each once.
+// The operator's pricing and budget become the media relay's terms (mesh-node-boundary MB005): the rate (the label
+// follows it, the config's mode is not read) and the per-user and per-session bandwidth; 0 or unset keeps the mesh's.
+TEST(NodeMeshServicesTest, TheOperatorsPricingAndBudgetBecomeTheRelaysTerms) {
+  const mesh::MediaRelayTerms defaults;
+  MeshConfig none;
+  const mesh::MediaRelayTerms unset = MediaRelayTermsFrom(none);
+  EXPECT_EQ(unset.rate, 0.0) << "free unless a rate is set";
+  EXPECT_EQ(unset.user_up_bps, defaults.user_up_bps);
+  EXPECT_EQ(unset.session_down_bps, defaults.session_down_bps);
+  EXPECT_EQ(unset.ceiling_bytes, defaults.ceiling_bytes);
+
+  MeshConfig paid;
+  paid.pricing.media_relay.mode = "volunteer"; // a label: the rate decides
+  paid.pricing.media_relay.rate = 2.5;
+  paid.media_relay_budget.default_per_user_up_bps = 300'000;
+  paid.media_relay_budget.default_per_user_down_bps = 1'000'000;
+  paid.media_relay_budget.max_session_up_bps = 0; // the default
+  paid.media_relay_budget.max_session_down_bps = 6'000'000;
+  paid.media_relay_budget.node_capacity_up_bps = 99'000'000; // not a term
+  const mesh::MediaRelayTerms terms = MediaRelayTermsFrom(paid);
+  EXPECT_EQ(terms.rate, 2.5);
+  EXPECT_EQ(terms.user_up_bps, 300'000);
+  EXPECT_EQ(terms.user_down_bps, 1'000'000);
+  EXPECT_EQ(terms.session_up_bps, defaults.session_up_bps);
+  EXPECT_EQ(terms.session_down_bps, 6'000'000);
+  EXPECT_EQ(terms.ceiling_bytes, defaults.ceiling_bytes);
+
+  MeshConfig negative;
+  negative.pricing.media_relay.rate = -1;
+  EXPECT_EQ(MediaRelayTermsFrom(negative).rate, 0.0) << "no negative price";
+}
+
 TEST(NodeMeshServicesTest, TheDeprecatedQueryPeersForwardToTheMeshs) {
   const auto adp = [](const std::string& host, const std::string& peer_id) {
     return "/ip4/" + host + "/udp/443/adp/2/p2p/" + peer_id;

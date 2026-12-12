@@ -2,8 +2,9 @@
 
 What a node hosts for the mesh: which L4 services it serves (circuit relay, media relay and the DHT per its
 capabilities; the directory twin always), its DHT and directory config, its own directory row, and the org seed's open
-admission (`ApplyNodeHosting`, `StartOrgSeedServices`, …). Every node binary links it; an app's mesh in the node role
-uses it too. Headless. It was pp-cpp-core's `node` capability (`pp::core`, `core/node/`) until core v3.0.0 and is
+admission (`ApplyNodeHosting`, `StartOrgSeedServices`, …) and its media relay's terms from the operator's config
+(`MediaRelayTermsFrom`, pushed with `MeshHost::SetMediaRelayTerms`; docs/CONFIGURATION.md § Media relay terms). Every
+node binary links it; an app's mesh in the node role uses it too. Headless. It was pp-cpp-core's `node` capability (`pp::core`, `core/node/`) until core v3.0.0 and is
 pp-node's since, on the mesh's host methods only — no `Amp()`, relay server or directory pointers.
 
 **Paths:** header [`include/node/hosting/`](../../include/node/hosting/) (`"node/hosting/…"`), sources
