@@ -21,8 +21,8 @@ using namespace ::pp::core;
  * pp-node's ledger role (pp-ledger platform-integration pi4): one pp-ledger relay or miner, run on
  * this node's mesh runtime with the node's identity and address, from a work directory of its own
  * (pp-ledger's `config.json`, keys and data — PI003, PI004). The role's thread is its own; it
- * advertises the ledger's protocols on the mesh while their handlers are bound, and withdraws them
- * before they go.
+ * advertises the ledger's protocols on the mesh while their handlers are bound, beside any other
+ * service's (MeshHost::AdvertiseProtocols), and withdraws them before they go.
  *
  * Lifecycle: Start once the mesh is up; Stop (stop → join) before MeshHost::Stop.
  */
@@ -37,8 +37,9 @@ public:
     /** pp-ledger's work directory (created when missing; its `config.json` is the operator's). */
     std::string work_dir;
     /**
-     * Sets this role's protocols in the node's advertisement (the node combines them with the relay role's, since
-     * MeshHost::SetAppProtocols replaces the whole list). Empty: MeshHost::SetAppProtocols directly.
+     * Deprecated, not read (lib-v2.8; goes at the next library major; no [[deprecated]], which
+     * GCC reports wherever Options is destroyed): the role advertises the ledger's protocols itself,
+     * through a registration of its own (MeshHost::AdvertiseProtocols, pp-specs mesh-node-boundary MB003).
      */
     std::function<void(std::vector<std::string>)> advertise;
   };

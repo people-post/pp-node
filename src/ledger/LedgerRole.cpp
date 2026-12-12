@@ -19,6 +19,8 @@ struct LedgerRole::Impl {
   std::atomic<bool> listening{false};
   mutable std::mutex mu;
   std::optional<std::string> failure;
+  /** The ledger's protocols in the node's advertisement, while bound (under mu). */
+  mesh::MeshRegistration advertised;
 };
 
 std::optional<LedgerRole::Role> LedgerRole::RoleNamed(const std::string& name) {
@@ -59,15 +61,13 @@ Roe<void> LedgerRole::Start(mesh::MeshHost& mesh, Options options) {
   run.workDir = std::move(options.work_dir);
   run.host = ::pp::ledger::network::HostedAmpRuntime::Host{*guest, [&mesh]() { return mesh.AmpListenMultiaddr(); }};
   // The mesh refuses opens for protocols nothing serves: advertise the ledger's only while bound.
-  run.onListening = [&mesh, impl = impl_.get(), advertise = options.advertise](const bool listening) {
+  run.onListening = [&mesh, impl = impl_.get()](const bool listening) {
     impl->listening = listening;
-    std::vector<std::string> protocols =
-        listening ? ::pp::ledger::network::AmpLedgerServer::protocolIds() : std::vector<std::string>{};
-    if (advertise) {
-      advertise(std::move(protocols));
-    } else {
-      mesh.SetAppProtocols(std::move(protocols));
-    }
+    mesh::MeshRegistration advertised =
+        listening ? mesh.AdvertiseProtocols(::pp::ledger::network::AmpLedgerServer::protocolIds())
+                  : mesh::MeshRegistration{};
+    std::lock_guard lock(impl->mu);
+    std::swap(impl->advertised, advertised); // the old one goes, after the lock
   };
   impl_->runner = std::make_unique<::pp::ledger::RoleRunner>(std::move(run));
   impl_->thread = std::thread([impl = impl_.get()]() {
@@ -91,6 +91,9 @@ void LedgerRole::Stop() {
     impl_->thread.join();
   }
   impl_->runner.reset();
+  mesh::MeshRegistration advertised; // a runner that never said it stopped listening: withdrawn here
+  std::lock_guard lock(impl_->mu);
+  std::swap(impl_->advertised, advertised);
 }
 
 bool LedgerRole::Listening() const {

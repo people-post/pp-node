@@ -1,7 +1,12 @@
 #include "node/relay/RelayService.h"
 
-#include <gtest/gtest.h>
+#include "mesh/testing/host_testing.h"
+#include "mesh/testing/mesh_test_harness.h"
 
+#include <gtest/gtest.h>
+#include <sodium.h>
+
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 
@@ -53,4 +58,39 @@ TEST(RelayServiceTest, StopIsIdempotent) {
   relay.Stop();
   relay.Stop();
   EXPECT_FALSE(relay.Started());
+}
+
+// pp-specs mesh-node-boundary MB003: the relay advertises its protocol through a registration of its own while it
+// serves, beside another service's (the ledger role's), and takes back only its own at Stop.
+TEST(RelayServiceTest, ItAdvertisesItsProtocolWhileServingAndWithdrawsOnlyItsOwn) {
+  ASSERT_GE(sodium_init(), 0);
+  auto harness = mesh::test::AmpMeshHarness::Create();
+  ASSERT_TRUE(static_cast<bool>(harness));
+  MetricsRegistry metrics;
+  mesh::MeshHost mesh{mesh::MeshExecutors{}, metrics};
+  ASSERT_TRUE(static_cast<bool>(mesh::test::AttachAmpStack(mesh, std::move((*harness)->stack_b), (*harness)->ma_b)));
+  // What the node offers a peer at the handshake (its runtime's, which the harness keeps).
+  pp::amp::AmpRuntime& runtime = *(*harness)->runtime_b;
+  const auto advertises = [&runtime](const std::string& id) {
+    const auto offered = runtime.LocalCapability().protocols;
+    return std::find(offered.begin(), offered.end(), id) != offered.end();
+  };
+  const std::string other = "/pp-node/test/other-service/1.0.0";
+  mesh::MeshRegistration other_service = mesh.AdvertiseProtocols({other});
+  {
+    relay::RelayService relay;
+    relay::RelayService::Options options;
+    options.work_dir = (FreshDir() / "relay").string();
+    options.settings.enabled = true;
+    ASSERT_TRUE(static_cast<bool>(relay.Start(mesh, options)));
+    EXPECT_FALSE(advertises(core::kRpcRelayProtocolId)) << "not before it serves";
+    ASSERT_TRUE(static_cast<bool>(relay.Serve()));
+    EXPECT_TRUE(advertises(core::kRpcRelayProtocolId));
+    EXPECT_TRUE(advertises(other));
+    relay.Stop();
+    EXPECT_FALSE(advertises(core::kRpcRelayProtocolId)) << "withdrawn at Stop";
+    EXPECT_TRUE(advertises(other)) << "the other service's stays";
+    std::filesystem::remove_all(std::filesystem::path(options.work_dir).parent_path());
+  }
+  mesh.Stop();
 }

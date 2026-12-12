@@ -47,8 +47,9 @@ public:
     std::string work_dir;
     RelaySettings settings;
     /**
-     * Sets this role's protocols in the node's advertisement (the node combines them with the ledger role's, since
-     * MeshHost::SetAppProtocols replaces the whole list). Empty: MeshHost::SetAppProtocols directly.
+     * Deprecated, not read (lib-v2.8; goes at the next library major; no [[deprecated]], which
+     * GCC reports wherever Options is destroyed): the role advertises its protocol itself, through
+     * a registration of its own (MeshHost::AdvertiseProtocols, pp-specs mesh-node-boundary MB003).
      */
     std::function<void(std::vector<std::string>)> advertise;
     /** Epoch milliseconds, for reading the certificate; empty: the system clock. */
@@ -69,7 +70,8 @@ public:
   RelayCallRouter& Calls() { return calls_; }
   /**
    * Serves the endpoint on Amp's port for the relay protocol (the mesh's guest view: it only answers, so no reach) and
-   * advertises the protocol (nothing when the role did not start).
+   * advertises the protocol while it serves, beside any other service's (MeshHost::AdvertiseProtocols; nothing when
+   * the role did not start).
    */
   Roe<void> Serve();
   /** Withdraws the protocol, unbinds and stops the role. Idempotent. */
@@ -95,8 +97,6 @@ public:
   std::optional<std::string> Failure() const;
 
 private:
-  void Advertise(std::vector<std::string> protocols);
-
   bool started_ = false;
   bool signs_receipts_ = false;
   mesh::MeshHost* mesh_ = nullptr;
@@ -104,6 +104,8 @@ private:
   RelayCallRouter calls_;
   /** Where the endpoint's port comes from: wired to `mesh_` while serving (the endpoint serves nothing else). */
   RelayEndpoint endpoint_;
+  /** The relay protocol in the node's advertisement, while the endpoint serves. */
+  mesh::MeshRegistration advertised_;
   std::shared_ptr<const core::RelayCertificate> certificate_;
   std::optional<std::string> owner_;
   std::string audience_;

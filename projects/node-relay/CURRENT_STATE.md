@@ -38,8 +38,9 @@ Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR00
   calls to (`RelayCallRouter`; an op it does not serve, or a frame it cannot read, is `relay_upgrade_required`). The
   role starts, the services add their calls, then it serves and advertises. `relay_identity` answers with the
   relay's certificate (`node.relay.certificate`: version 2 with the Amp binding, of this node's key, checked at start;
-  none: `relay_identity_unavailable`). The ledger role and the relay advertise through one combiner
-  (`NodeAppProtocols`), since `MeshHost::SetAppProtocols` replaces the whole list. pp-cpp-core v0.3.0 (certificate v2,
+  none: `relay_identity_unavailable`). The ledger role and the relay each advertise their own protocols through a
+  registration they hold while they serve (`MeshHost::AdvertiseProtocols`, pp-cpp-mesh v13.9, pp-specs
+  mesh-node-boundary MB003; a combiner of pp-node's, `NodeAppProtocols`, before). pp-cpp-core v0.3.0 (certificate v2,
   grants, the mailbox's signed bytes), pp-specs v1.1.0.
 
 - **NR012, `pp-node operator`** (2026-11-30): `request` (the relay's public keys; its signing key made once, 0600),

@@ -1,4 +1,3 @@
-#include "app/NodeAppProtocols.h"
 #include "core/base/ProductIdentity.h"
 #include "app/NodeBootstrap.h"
 #include "app/NodeCompatFloor.h"
@@ -216,7 +215,7 @@ public:
 #endif
   }
 
-  pp::node::Roe<void> Start(pp::node::NodeBootstrapResult& boot, pp::node::NodeAppProtocols& protocols) {
+  pp::node::Roe<void> Start(pp::node::NodeBootstrapResult& boot) {
 #if defined(PP_NODE_HAS_LEDGER)
     if (!role_) {
       return {};
@@ -224,11 +223,9 @@ public:
     pp::node::ledger::LedgerRole::Options options;
     options.role = *role_;
     options.work_dir = dir_.empty() ? boot.profile_data_dir + "/ledger" : dir_;
-    options.advertise = protocols.For("ledger");
     return ledger_.Start(*boot.mesh, std::move(options));
 #else
     (void)boot;
-    (void)protocols;
     return {};
 #endif
   }
@@ -265,7 +262,7 @@ private:
  */
 class NodeServicesSlot {
 public:
-  pp::node::Roe<void> Start(pp::node::NodeBootstrapResult& boot, pp::node::NodeAppProtocols& protocols) {
+  pp::node::Roe<void> Start(pp::node::NodeBootstrapResult& boot) {
     std::string started;
     auto log = pp::node::logging::getRootLogger();
 #if defined(PP_NODE_HAS_RELAY)
@@ -283,7 +280,6 @@ public:
     pp::node::relay::RelayService::Options relay_options;
     relay_options.work_dir = boot.profile_data_dir + "/relay";
     relay_options.settings = *settings;
-    relay_options.advertise = protocols.For("relay");
     if (auto ok = relay_.Start(*boot.mesh, std::move(relay_options)); !ok) {
       return ok;
     }
@@ -333,7 +329,6 @@ public:
     }
 #endif
     (void)boot;
-    (void)protocols;
     log.info << "node services started:" << (started.empty() ? " none" : started);
     return {};
   }
@@ -849,10 +844,8 @@ int main(int argc, char** argv) {
     return 2;
   }
 
-  // The protocols the node's services serve, combined: the ledger role's and the relay's (node-services SV007).
-  pp::node::NodeAppProtocols app_protocols(
-      [mesh = boot->mesh.get()](std::vector<std::string> protocols) { mesh->SetAppProtocols(std::move(protocols)); });
-  if (auto started = ledger.Start(*boot, app_protocols); !started) {
+  // Each service advertises the protocols it serves itself (MeshHost::AdvertiseProtocols; node-services SV007).
+  if (auto started = ledger.Start(*boot); !started) {
     root.error << "ledger role failed to start: " << started.error().message;
     status_http.Stop();
     node_metrics.Reset();
@@ -861,7 +854,7 @@ int main(int argc, char** argv) {
   }
 
   NodeServicesSlot node_services;
-  if (auto started = node_services.Start(*boot, app_protocols); !started) {
+  if (auto started = node_services.Start(*boot); !started) {
     root.error << "node service failed to start: " << started.error().message;
     ledger.Stop();
     status_http.Stop();

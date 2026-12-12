@@ -92,15 +92,13 @@ Roe<void> RelayService::Serve() {
   if (auto served = endpoint_.Start(*mesh_, calls_); !served) {
     return served;
   }
-  Advertise({core::kRpcRelayProtocolId});
+  advertised_ = mesh_->AdvertiseProtocols({core::kRpcRelayProtocolId});
   return {};
 }
 
 void RelayService::Stop() {
-  if (endpoint_.Serving()) {
-    Advertise({});
-    endpoint_.Stop();
-  }
+  advertised_.Release(); // withdrawn before the endpoint stops answering
+  endpoint_.Stop();
   started_ = false;
   metrics_.Reset();
   upkeep_.Stop();
@@ -116,14 +114,6 @@ void RelayService::Stop() {
 
 std::optional<std::string> RelayService::Failure() const {
   return std::nullopt;
-}
-
-void RelayService::Advertise(std::vector<std::string> protocols) {
-  if (options_.advertise) {
-    options_.advertise(std::move(protocols));
-  } else if (mesh_) {
-    mesh_->SetAppProtocols(std::move(protocols));
-  }
 }
 
 } // namespace pp::node::relay
