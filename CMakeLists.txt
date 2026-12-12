@@ -83,17 +83,20 @@ if(PROJECT_IS_TOP_LEVEL OR NOT DEFINED PP_VERSION)
   set(PP_VERSION "${PP_NODE_VERSION}")
   set(PP_RELEASE_VERSION "${PP_NODE_RELEASE_VERSION}")
 endif()
-set(PP_BUILD_TESTS ${PP_NODE_BUILD_TESTS})
+set(PP_CORE_BUILD_TESTS ${PP_NODE_BUILD_TESTS})
 set(PP_APP_ROOT "${_pp_root}") # pp-node's relay certificates (config/relay-certs) and its commit
 set(PP_CAPABILITIES_DEFAULT "product;node;relay;mailbox;ledger")
 include("${_pp_root}/cmake/PpPins.cmake") # by path: a consumer's own PpPins is not this one
 include(PpCore) # pp-cpp-core: base, product, people, net and cmake/PpCapabilitiesRoot.cmake
 include(PpNodeCapabilities)
-# googletest before pp-cpp-core's root, which then adds none of its own (CS014, CS020).
+# googletest (with the tests only) before pp-cpp-core's root, which then adds none of its own (CS014, CS020).
+include(PpThirdParty)
 if(PP_NODE_BUILD_TESTS)
-  include(PpThirdParty)
   pp_node_third_party(googletest)
 endif()
+# zlib's module too, until pp-cpp-core v6.2.0: core v6.1.0 adds pp-cpp-third-party's whole root for its zlib, which,
+# once fetched files-only here, it no longer adds, and its root would bring googletest into a build without tests.
+pp_node_third_party(zlib)
 include(PpCapabilitiesRoot)
 
 # This repo's libraries (include/node/<folder>/, src/<folder>/): what a node hosts (capability node, folder hosting)
