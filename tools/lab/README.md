@@ -116,9 +116,10 @@ start with the first release that has it.
   7 s (N3's 8 s cut lost B's seat in every run, `transport_lost` at B at 7.1–7.2 s, with either node). pp-cpp-amp
   v9.7.0 gives the probe its own window, 15 s, the same for every role and at both ends (pp-cpp-mesh v13.8.0's presets;
   an end that let go discards the other's packets without a word, so both must be as patient), tunable
-  (`PP_NODE_LIMITS_UNANSWERED_SEND_WINDOW_MS`). Now this build's node lets a vanished seat go in 17.0–17.4 s and the
-  others hear it leave in the same poll (N3's viewer 17.0 s, N3-pub's C 17.3–17.4 s, three runs each); a released node
-  (v10.1.0) still takes 44.0–44.3 s and 50.2 s, the hot link's window: the node sends, so its own Amp decides. N3 and
+  (`mesh.limits.unanswered_send_window_ms`, `PP_NODE_LIMITS_UNANSWERED_SEND_WINDOW_MS`). Now this build's node lets
+  a vanished seat go in 17.0–17.4 s and the others hear it leave in the same poll (N3's viewer 17.0 s, N3-pub's C
+  17.3–17.4 s, three runs each); a released node (v10.1.0) still takes 44.0–44.3 s and 50.2 s, the hot link's window:
+  the node sends, so its own Amp decides. N3 and
   N3-pub check within 20 s, or 55 s with an older node (`VANISHED_SEAT_OLD_NODE_S`). An 8 s cut is ridden through at
   both ends again, with either node (`long_cut_8s`, a check), and the 4 s cut too.
 - **A serving node seats 32 a session** (pp-cpp-mesh's `kMediaRelayServeMaxParticipants`), not a desktop's 8: DESIGN's

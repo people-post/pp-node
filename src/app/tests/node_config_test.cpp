@@ -106,6 +106,30 @@ TEST(NodeConfigTest, TheNodeReadsItsKeysOfTheFile) {
   EXPECT_EQ(relay->getIf<int64_t>("retention_days"), 3);
 }
 
+// The unanswered-send window from the file (pp-cpp-core v6.4.0's mesh.limits.unanswered_send_window_ms): a count of
+// milliseconds, 0 turning it off; absent, unset (the role's preset, 15 s).
+TEST(NodeConfigTest, TheFileSetsTheUnansweredSendWindow) {
+  EnvGuard config("PP_CONFIG");
+  EnvGuard old_config("PP_BROWSER_CONFIG");
+  const auto load = [](const std::string& json) {
+    pp::node::ResetActiveBackendForTest();
+    const auto path = WriteConfig(json);
+    auto loaded = Load(path);
+    std::filesystem::remove(path);
+    pp::node::ResetActiveBackendForTest();
+    return loaded;
+  };
+  auto set = load(R"({ "mesh": { "limits": { "unanswered_send_window_ms": 30000 } } })");
+  ASSERT_TRUE(static_cast<bool>(set)) << set.error().message;
+  EXPECT_EQ(set->mesh.limits.unanswered_send_window, std::optional<std::chrono::milliseconds>(30000));
+  auto off = load(R"({ "mesh": { "limits": { "unanswered_send_window_ms": 0 } } })");
+  ASSERT_TRUE(static_cast<bool>(off)) << off.error().message;
+  EXPECT_EQ(off->mesh.limits.unanswered_send_window, std::optional<std::chrono::milliseconds>(0)) << "0: off";
+  auto absent = load(R"({ "mesh": { "limits": { "max_links": 100 } } })");
+  ASSERT_TRUE(static_cast<bool>(absent)) << absent.error().message;
+  EXPECT_FALSE(absent->mesh.limits.unanswered_send_window.has_value()) << "absent: the preset";
+}
+
 TEST(NodeConfigTest, NoFileNamedIsTheDefaults) {
   EnvGuard config("PP_CONFIG");
   EnvGuard old_config("PP_CONFIG");
