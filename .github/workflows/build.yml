@@ -356,7 +356,8 @@ jobs:
         run: ccache --show-stats || true
 
   # Every mode this repository supports, configured (not built), before a tag (cpp-source-layout CS010): the node with
-  # and without its tests (packaging builds without), and the libraries alone (what an app links), with and without.
+  # and without its tests (packaging builds without), the libraries alone (what an app links), with and without, and
+  # hosting alone with its tests (PP_NODE_CAPABILITIES=node; pp-specs mesh-node-boundary MB008).
   configure-modes:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -377,6 +378,7 @@ jobs:
             "the node, no tests (its packaging):-DPP_NODE_BUILD_TESTS=OFF"
             "the libraries alone, tests:-DPP_NODE_BUILD_APPS=OFF -DPP_NODE_BUILD_TESTS=ON"
             "the libraries alone, no tests:-DPP_NODE_BUILD_APPS=OFF -DPP_NODE_BUILD_TESTS=OFF"
+            "hosting alone, tests:-DPP_NODE_BUILD_APPS=OFF -DPP_NODE_BUILD_TESTS=ON -DPP_NODE_CAPABILITIES=node"
           )
           failed=0
           for i in "${!modes[@]}"; do
@@ -394,9 +396,10 @@ jobs:
           done
           exit "$failed"
 
-  # pp-node inside another project (cpp-source-layout CS019; docs/BUILD.md § Adding pp-node to another project): a minimal
-  # consumer with its own googletest and zlib adds this checkout, configured (not built). It fails if pp-node adds a
-  # binary, a test or a second googletest or zlib there.
+  # pp-node inside another project (cpp-source-layout CS019; docs/BUILD.md § Adding pp-node to another project). A minimal
+  # consumer with its own googletest and zlib adds this checkout, configured (not built); it fails if pp-node adds a
+  # binary, a test or a second googletest or zlib there. A second asks for hosting alone (pp-specs mesh-node-boundary
+  # MB008), configured and built; it fails if pp-node builds more than that or hosting does not link on its own.
   consumer:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -410,6 +413,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends cmake ninja-build pkg-config python3
       - name: Configure the consumer
         run: cmake -S cmake/consumers/library -B build-consumer -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Build a consumer of hosting alone
+        run: |
+          cmake -S cmake/consumers/hosting -B build-consumer-hosting -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-consumer-hosting
+          build-consumer-hosting/pp_node_consumer_hosting
 
   # The one check branch protection requires: every job passed or was skipped as planned. A build the changes job skips
   # reports no check of its own (a docs-only PR builds nothing, a scripts-only one Linux alone), so branch protection
