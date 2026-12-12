@@ -14,8 +14,9 @@ ctest --test-dir build -j
 
 The binaries are under `build/src/app/node/`, where the configure of an app that pins this repo puts them too (it adds
 `src/app/` to its own tree; its scripts and labs find them there). `-DPP_NODE_BUILD_TESTS=OFF` skips the tests.
-pp-node's own settings are `PP_NODE_*` (cpp-source-layout CS018): `PP_NODE_BUILD_TESTS`, `PP_NODE_VERSION` and
-`PP_NODE_RELEASE_VERSION` replace `PP_BUILD_TESTS`, `PP_VERSION` and `PP_RELEASE_VERSION`. In 10.2 an old name given at
+pp-node's own settings are `PP_NODE_*` (cpp-source-layout CS018): `PP_NODE_BUILD_TESTS`, `PP_NODE_VERSION`,
+`PP_NODE_RELEASE_VERSION` and `PP_NODE_CAPABILITIES` replace `PP_BUILD_TESTS`, `PP_VERSION`, `PP_RELEASE_VERSION` and
+`PP_CAPABILITIES`. In 10.2 an old name given at
 the top level is still read, with a deprecation message, and copied to the new one; 10.3 ignores it. The packaging
 script reads the old `PP_VERSION` / `PP_RELEASE_VERSION` environment names in 10.2 too.
 The capabilities it builds on are pp-cpp-core's, at the pin ([`cmake/PpPins.cmake`](../cmake/PpPins.cmake)); since
@@ -96,8 +97,9 @@ include(FetchContent)
 FetchContent_Declare(pp_node
   GIT_REPOSITORY https://github.com/people-post/pp-node.git
   GIT_TAG lib-vX.Y.Z)
+set(PP_NODE_CAPABILITIES node) # what a node hosts alone; leave it out for all of pp-node's libraries
 FetchContent_MakeAvailable(pp_node)
-target_link_libraries(your_target PRIVATE pp::node_relay)
+target_link_libraries(your_target PRIVATE pp::node_hosting)
 ```
 
 What it needs and what it reads:
@@ -115,8 +117,13 @@ What it needs and what it reads:
 - **Options** (each `PP_NODE_*` is pp-node's own; the defaults are as another project's):
   - `PP_NODE_BUILD_APPS`, `PP_NODE_BUILD_TESTS`, `PP_NODE_BUILD_LAB`: off (on only as the top-level project). The
     binaries go to `<pp-node's binary folder>/src/app/node`; the tests come with pp-cpp-core's capabilities' own.
-  - `PP_CAPABILITIES`: which capabilities to build, each with what is below it (default
-    `product;node;relay;mailbox;ledger`); `PP_WITH_LEDGER` (default on) the ledger role, which adds pp-ledger.
+  - `PP_NODE_CAPABILITIES`: which of pp-node's capabilities to build, each with what is below it (default
+    `product;node;relay;mailbox;ledger`; pp-specs mesh-node-boundary MB008). Ask for what you link: `node` alone for
+    `pp::node_hosting`, which then brings no relay, mailbox, ledger role, SQLite or pp-ledger. Inside pp-node's folder it
+    is what pp-cpp-core's root reads as `PP_CAPABILITIES`; the consumer's own `PP_CAPABILITIES` is not read there and
+    stays the consumer's. The binaries need `product`, `node`, `relay` and `mailbox`. `PP_WITH_LEDGER` (default on): the
+    ledger role, which adds pp-ledger. As the top-level project, a `PP_CAPABILITIES` given is read as
+    `PP_NODE_CAPABILITIES` in 10.2 only, with a deprecation message.
   - `PP_HEADLESS`: the build's, if the consumer set it; otherwise pp-node's directory builds headless (no cache value
     is set). The binaries need it on.
   - `PP_NODE_VERSION`, `PP_NODE_RELEASE_VERSION`: pp-node's version. pp-cpp-core's product capability names the app's
@@ -128,10 +135,11 @@ What it needs and what it reads:
   alone and only if the build has none yet. A consumer's own copy must be visible where pp-node is added (defined in
   the same directory or a parent, or `IMPORTED GLOBAL`), or pp-node does not see it and adds its own.
 - pp-node forces no cache value and adds no directory-wide definitions to the consumer's scope. Its own settings are
-  its `PP_NODE_*` names and `PP_WITH_LEDGER`; the others it reads are the build's (the pins', `PP_CAPABILITIES`,
+  its `PP_NODE_*` names and `PP_WITH_LEDGER`; the others it reads are the build's (the pins',
   `PP_HEADLESS`). pp-cpp-core's root module, which pp-node includes, forces none either (since core v6.0.0): the build
   type is the consumer's, and curl's options stay in curl's folder.
 
 CI's `consumer` job configures [`cmake/consumers/library`](../cmake/consumers/library/CMakeLists.txt), a project that
 defines its own googletest and zlib first and then adds this repository this way, and fails if pp-node adds a binary,
-a test or a second copy of either.
+a test or a second copy of either. It also builds [`cmake/consumers/hosting`](../cmake/consumers/hosting/CMakeLists.txt),
+which asks for `node` alone and fails if pp-node builds more or hosting does not link on its own.

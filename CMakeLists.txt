@@ -27,7 +27,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR) # the top-level project (
   # one given (on the command line or left in the cache) is copied to its new name, with a deprecation message, and
   # dropped from the cache. Only at the top level: inside another project PP_VERSION and the rest are that project's.
   foreach(_pp_rename PP_VERSION:PP_NODE_VERSION PP_RELEASE_VERSION:PP_NODE_RELEASE_VERSION
-                     PP_BUILD_TESTS:PP_NODE_BUILD_TESTS)
+                     PP_BUILD_TESTS:PP_NODE_BUILD_TESTS PP_CAPABILITIES:PP_NODE_CAPABILITIES)
     string(REPLACE ":" ";" _pp_rename "${_pp_rename}")
     list(GET _pp_rename 0 _pp_old)
     list(GET _pp_rename 1 _pp_new)
@@ -56,7 +56,7 @@ if(PROJECT_IS_TOP_LEVEL AND NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYP
 endif()
 # What only this repository's own build needs is on at the top level and off when another project adds pp-node
 # (CS013, CS014): the binaries (which go to a fixed place in the build folder, build/src/app/node, where the scripts and
-# labs look), the tests and the lab's client. Such a project adds pp-node for its libraries (PP_CAPABILITIES).
+# labs look), the tests and the lab's client. Such a project adds pp-node for its libraries (PP_NODE_CAPABILITIES).
 option(PP_NODE_BUILD_APPS "The pp-node binaries; OFF: the capabilities (and their tests) only" ${PROJECT_IS_TOP_LEVEL})
 option(PP_NODE_BUILD_TESTS "pp-node's tests (with pp-cpp-core's capabilities' own, at core's pin)" ${PROJECT_IS_TOP_LEVEL})
 option(PP_NODE_BUILD_LAB "The node lab's client, pp-node-lab-client (tools/lab/README.md)" ${PROJECT_IS_TOP_LEVEL})
@@ -85,7 +85,26 @@ if(PROJECT_IS_TOP_LEVEL OR NOT DEFINED PP_VERSION)
 endif()
 set(PP_CORE_BUILD_TESTS ${PP_NODE_BUILD_TESTS})
 set(PP_APP_ROOT "${_pp_root}") # pp-node's relay certificates (config/relay-certs) and its commit
-set(PP_CAPABILITIES_DEFAULT "product;node;relay;mailbox;ledger")
+# Which of pp-node's capabilities to build, each with what is below it (pp-specs mesh-node-boundary MB008): pp-node's
+# own selector, since PP_CAPABILITIES is the whole build's (CS018). A project that adds pp-node asks for what it links,
+# e.g. node (pp::node_hosting) alone. pp-cpp-core's root reads PP_CAPABILITIES: here a variable of pp-node's directory
+# only, and the cache entry core's root makes for it is dropped again unless it was there before (a consumer's own).
+set(PP_NODE_CAPABILITIES "product;node;relay;mailbox;ledger" CACHE STRING
+    "pp-node's capabilities to build, each with what is below it (;-list: product node relay mailbox ledger)")
+if(PP_NODE_BUILD_APPS)
+  foreach(_pp_capability product node relay mailbox)
+    if(NOT _pp_capability IN_LIST PP_NODE_CAPABILITIES)
+      message(FATAL_ERROR "pp-node's binaries need product, node, relay and mailbox "
+                          "(PP_NODE_CAPABILITIES=${PP_NODE_CAPABILITIES}); fewer build its libraries alone "
+                          "(-DPP_NODE_BUILD_APPS=OFF)")
+    endif()
+  endforeach()
+endif()
+set(PP_CAPABILITIES_DEFAULT "${PP_NODE_CAPABILITIES}")
+set(PP_CAPABILITIES "${PP_NODE_CAPABILITIES}")
+if(DEFINED CACHE{PP_CAPABILITIES})
+  set(_pp_node_keep_shared_capabilities TRUE)
+endif()
 include("${_pp_root}/cmake/PpPins.cmake") # by path: a consumer's own PpPins is not this one
 include(PpCore) # pp-cpp-core: base, product, people, net and cmake/PpCapabilitiesRoot.cmake
 include(PpNodeCapabilities)
@@ -95,6 +114,9 @@ if(PP_NODE_BUILD_TESTS)
   pp_node_third_party(googletest)
 endif()
 include(PpCapabilitiesRoot)
+if(NOT _pp_node_keep_shared_capabilities)
+  unset(PP_CAPABILITIES CACHE)
+endif()
 
 # This repo's libraries (include/node/<folder>/, src/<folder>/): what a node hosts (capability node, folder hosting)
 # and its services. Core's root builds only its own modules.
