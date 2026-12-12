@@ -7,9 +7,12 @@
 #include "core/crypto/SignedBytes.h"
 #include "core/crypto/TypedBlob.h"
 #include "mesh/discovery/MeshNodeHitCodec.h"
+#include "mesh/testing/host_testing.h"
+#include "mesh/testing/mesh_test_harness.h"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -79,21 +82,29 @@ TEST(NodeMeshServicesTest, TheOperatorsLimitsReachTheHost) {
   EXPECT_EQ(cfg.role, mesh::MeshHostConfig{}.role) << "the caller says the role";
 }
 
-// Query peers: directory rows first, then bootstrap seeds, deduped by PeerId.
-TEST(NodeMeshServicesTest, QueryPeersDirectoryFirstDeduped) {
+// The deprecated forwarder (one library release) answers as the mesh derives them (MB001): the directory's nodes that
+// list an address to dial them at, then the configured seeds' PeerIds; each once.
+TEST(NodeMeshServicesTest, TheDeprecatedQueryPeersForwardToTheMeshs) {
+  const auto adp = [](const std::string& host, const std::string& peer_id) {
+    return "/ip4/" + host + "/udp/443/adp/2/p2p/" + peer_id;
+  };
   mesh::MeshDirectoryNode a;
   a.peer_id = "QmDirA";
+  a.multiaddrs = {adp("9.9.9.9", "QmDirA")};
   mesh::MeshDirectoryNode dup;
   dup.peer_id = "QmSeed1";
+  dup.multiaddrs = {adp("9.9.9.8", "QmSeed1")};
+  mesh::MeshDirectoryNode unreachable; // nothing to dial it at: not asked
+  unreachable.peer_id = "QmDirB";
   mesh::MeshDirectoryNode empty;
-  const std::vector<std::string> seeds = {
-      "/ip4/1.2.3.4/udp/443/adp/2/p2p/QmSeed1",
-      "/ip4/5.6.7.8/udp/443/adp/2/p2p/QmSeed2",
-      "/ip4/5.6.7.8/udp/443/adp/2",
-  };
-  EXPECT_EQ(CollectNodeQueryPeerKeys(seeds, {a, dup, empty}),
+  const std::vector<std::string> seeds = {adp("1.2.3.4", "QmSeed1"), adp("5.6.7.8", "QmSeed2"),
+                                          "/ip4/5.6.7.8/udp/443/adp/2"};
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+  EXPECT_EQ(CollectNodeQueryPeerKeys(seeds, {a, dup, unreachable, empty}),
             (std::vector<std::string>{"QmDirA", "QmSeed1", "QmSeed2"}));
   EXPECT_EQ(CollectNodeQueryPeerKeys(seeds), (std::vector<std::string>{"QmSeed1", "QmSeed2"}));
+#pragma GCC diagnostic pop
 }
 
 // The node's row carries its account's keys as a key card does (mesh v10, docs/DIRECTORY.md): typed keys and a KEM
@@ -152,6 +163,74 @@ TEST(NodeMeshServicesTest, RowKeysAreTheAccountsTypedWithABindingV2) {
     EXPECT_EQ(back->kem_binding_b64, keys->kem_binding_b64);
     EXPECT_EQ(back->signing_public_key_b64, keys->signing_public_key_b64);
     EXPECT_FALSE(back->keys_update_needed);
+  }
+  std::filesystem::remove_all(dir);
+}
+
+// The org seed's services on a running mesh (MB001, MB002): the mesh serves the node's own row — what LocalMeshOwnRow
+// says (its account, keys, services, version) with the mesh's PeerId, addresses and wire.
+TEST(NodeMeshServicesTest, TheOrgSeedsRowIsWhatItSaysWithTheMeshsAddresses) {
+  const std::filesystem::path dir = std::filesystem::temp_directory_path() /
+                                    ("pp_node_hosting_own_row_test_" + std::to_string(std::random_device{}()));
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  EnsureSodiumInit();
+  {
+    IdentityStore identity(dir.string(), "node");
+    ASSERT_TRUE(identity.SetDek(ByteVector(kDataEncryptionKeySize, 7)));
+    ASSERT_TRUE(identity.LoadOrCreate());
+    const LocalIdentity local = identity.Get().value();
+    MeshConfig config = AllCapabilities();
+    config.capabilities.ledger_gateway = true;
+
+    const mesh::MeshOwnRow own = LocalMeshOwnRow(identity, config, "9.9.9");
+    EXPECT_EQ(own.account_id, local.account_id);
+    EXPECT_EQ(own.node_version, "9.9.9");
+    EXPECT_TRUE(own.capabilities.circuit_relay && own.capabilities.media_relay && own.capabilities.dht &&
+                own.capabilities.ledger_gateway);
+    EXPECT_TRUE(own.signing_public_key_b64 && own.kem_public_key_b64 && own.kem_binding_b64);
+
+    auto harness = mesh::test::AmpMeshHarness::Create();
+    ASSERT_TRUE(static_cast<bool>(harness));
+    MetricsRegistry metrics;
+    mesh::MeshHost host{mesh::MeshExecutors{}, metrics};
+    ASSERT_TRUE(static_cast<bool>(mesh::test::AttachAmpStack(host, std::move((*harness)->stack_b), (*harness)->ma_b)));
+    StartOrgSeedServices(host, identity, config, /*node_role=*/true, "9.9.9");
+
+    const auto row = host.OwnDirectoryRow();
+    ASSERT_TRUE(row.has_value()) << "the mesh serves the node's row";
+    EXPECT_EQ(row->entity_kind, "mesh_node");
+    EXPECT_EQ(row->account_id, local.account_id);
+    EXPECT_EQ(row->node_version, "9.9.9");
+    EXPECT_EQ(row->signing_public_key_b64, own.signing_public_key_b64);
+    EXPECT_EQ(row->kem_public_key_b64, own.kem_public_key_b64);
+    EXPECT_TRUE(row->kem_binding_b64.has_value()) << "a binding the account signed (a fresh signature each time)";
+    EXPECT_TRUE(row->capabilities.ledger_gateway);
+    EXPECT_EQ(row->amp_wire, mesh::MeshHost::WireVersions().amp_wire);
+    ASSERT_EQ(row->endpoints.size(), 1u);
+    EXPECT_EQ(row->endpoints[0].peer_id, host.LocalPeerId());
+    EXPECT_EQ(row->endpoints[0].multiaddrs, host.AdvertisedAddresses()) << "the mesh's addresses, its one rule";
+
+    // The deprecated BuildLocalMeshNodeHit (one library release) builds the same row the mesh's way, with its config's
+    // advertised addresses first, then the host's (which depend on the machine's network), each once.
+    const std::string configured = "/ip4/203.0.113.5/udp/443/adp/2/p2p/" + host.LocalPeerId();
+    config.advertise_multiaddrs = {configured};
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+    const mesh::MeshNodeHit built = BuildLocalMeshNodeHit(identity, host, config, "9.9.9");
+#pragma GCC diagnostic pop
+    EXPECT_EQ(built.account_id, local.account_id);
+    EXPECT_EQ(built.amp_wire, row->amp_wire);
+    ASSERT_EQ(built.endpoints.size(), 1u);
+    EXPECT_EQ(built.endpoints[0].peer_id, host.LocalPeerId());
+    const std::vector<std::string>& listed = built.endpoints[0].multiaddrs;
+    ASSERT_FALSE(listed.empty());
+    EXPECT_EQ(listed.front(), configured);
+    const std::vector<std::string> host_addresses = host.AdvertisedAddresses();
+    for (size_t i = 1; i < listed.size(); ++i) {
+      EXPECT_NE(std::find(host_addresses.begin(), host_addresses.end(), listed[i]), host_addresses.end()) << listed[i];
+    }
+    host.Stop();
   }
   std::filesystem::remove_all(dir);
 }

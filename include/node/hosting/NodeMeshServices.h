@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mesh/types/DirectoryTypes.h"
+#include "mesh/host/MeshBootstrap.h"
 #include "mesh/host/MeshHost.h"
 #include "core/people/IdentityStore.h"
 #include "core/types/MeshConfig.h"
@@ -18,11 +19,13 @@
 namespace pp::node {
 
 /**
- * Node-role mesh services, shared by the org seed (`pp-node`) and a desktop in `MeshRole::Node`:
- * which L4 services a node hosts, how its Amp DHT / directory are configured, and the directory
- * row it publishes for itself. Callers own the MeshHost and decide when to (re)apply; policy that
- * differs by deployment (contact-aware admission on desktop, open org-seed admission) stays with
- * the caller or is named for it (`ApplyOrgSeedAdmission`).
+ * Node-role mesh services, shared by the org seed (`pp-node`) and an app's mesh in `MeshRole::Node`:
+ * which L4 services a node hosts, how its Amp DHT / directory are configured, and what it says of
+ * itself in its directory row. The mesh owns the rest (pp-specs mesh-node-boundary MB001, MB002): the
+ * seeds' endpoints, the query peers (the directory's nodes, then the seeds, kept current), the
+ * advertised addresses and the row's assembly. Callers own the MeshHost and decide when to (re)apply;
+ * policy that differs by deployment (contact-aware admission on an app, open org-seed admission)
+ * stays with the caller or is named for it (`ApplyOrgSeedAdmission`).
  */
 
 /**
@@ -34,12 +37,20 @@ namespace pp::node {
  */
 void ApplyNodeHosting(mesh::MeshHostConfig& cfg, const core::MeshConfig& mesh, bool node_role);
 
-/** DHT / directory query peers: directory rows first, then bootstrap seeds; deduped. */
+/**
+ * Deprecated (lib-v2.8; goes at the next library major): the mesh derives its query peers itself and keeps them current
+ * (MeshHost::QueryPeerKeys; pass no keys to ConfigureNodeAmpDht / ConfigureNodeAmpDirectory). This forwards to the
+ * mesh's derivation (MeshQueryPeerKeys of EffectiveMeshSeeds): the directory's nodes that list an address to dial
+ * them at, then the configured seeds' PeerIds (ADP multiaddrs only); each once.
+ */
+[[deprecated("the mesh derives its query peers: MeshHost::QueryPeerKeys")]]
 std::vector<std::string> CollectNodeQueryPeerKeys(const std::vector<std::string>& bootstrap_peers,
                                                   const std::vector<mesh::MeshDirectoryNode>& directory_nodes = {});
 
 /**
- * Amp DHT: participate (and publish relay records per capability) only as a node with `dht`.
+ * Amp DHT: participate (and publish relay records per capability, at the host's AdvertisedAddresses)
+ * only as a node with `dht`. `query_peer_keys`: none = the mesh's own (MeshHost::QueryPeerKeys: the
+ * directory's nodes, then the seeds), kept current as they change; given = those, as they are.
  * `reach_held_down`: the reach record holds a peer down — the DHT neither dials nor keeps it
  * (pp-cpp-mesh docs/DHT.md D5); none = it never does. Nothing while Amp is down.
  */
@@ -48,8 +59,9 @@ void ConfigureNodeAmpDht(mesh::MeshHost& mesh, core::IdentityStore& identity, co
                          std::function<bool(const std::string& peer_id)> reach_held_down = {});
 
 /**
- * Amp directory: query `query_peer_keys`; host the directory twin only as a node. Nothing while Amp is down.
- * `choose_query_peers`: which of the keys a list asks (`MeshConnectivity::ChoosePeers`); none = every key.
+ * Amp directory: query `query_peer_keys` (none = the mesh's own, kept current, as for the DHT); host the directory
+ * twin only as a node. Nothing while Amp is down. `choose_query_peers`: which of the keys a list asks
+ * (`MeshConnectivity::ChoosePeers`); none = every key.
  */
 void ConfigureNodeAmpDirectory(
     mesh::MeshHost& mesh, bool node_role, std::vector<std::string> query_peer_keys,
@@ -69,10 +81,20 @@ struct DirectoryRowKeys {
 Roe<DirectoryRowKeys> LocalDirectoryRowKeys(core::IdentityStore& identity);
 
 /**
- * This node's directory row: identity (its account's keys, `LocalDirectoryRowKeys`; none when they cannot be made),
- * capabilities, advertised (then listen, then configured) addrs, and what it runs (its amp wire version and
- * `node_version`, the build's).
+ * What this node says of itself in its directory row (pp-specs mesh-node-boundary MB002), for
+ * MeshHost::SetOwnDirectoryRow: its account and nickname, its account's keys (`LocalDirectoryRowKeys`; none when they
+ * cannot be made), its capabilities and `node_version` (the build's). The mesh adds the PeerId, the addresses
+ * (MeshHost::AdvertisedAddresses), the wire version and the kind.
  */
+mesh::MeshOwnRow LocalMeshOwnRow(core::IdentityStore& identity, const core::MeshConfig& config,
+                                 const std::string& node_version);
+
+/**
+ * Deprecated (lib-v2.8; goes at the next library major): MeshHost::SetOwnDirectoryRow(LocalMeshOwnRow(…)) serves the
+ * row, and MeshHost::OwnDirectoryRow reads it. This builds it the mesh's way (OwnNodeHit): `config.advertise_multiaddrs`
+ * first, then the host's AdvertisedAddresses, dial-worthy; never a wildcard bind.
+ */
+[[deprecated("the mesh serves the row: MeshHost::SetOwnDirectoryRow(LocalMeshOwnRow(...))")]]
 mesh::MeshNodeHit BuildLocalMeshNodeHit(core::IdentityStore& identity, mesh::MeshHost& mesh,
                                         const core::MeshConfig& config, const std::string& node_version);
 
@@ -80,9 +102,10 @@ mesh::MeshNodeHit BuildLocalMeshNodeHit(core::IdentityStore& identity, mesh::Mes
 void ApplyOrgSeedAdmission(mesh::MeshHost& mesh);
 
 /**
- * Org seed (`pp-node`) after the Amp stack is up: dial endpoints for the bootstrap seeds, DHT and
- * directory against them, a static self row in the directory, and open admission. In the node role it also tells
- * every peer what it runs over channel 0 (`node_version` is the build's). Nothing while Amp is down.
+ * Org seed (`pp-node`) after the Amp stack is up: the DHT and directory on the mesh's query peers (the seeds and the
+ * directory's nodes, which the mesh registers and keeps current), its own row in the directory (LocalMeshOwnRow, its
+ * addresses current at each request), and open admission. In the node role it also tells every peer what it runs over
+ * channel 0 (`node_version` is the build's). Nothing while Amp is down.
  */
 void StartOrgSeedServices(mesh::MeshHost& mesh, core::IdentityStore& identity, const core::MeshConfig& config,
                           bool node_role, const std::string& node_version);

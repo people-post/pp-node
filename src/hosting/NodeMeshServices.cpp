@@ -6,32 +6,15 @@
 #include "mesh/discovery/AmpDirectoryProtocol.h"
 #include "mesh/l4/circuit/CircuitRelayTypes.h"
 #include "mesh/l4/media_relay/MediaRelayTypes.h"
-#include "mesh/reachability/AmpObservedAddrs.h"
-#include "core/types/DialWorthyMultiaddrs.h"
-#include "core/types/MultiaddrPeerId.h"
+#include "mesh/types/DialWorthyMultiaddrs.h"
 #include "core/crypto/CryptoUtil.h"
 #include "core/people/CardKeys.h"
 
 #include <algorithm>
-#include <unordered_set>
 #include <utility>
 
 namespace pp::node {
 using namespace ::pp::core;
-
-namespace {
-
-void RegisterSeedEndpoints(mesh::MeshHost& mesh, const std::vector<std::string>& bootstrap_peers) {
-  for (const std::string& ma : bootstrap_peers) {
-    const std::string peer_id = PeerIdFromMultiaddr(ma);
-    if (peer_id.empty() || ma.empty()) {
-      continue;
-    }
-    (void)mesh.RegisterEndpoint(peer_id, ma);
-  }
-}
-
-} // namespace
 
 void ApplyNodeHosting(mesh::MeshHostConfig& cfg, const MeshConfig& mesh, bool node_role) {
   cfg.services.circuit_relay = node_role && mesh.capabilities.circuit_relay;
@@ -54,22 +37,7 @@ void ApplyNodeHosting(mesh::MeshHostConfig& cfg, const MeshConfig& mesh, bool no
 
 std::vector<std::string> CollectNodeQueryPeerKeys(const std::vector<std::string>& bootstrap_peers,
                                                   const std::vector<mesh::MeshDirectoryNode>& directory_nodes) {
-  std::vector<std::string> keys;
-  std::unordered_set<std::string> seen;
-  for (const mesh::MeshDirectoryNode& node : directory_nodes) {
-    if (node.peer_id.empty() || !seen.insert(node.peer_id).second) {
-      continue;
-    }
-    keys.push_back(node.peer_id);
-  }
-  for (const std::string& ma : bootstrap_peers) {
-    const std::string peer_id = PeerIdFromMultiaddr(ma);
-    if (peer_id.empty() || !seen.insert(peer_id).second) {
-      continue;
-    }
-    keys.push_back(peer_id);
-  }
-  return keys;
+  return mesh::MeshQueryPeerKeys({}, mesh::EffectiveMeshSeeds(bootstrap_peers, directory_nodes), {});
 }
 
 void ConfigureNodeAmpDht(mesh::MeshHost& mesh, IdentityStore& identity, const MeshConfig& config, bool node_role,
@@ -82,11 +50,7 @@ void ConfigureNodeAmpDht(mesh::MeshHost& mesh, IdentityStore& identity, const Me
   const bool participate = node_role && config.capabilities.dht;
 
   mesh::AmpDhtProtocolConfig cfg;
-  cfg.local_peer_id = local_peer_id;
-  cfg.listen_multiaddrs = DialWorthyMultiaddrs(mesh.AdvertisedListenMultiaddrs());
-  if (cfg.listen_multiaddrs.empty() && mesh::IsUsableAdpListen(mesh.AmpListenMultiaddr())) {
-    cfg.listen_multiaddrs = {mesh.AmpListenMultiaddr()};
-  }
+  cfg.local_peer_id = local_peer_id; // its records' addresses: none given, the mesh's (AdvertisedAddresses)
   if (auto priv = identity.GetDeviceMlDsaPrivateKey()) {
     cfg.device_signing_secret = *priv;
   }
@@ -137,49 +101,43 @@ Roe<DirectoryRowKeys> LocalDirectoryRowKeys(IdentityStore& identity) {
                           .kem_binding_b64 = std::move(keys->kem_binding_b64)};
 }
 
-mesh::MeshNodeHit BuildLocalMeshNodeHit(IdentityStore& identity, mesh::MeshHost& mesh, const MeshConfig& config,
-                                        const std::string& node_version) {
-  mesh::MeshNodeHit hit;
-  hit.entity_kind = "mesh_node";
-  hit.amp_wire = mesh::MeshHost::WireVersions().amp_wire;
-  hit.node_version = node_version;
+mesh::MeshOwnRow LocalMeshOwnRow(IdentityStore& identity, const MeshConfig& config, const std::string& node_version) {
+  mesh::MeshOwnRow own;
+  own.node_version = node_version;
   if (auto loaded = identity.Get()) {
-    hit.account_id = loaded->account_id; // the row's key: a node always has one
-    if (!loaded->nickname.empty()) {
-      hit.nickname = loaded->nickname;
-    }
+    own.account_id = loaded->account_id; // the row's key: a node always has one
+    own.nickname = loaded->nickname;
   }
   // The account's keys (the row's key is its Account ID), typed, with the binding (mesh v10 drops untyped ones).
   if (auto keys = LocalDirectoryRowKeys(identity)) {
-    hit.signing_public_key_b64 = std::move(keys->signing_public_key_b64);
-    hit.kem_public_key_b64 = std::move(keys->kem_public_key_b64);
-    hit.kem_binding_b64 = std::move(keys->kem_binding_b64);
+    own.signing_public_key_b64 = std::move(keys->signing_public_key_b64);
+    own.kem_public_key_b64 = std::move(keys->kem_public_key_b64);
+    own.kem_binding_b64 = std::move(keys->kem_binding_b64);
   }
-  hit.capabilities.circuit_relay = config.capabilities.circuit_relay;
-  hit.capabilities.media_relay = config.capabilities.media_relay;
-  hit.capabilities.dht = config.capabilities.dht;
-  hit.capabilities.ledger_gateway = config.capabilities.ledger_gateway;
-  mesh::DirectoryEndpoint ep;
-  ep.peer_id = mesh.LocalPeerId(); // empty while Amp is down: no endpoint then
-  for (const std::string& ma : mesh.AdvertisedListenMultiaddrs()) {
-    if (!ma.empty()) {
-      ep.multiaddrs.push_back(ma);
+  own.capabilities.circuit_relay = config.capabilities.circuit_relay;
+  own.capabilities.media_relay = config.capabilities.media_relay;
+  own.capabilities.dht = config.capabilities.dht;
+  own.capabilities.ledger_gateway = config.capabilities.ledger_gateway;
+  return own;
+}
+
+mesh::MeshNodeHit BuildLocalMeshNodeHit(IdentityStore& identity, mesh::MeshHost& mesh, const MeshConfig& config,
+                                        const std::string& node_version) {
+  // The configured ones first, as the mesh's own rule puts the host's (MeshHost::AdvertisedAddresses), each once.
+  std::vector<std::string> addresses;
+  const auto add = [&addresses](std::string ma) {
+    if (!ma.empty() && std::find(addresses.begin(), addresses.end(), ma) == addresses.end()) {
+      addresses.push_back(std::move(ma));
     }
-  }
-  if (ep.multiaddrs.empty() && mesh::IsUsableAdpListen(mesh.AmpListenMultiaddr())) {
-    ep.multiaddrs.push_back(mesh.AmpListenMultiaddr());
-  }
+  };
   for (const std::string& ma : config.advertise_multiaddrs) {
-    if (!ma.empty() && std::find(ep.multiaddrs.begin(), ep.multiaddrs.end(), ma) == ep.multiaddrs.end()) {
-      ep.multiaddrs.push_back(ma);
-    }
+    add(ma);
   }
-  // Published for readers anywhere: not the container's or the LAN's address beside a public one (#379).
-  ep.multiaddrs = DialWorthyMultiaddrs(std::move(ep.multiaddrs));
-  if (!ep.peer_id.empty()) {
-    hit.endpoints.push_back(std::move(ep));
+  for (std::string& ma : mesh.AdvertisedAddresses()) {
+    add(std::move(ma));
   }
-  return hit;
+  return mesh::OwnNodeHit(LocalMeshOwnRow(identity, config, node_version), mesh.LocalPeerId(),
+                          mesh::DialWorthyMultiaddrs(std::move(addresses)), mesh::MeshHost::WireVersions().amp_wire);
 }
 
 void ApplyOrgSeedAdmission(mesh::MeshHost& mesh) {
@@ -204,12 +162,11 @@ void StartOrgSeedServices(mesh::MeshHost& mesh, IdentityStore& identity, const M
   if (node_role) {
     mesh.SetAdvertisedNodeInfo(node_version, {});
   }
-  RegisterSeedEndpoints(mesh, config.bootstrap_peers);
-  ConfigureNodeAmpDht(mesh, identity, config, node_role, CollectNodeQueryPeerKeys(config.bootstrap_peers));
-  ConfigureNodeAmpDirectory(mesh, node_role, CollectNodeQueryPeerKeys(config.bootstrap_peers));
+  // The seeds' endpoints and the query peers are the mesh's (MB001): it registered them at its start.
+  ConfigureNodeAmpDht(mesh, identity, config, node_role, {});
+  ConfigureNodeAmpDirectory(mesh, node_role, {});
   if (node_role) {
-    // False when the directory is not running (the mesh hosts it whenever Amp is up).
-    (void)mesh.SetDirectoryNodes({BuildLocalMeshNodeHit(identity, mesh, config, node_version)});
+    mesh.SetOwnDirectoryRow(LocalMeshOwnRow(identity, config, node_version));
   }
   ApplyOrgSeedAdmission(mesh);
 }
