@@ -94,9 +94,6 @@ include(PpThirdParty)
 if(PP_NODE_BUILD_TESTS)
   pp_node_third_party(googletest)
 endif()
-# zlib's module too, until pp-cpp-core v6.2.0: core v6.1.0 adds pp-cpp-third-party's whole root for its zlib, which,
-# once fetched files-only here, it no longer adds, and its root would bring googletest into a build without tests.
-pp_node_third_party(zlib)
 include(PpCapabilitiesRoot)
 
 # This repo's libraries (include/node/<folder>/, src/<folder>/): what a node hosts (capability node, folder hosting)

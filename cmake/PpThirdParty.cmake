@@ -3,7 +3,6 @@
 #
 #   pp_node_third_party(sqlite)       # SQLite::SQLite3: the relay's and the mailbox's store
 #   pp_node_third_party(googletest)   # GTest::gtest, GTest::gtest_main: only with the tests on (CS014)
-#   pp_node_third_party(zlib)         # ZLIB::ZLIB: pp-cpp-core's, until core includes zlib's module itself (root)
 #
 # Each is that repository's own module for it (cmake/PpThirdParty<Name>.cmake there, v1.1.0 or later), included alone
 # from a files-only pin, the way its docs/BUILD.md gives: a build without tests has no googletest. A module adds its
@@ -18,11 +17,8 @@ function(pp_node_third_party library)
   elseif(library STREQUAL "googletest")
     set(_module PpThirdPartyGoogletest)
     set(_targets GTest::gtest)
-  elseif(library STREQUAL "zlib")
-    set(_module PpThirdPartyZlib)
-    set(_targets ZLIB::ZLIB zlib zlibstatic) # pp-cpp-core takes any of these (and names it ZLIB::ZLIB)
   else()
-    message(FATAL_ERROR "pp_node_third_party: no library '${library}' (sqlite, googletest, zlib)")
+    message(FATAL_ERROR "pp_node_third_party: no library '${library}' (sqlite, googletest)")
   endif()
   foreach(_target IN LISTS _targets)
     if(TARGET ${_target})
