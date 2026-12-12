@@ -17,6 +17,31 @@ carry the CTest label `capability:node`.
 - Contracts: the directory a node serves: pp-cpp-mesh
   [MESH_DIRECTORY_AMP](https://github.com/people-post/pp-cpp-mesh/blob/main/docs/contracts/MESH_DIRECTORY_AMP.md)
 
+## What the mesh does for it
+
+Since pp-cpp-mesh v13.9.0 (pp-specs [mesh-node-boundary](https://github.com/people-post/pp-specs/tree/main/programs/mesh-node-boundary)
+MB001–MB003), the mesh owns what this capability used to write for itself; the node only says what the mesh cannot
+know.
+
+- **Seeds and query peers (MB001).** The mesh registers the seeds' endpoints (`mesh.bootstrap_peers`) and the
+  directory nodes a host pushes (`MeshHost::SetDirectoryRows`), and derives the DHT's and directory's query peers from
+  them — the directory's nodes, then the seeds — re-deriving them when either changes. `ConfigureNodeAmpDht` and
+  `ConfigureNodeAmpDirectory` given no keys use the mesh's; the org seed gives none. `CollectNodeQueryPeerKeys` is a
+  deprecated forwarder onto the mesh's derivation for one library release.
+- **The node's own row (MB002).** `LocalMeshOwnRow` says what the node is (its account and keys, its services, its
+  version); `MeshHost::SetOwnDirectoryRow` serves it, with the PeerId, the wire version and the host's addresses at
+  each request (`MeshHost::AdvertisedAddresses`: `mesh.advertise_multiaddrs` first, then the usable observed ones,
+  dial-worthy, never a wildcard bind). The DHT's records carry the usable observed addresses, read at each publish
+  (the mesh's rule, unchanged). `BuildLocalMeshNodeHit` is a
+  deprecated forwarder for one library release.
+- **Protocols (MB003).** Each node service advertises the protocols it serves through a registration it holds while
+  it serves (`MeshHost::AdvertiseProtocols`): the ledger role's and the relay's sit side by side, and neither
+  withdraws the other's.
+
+What changed for an operator with it: the row lists the configured addresses first (they came after the observed ones
+before), is current at each request (it was fixed at start, so an address found later by UPnP or dial-back was not in
+it), and never lists a wildcard bind (the old fallback could).
+
 ## The media relay's data track
 
 Since pp-cpp-mesh v13.2.0 (pp-specs traffic-classes TC009, [contracts/media](https://github.com/people-post/pp-specs/tree/main/contracts/media)),

@@ -14,7 +14,7 @@
 | `PP_CONFIG` | config file path | Or `--config` (was `PP_BROWSER_CONFIG`: still read, with a warning, for one release). Without either, pp-node runs on defaults and these overlays — it never reads the desktop app's config file of the same user |
 | `PP_NODE_DATA_DIR` | `data_dir` | Volume mount path. Unset (and no `data_dir`): a `pp-node` folder beside the app's default data root, never the app's own |
 | `PP_NODE_AMP_UDP_PORT` | `mesh.amp_udp_port` | Org seed should pin **443** to match default ADP bootstrap |
-| `PP_NODE_BOOTSTRAP_PEERS` | `mesh.bootstrap_peers` | Comma-separated **ADP** multiaddrs (`/udp/…/adp/2/p2p/…`: the versionless `/adp/1.0.0/` form is refused) |
+| `PP_NODE_BOOTSTRAP_PEERS` | `mesh.bootstrap_peers` | Comma-separated **ADP** multiaddrs (`/udp/…/adp/2/p2p/…`: the versionless `/adp/1.0.0/` form is refused). The mesh registers them (a wildcard address is skipped) and asks them for DHT and directory lookups, after any directory nodes it knows, keeping that list current |
 | `PP_NODE_CAP_CIRCUIT_RELAY` | `capabilities.circuit_relay` | `true`/`1`/`yes`/`on` or `false`/`0`/`no`/`off` |
 | `PP_NODE_CAP_MEDIA_RELAY` | `capabilities.media_relay` | Same bool forms |
 | `PP_NODE_CAP_DHT` | `capabilities.dht` | Same bool forms (Node DHT participation; default off) |
@@ -27,7 +27,7 @@
 | `PP_NODE_CAPACITY_LINKS` | `mesh.limits.max_links` | **Deprecated** (the link table was `mesh.capacity.links` before pp-cpp-core v4): read as `PP_NODE_LIMITS_MAX_LINKS`, with a warning, unless that is set (then ignored, warned). A file's old `mesh.capacity.links` is read the same way by the config loader |
 | `PP_NODE_LAB_DHT_FIND` | — | `1`: status HTTP serves `GET /dht/find?peer_id=…` (starts a lookup). Labs only — leave unset on a reachable status port |
 | `PP_NODE_CAP_LEDGER_GATEWAY` | `capabilities.ledger_gateway` | Same bool forms (default off; no chain runtime yet) |
-| `PP_NODE_ADVERTISE_MULTIADDRS` | `mesh.advertise_multiaddrs` | Comma-separated **public** multiaddrs for directory publish (never `0.0.0.0`) |
+| `PP_NODE_ADVERTISE_MULTIADDRS` | `mesh.advertise_multiaddrs` | Comma-separated **public** multiaddrs for directory publish (never `0.0.0.0`). The node's directory row lists them first, then the addresses it observes (its listen address, UPnP, dial-back), private ones dropped beside a public one; a wildcard bind is never published. The DHT's records carry the usable observed addresses only, read at each publish |
 | `PP_NODE_MESH_PUBLISH` | `mesh.mesh_publish` | Register/renew as `entity_kind=mesh_node`. Default on when advertise list is non-empty |
 | `PP_NODE_MESH_HEARTBEAT` | `mesh.mesh_heartbeat` | Signed liveness heartbeat to the directory every 5 min (needs mesh publish). Default **off**: opt-in for org seeds (it tells the directory when the node is up and from where) |
 | `PP_NODE_REGISTRATION_BASE_URL` | `registration.base_url` | Mesh directory register/renew HTTP base (e.g. `https://backend.example.test/api/relay`); setting it clears `registration.relay_id` (that was another relay's) |

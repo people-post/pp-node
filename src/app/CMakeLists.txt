@@ -13,7 +13,6 @@ include(PpCoreHttp)
 
 # The node app's sources but main: both editions link them (projects/node-relay NR001).
 add_library(pp_app_node STATIC
-NodeAppProtocols.cpp
 NodeBootstrap.cpp
 NodeCompatFloor.cpp
 NodeConfigLoad.cpp
@@ -81,8 +80,6 @@ tests/node_heartbeat_test.cpp
 tests/status_http_server_test.cpp
 tests/node_upgrade_notice_test.cpp
 tests/node_compat_floor_test.cpp
-tests/node_app_protocols_test.cpp
-NodeAppProtocols.cpp
 NodeCompatFloor.cpp
 NodeHeartbeat.cpp
 NodeUpgradeNotice.cpp
