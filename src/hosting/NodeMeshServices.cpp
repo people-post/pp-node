@@ -21,10 +21,8 @@ void ApplyNodeHosting(mesh::MeshHostConfig& cfg, const MeshConfig& mesh, bool no
   cfg.services.media_relay = node_role && mesh.capabilities.media_relay;
   cfg.services.dht = node_role && mesh.capabilities.dht;
   cfg.services.directory = node_role;
-  cfg.media_relay_budget = mesh.media_relay_budget;
   cfg.capacity = mesh.capacity;
   cfg.limits = mesh.limits;
-  cfg.media_relay_pricing = mesh.pricing.media_relay;
   cfg.media_relay_video.serve_levels.clear();
   for (const int level : mesh.media_relay_video.serve_levels) {
     if (mesh::IsVideoLevel(level)) {
@@ -140,17 +138,30 @@ mesh::MeshNodeHit BuildLocalMeshNodeHit(IdentityStore& identity, mesh::MeshHost&
                           mesh::DialWorthyMultiaddrs(std::move(addresses)), mesh::MeshHost::WireVersions().amp_wire);
 }
 
+mesh::MediaRelayTerms MediaRelayTermsFrom(const MeshConfig& config) {
+  mesh::MediaRelayTerms terms; // the mesh's defaults: what every relay quoted before
+  terms.rate = config.pricing.media_relay.rate > 0 ? config.pricing.media_relay.rate : 0.0;
+  const mesh::MediaRelayBudgetConfig& budget = config.media_relay_budget;
+  const auto set = [](int64_t& field, const int64_t configured) {
+    if (configured > 0) {
+      field = configured; // 0: the default
+    }
+  };
+  set(terms.user_up_bps, budget.default_per_user_up_bps);
+  set(terms.user_down_bps, budget.default_per_user_down_bps);
+  set(terms.session_up_bps, budget.max_session_up_bps);
+  set(terms.session_down_bps, budget.max_session_down_bps);
+  return terms;
+}
+
 void ApplyOrgSeedAdmission(mesh::MeshHost& mesh) {
-  // Do not rely on an empty contact set to mean "serve everyone".
-  const mesh::RelayScopeMask org_serve =
-      mesh::kRelayScopeShortTerm | static_cast<mesh::RelayScopeMask>(mesh::RelayScope::Public);
+  // Strangers always: an org seed serves everyone, whatever its reachability (no contact list to rely on).
   // Each is false (nothing set) when that relay is not running: this node does not host it.
   mesh::CircuitRelayAdmissionPolicy circuit;
-  circuit.serve_scope_mask = org_serve;
+  circuit.strangers = mesh::RelayStrangers::Always;
   (void)mesh.SetCircuitRelayAdmission(std::move(circuit));
   mesh::MediaRelayAdmissionPolicy media;
-  media.prefer_contacts_only = false;
-  media.serve_scope_mask = org_serve;
+  media.strangers = mesh::RelayStrangers::Always;
   (void)mesh.SetMediaRelayAdmission(std::move(media));
 }
 
@@ -168,6 +179,7 @@ void StartOrgSeedServices(mesh::MeshHost& mesh, IdentityStore& identity, const M
   if (node_role) {
     mesh.SetOwnDirectoryRow(LocalMeshOwnRow(identity, config, node_version));
   }
+  mesh.SetMediaRelayTerms(MediaRelayTermsFrom(config));
   ApplyOrgSeedAdmission(mesh);
 }
 

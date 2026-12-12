@@ -98,8 +98,17 @@ mesh::MeshOwnRow LocalMeshOwnRow(core::IdentityStore& identity, const core::Mesh
 mesh::MeshNodeHit BuildLocalMeshNodeHit(core::IdentityStore& identity, mesh::MeshHost& mesh,
                                         const core::MeshConfig& config, const std::string& node_version);
 
-/** Org seed: admit strangers for circuit + media relay at short-term + public scope. */
+/** Org seed: its circuit and media relays serve strangers always, whatever its reachability (RelayStrangers::Always). */
 void ApplyOrgSeedAdmission(mesh::MeshHost& mesh);
+
+/**
+ * The media relay's terms from the operator's config (pp-specs mesh-node-boundary MB005), for
+ * MeshHost::SetMediaRelayTerms: `mesh.pricing.media_relay.rate` (0 or less: free; the quote's label follows it,
+ * "volunteer" at 0, else "paid"; the config's `mode` is not read), and from `mesh.media_relay_budget` the per-user
+ * (`default_per_user_*_bps`) and per-session (`max_session_*_bps`) bandwidth the quotes state. Anything unset or 0 keeps
+ * the mesh's default; `node_capacity_*_bps` is not read.
+ */
+mesh::MediaRelayTerms MediaRelayTermsFrom(const core::MeshConfig& config);
 
 /**
  * Org seed (`pp-node`) after the Amp stack is up: the DHT and directory on the mesh's query peers (the seeds and the
