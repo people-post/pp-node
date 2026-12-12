@@ -34,6 +34,9 @@ httplib::ServerConfig StatusServerConfig() {
   config.pool.count = 4;
   config.pool.max_count = 4;
   config.pool.refuse_when_busy = true;
+  // The port is this node's alone (pp::http's default, said here): a second node on the host fails to start instead of
+  // taking half the requests, and a restart still binds while old connections wait out TIME_WAIT.
+  config.reuse_port = false;
   return config;
 }
 
@@ -133,13 +136,6 @@ Roe<void> StatusHttpServer::Start(const StatusHttpBind& bind, StatusHttpAuthConf
   impl->server.Patch(".*", answer);
   impl->server.Delete(".*", answer);
   impl->server.Options(".*", answer);
-
-  // SO_REUSEADDR alone: pp::http's default adds SO_REUSEPORT where there is one, which would let a second node on the
-  // host bind the same port and take half its requests, where it must fail to start.
-  impl->server.set_socket_options([](::socket_t socket) {
-    int yes = 1;
-    ::setsockopt(socket, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&yes), sizeof(yes));
-  });
 
   int port = bind.port;
   errno = 0;
