@@ -38,16 +38,6 @@ namespace pp::node {
 void ApplyNodeHosting(mesh::MeshHostConfig& cfg, const core::MeshConfig& mesh, bool node_role);
 
 /**
- * Deprecated (lib-v2.8; goes at the next library major): the mesh derives its query peers itself and keeps them current
- * (MeshHost::QueryPeerKeys; pass no keys to ConfigureNodeAmpDht / ConfigureNodeAmpDirectory). This forwards to the
- * mesh's derivation (MeshQueryPeerKeys of EffectiveMeshSeeds): the directory's nodes that list an address to dial
- * them at, then the configured seeds' PeerIds (ADP multiaddrs only); each once.
- */
-[[deprecated("the mesh derives its query peers: MeshHost::QueryPeerKeys")]]
-std::vector<std::string> CollectNodeQueryPeerKeys(const std::vector<std::string>& bootstrap_peers,
-                                                  const std::vector<mesh::MeshDirectoryNode>& directory_nodes = {});
-
-/**
  * Amp DHT: participate (and publish relay records per capability, at the host's AdvertisedAddresses)
  * only as a node with `dht`. `query_peer_keys`: none = the mesh's own (MeshHost::QueryPeerKeys: the
  * directory's nodes, then the seeds), kept current as they change; given = those, as they are.
@@ -88,15 +78,6 @@ Roe<DirectoryRowKeys> LocalDirectoryRowKeys(core::IdentityStore& identity);
  */
 mesh::MeshOwnRow LocalMeshOwnRow(core::IdentityStore& identity, const core::MeshConfig& config,
                                  const std::string& node_version);
-
-/**
- * Deprecated (lib-v2.8; goes at the next library major): MeshHost::SetOwnDirectoryRow(LocalMeshOwnRow(…)) serves the
- * row, and MeshHost::OwnDirectoryRow reads it. This builds it the mesh's way (OwnNodeHit): `config.advertise_multiaddrs`
- * first, then the host's AdvertisedAddresses, dial-worthy; never a wildcard bind.
- */
-[[deprecated("the mesh serves the row: MeshHost::SetOwnDirectoryRow(LocalMeshOwnRow(...))")]]
-mesh::MeshNodeHit BuildLocalMeshNodeHit(core::IdentityStore& identity, mesh::MeshHost& mesh,
-                                        const core::MeshConfig& config, const std::string& node_version);
 
 /** Org seed: its circuit and media relays serve strangers always, whatever its reachability (RelayStrangers::Always). */
 void ApplyOrgSeedAdmission(mesh::MeshHost& mesh);

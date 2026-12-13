@@ -33,11 +33,6 @@ void ApplyNodeHosting(mesh::MeshHostConfig& cfg, const MeshConfig& mesh, bool no
   cfg.media_relay_video.strict = mesh.media_relay_video.strict;
 }
 
-std::vector<std::string> CollectNodeQueryPeerKeys(const std::vector<std::string>& bootstrap_peers,
-                                                  const std::vector<mesh::MeshDirectoryNode>& directory_nodes) {
-  return mesh::MeshQueryPeerKeys({}, mesh::EffectiveMeshSeeds(bootstrap_peers, directory_nodes), {});
-}
-
 void ConfigureNodeAmpDht(mesh::MeshHost& mesh, IdentityStore& identity, const MeshConfig& config, bool node_role,
                          std::vector<std::string> query_peer_keys,
                          std::function<bool(const std::string& peer_id)> reach_held_down) {
@@ -117,25 +112,6 @@ mesh::MeshOwnRow LocalMeshOwnRow(IdentityStore& identity, const MeshConfig& conf
   own.capabilities.dht = config.capabilities.dht;
   own.capabilities.ledger_gateway = config.capabilities.ledger_gateway;
   return own;
-}
-
-mesh::MeshNodeHit BuildLocalMeshNodeHit(IdentityStore& identity, mesh::MeshHost& mesh, const MeshConfig& config,
-                                        const std::string& node_version) {
-  // The configured ones first, as the mesh's own rule puts the host's (MeshHost::AdvertisedAddresses), each once.
-  std::vector<std::string> addresses;
-  const auto add = [&addresses](std::string ma) {
-    if (!ma.empty() && std::find(addresses.begin(), addresses.end(), ma) == addresses.end()) {
-      addresses.push_back(std::move(ma));
-    }
-  };
-  for (const std::string& ma : config.advertise_multiaddrs) {
-    add(ma);
-  }
-  for (std::string& ma : mesh.AdvertisedAddresses()) {
-    add(std::move(ma));
-  }
-  return mesh::OwnNodeHit(LocalMeshOwnRow(identity, config, node_version), mesh.LocalPeerId(),
-                          mesh::DialWorthyMultiaddrs(std::move(addresses)), mesh::MeshHost::WireVersions().amp_wire);
 }
 
 mesh::MediaRelayTerms MediaRelayTermsFrom(const MeshConfig& config) {

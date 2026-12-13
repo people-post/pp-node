@@ -46,12 +46,6 @@ public:
      */
     std::string work_dir;
     RelaySettings settings;
-    /**
-     * Deprecated, not read (lib-v2.8; goes at the next library major; no [[deprecated]], which
-     * GCC reports wherever Options is destroyed): the role advertises its protocol itself, through
-     * a registration of its own (MeshHost::AdvertiseProtocols, pp-specs mesh-node-boundary MB003).
-     */
-    std::function<void(std::vector<std::string>)> advertise;
     /** Epoch milliseconds, for reading the certificate; empty: the system clock. */
     std::function<int64_t()> clock;
   };
