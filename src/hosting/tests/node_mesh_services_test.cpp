@@ -21,15 +21,6 @@
 #include <string>
 #include "node/Names.h"
 
-// The deprecated forwarders are still tested for their release (MSVC knows no GCC pragma: C4068, then C4996).
-#if defined(_MSC_VER)
-#define TESTS_ALLOW_DEPRECATED_BEGIN __pragma(warning(push)) __pragma(warning(disable : 4996))
-#define TESTS_ALLOW_DEPRECATED_END __pragma(warning(pop))
-#else
-#define TESTS_ALLOW_DEPRECATED_BEGIN \
-  _Pragma("GCC diagnostic push") _Pragma("GCC diagnostic ignored \"-Wdeprecated-declarations\"")
-#define TESTS_ALLOW_DEPRECATED_END _Pragma("GCC diagnostic pop")
-#endif
 namespace pp::core {}
 using namespace ::pp::core;
 
@@ -123,28 +114,6 @@ TEST(NodeMeshServicesTest, TheOperatorsPricingAndBudgetBecomeTheRelaysTerms) {
   MeshConfig negative;
   negative.pricing.media_relay.rate = -1;
   EXPECT_EQ(MediaRelayTermsFrom(negative).rate, 0.0) << "no negative price";
-}
-
-TEST(NodeMeshServicesTest, TheDeprecatedQueryPeersForwardToTheMeshs) {
-  const auto adp = [](const std::string& host, const std::string& peer_id) {
-    return "/ip4/" + host + "/udp/443/adp/2/p2p/" + peer_id;
-  };
-  mesh::MeshDirectoryNode a;
-  a.peer_id = "QmDirA";
-  a.multiaddrs = {adp("9.9.9.9", "QmDirA")};
-  mesh::MeshDirectoryNode dup;
-  dup.peer_id = "QmSeed1";
-  dup.multiaddrs = {adp("9.9.9.8", "QmSeed1")};
-  mesh::MeshDirectoryNode unreachable; // nothing to dial it at: not asked
-  unreachable.peer_id = "QmDirB";
-  mesh::MeshDirectoryNode empty;
-  const std::vector<std::string> seeds = {adp("1.2.3.4", "QmSeed1"), adp("5.6.7.8", "QmSeed2"),
-                                          "/ip4/5.6.7.8/udp/443/adp/2"};
-  TESTS_ALLOW_DEPRECATED_BEGIN
-  EXPECT_EQ(CollectNodeQueryPeerKeys(seeds, {a, dup, unreachable, empty}),
-            (std::vector<std::string>{"QmDirA", "QmSeed1", "QmSeed2"}));
-  EXPECT_EQ(CollectNodeQueryPeerKeys(seeds), (std::vector<std::string>{"QmSeed1", "QmSeed2"}));
-  TESTS_ALLOW_DEPRECATED_END
 }
 
 // The node's row carries its account's keys as a key card does (mesh v10, docs/DIRECTORY.md): typed keys and a KEM
@@ -251,24 +220,6 @@ TEST(NodeMeshServicesTest, TheOrgSeedsRowIsWhatItSaysWithTheMeshsAddresses) {
     EXPECT_EQ(row->endpoints[0].peer_id, host.LocalPeerId());
     EXPECT_EQ(row->endpoints[0].multiaddrs, host.AdvertisedAddresses()) << "the mesh's addresses, its one rule";
 
-    // The deprecated BuildLocalMeshNodeHit (one library release) builds the same row the mesh's way, with its config's
-    // advertised addresses first, then the host's (which depend on the machine's network), each once.
-    const std::string configured = "/ip4/203.0.113.5/udp/443/adp/2/p2p/" + host.LocalPeerId();
-    config.advertise_multiaddrs = {configured};
-    TESTS_ALLOW_DEPRECATED_BEGIN
-    const mesh::MeshNodeHit built = BuildLocalMeshNodeHit(identity, host, config, "9.9.9");
-    TESTS_ALLOW_DEPRECATED_END
-    EXPECT_EQ(built.account_id, local.account_id);
-    EXPECT_EQ(built.amp_wire, row->amp_wire);
-    ASSERT_EQ(built.endpoints.size(), 1u);
-    EXPECT_EQ(built.endpoints[0].peer_id, host.LocalPeerId());
-    const std::vector<std::string>& listed = built.endpoints[0].multiaddrs;
-    ASSERT_FALSE(listed.empty());
-    EXPECT_EQ(listed.front(), configured);
-    const std::vector<std::string> host_addresses = host.AdvertisedAddresses();
-    for (size_t i = 1; i < listed.size(); ++i) {
-      EXPECT_NE(std::find(host_addresses.begin(), host_addresses.end(), listed[i]), host_addresses.end()) << listed[i];
-    }
     host.Stop();
   }
   std::filesystem::remove_all(dir);

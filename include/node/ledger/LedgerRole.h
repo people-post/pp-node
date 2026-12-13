@@ -36,12 +36,6 @@ public:
     Role role = Role::Relay;
     /** pp-ledger's work directory (created when missing; its `config.json` is the operator's). */
     std::string work_dir;
-    /**
-     * Deprecated, not read (lib-v2.8; goes at the next library major; no [[deprecated]], which
-     * GCC reports wherever Options is destroyed): the role advertises the ledger's protocols itself,
-     * through a registration of its own (MeshHost::AdvertiseProtocols, pp-specs mesh-node-boundary MB003).
-     */
-    std::function<void(std::vector<std::string>)> advertise;
   };
 
   LedgerRole();

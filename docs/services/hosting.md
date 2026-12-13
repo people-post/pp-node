@@ -27,14 +27,14 @@ know.
 - **Seeds and query peers (MB001).** The mesh registers the seeds' endpoints (`mesh.bootstrap_peers`) and the
   directory nodes a host pushes (`MeshHost::SetDirectoryRows`), and derives the DHT's and directory's query peers from
   them — the directory's nodes, then the seeds — re-deriving them when either changes. `ConfigureNodeAmpDht` and
-  `ConfigureNodeAmpDirectory` given no keys use the mesh's; the org seed gives none. `CollectNodeQueryPeerKeys` is a
-  deprecated forwarder onto the mesh's derivation for one library release.
+  `ConfigureNodeAmpDirectory` given no keys use the mesh's; the org seed gives none. (`CollectNodeQueryPeerKeys`, a
+  forwarder onto the mesh's derivation, went in lib-v3.0.0.)
 - **The node's own row (MB002).** `LocalMeshOwnRow` says what the node is (its account and keys, its services, its
   version); `MeshHost::SetOwnDirectoryRow` serves it, with the PeerId, the wire version and the host's addresses at
   each request (`MeshHost::AdvertisedAddresses`: `mesh.advertise_multiaddrs` first, then the usable observed ones,
   dial-worthy, never a wildcard bind). Since pp-cpp-mesh v13.10.0 the DHT's records list the same addresses, read at
-  each publish (before, the usable observed ones only). `BuildLocalMeshNodeHit` is a deprecated forwarder for one
-  library release.
+  each publish (before, the usable observed ones only). (`BuildLocalMeshNodeHit`, which built the row the mesh's way,
+  went in lib-v3.0.0.)
 - **Protocols (MB003).** Each node service advertises the protocols it serves through a registration it holds while
   it serves (`MeshHost::AdvertiseProtocols`): the ledger role's and the relay's sit side by side, and neither
   withdraws the other's.
