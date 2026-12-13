@@ -83,7 +83,10 @@ if(PROJECT_IS_TOP_LEVEL OR NOT DEFINED PP_VERSION)
   set(PP_VERSION "${PP_NODE_VERSION}")
   set(PP_RELEASE_VERSION "${PP_NODE_RELEASE_VERSION}")
 endif()
-set(PP_CORE_BUILD_TESTS ${PP_NODE_BUILD_TESTS})
+# pp-node's tests use pp-cpp-core's testing setup (googletest, the pp-specs vectors, its testing/ kits); core's own
+# tests run in core's CI, not here: each repository runs its own tests.
+set(PP_CORE_TESTING ${PP_NODE_BUILD_TESTS})
+set(PP_CORE_BUILD_TESTS OFF)
 set(PP_APP_ROOT "${_pp_root}") # pp-node's relay certificates (config/relay-certs) and its commit
 # Which of pp-node's capabilities to build, each with what is below it (pp-specs mesh-node-boundary MB008): pp-node's
 # own selector, since PP_CAPABILITIES is the whole build's (CS018). A project that adds pp-node asks for what it links,
