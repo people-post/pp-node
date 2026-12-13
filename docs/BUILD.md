@@ -128,8 +128,9 @@ What it needs and what it reads:
     is set). The binaries need it on.
   - `PP_NODE_VERSION`, `PP_NODE_RELEASE_VERSION`: pp-node's version. pp-cpp-core's product capability names the app's
     version, `PP_VERSION` / `PP_RELEASE_VERSION`, the consumer's when it sets them.
-  - pp-cpp-core's `PP_WARNINGS_AS_ERRORS` (default on) also reaches pp-node's targets; its `PP_CORE_BUILD_TESTS` is
-    pp-node's `PP_NODE_BUILD_TESTS` inside pp-node's folder.
+  - pp-cpp-core's `PP_WARNINGS_AS_ERRORS` (default on) also reaches pp-node's targets; inside pp-node's folder its
+    `PP_CORE_TESTING` (the testing setup pp-node's tests use) is `PP_NODE_BUILD_TESTS`, and its `PP_CORE_BUILD_TESTS`
+    is off: core's own tests run in core's CI, not pp-node's.
 - **Shared libraries:** googletest (`GTest::gtest`, with the tests only), sqlite (`SQLite::SQLite3`, with the relay or
   the mailbox) and zlib (`ZLIB::ZLIB`, pp-cpp-core's) come from pp-cpp-third-party, each from that library's module
   alone and only if the build has none yet. A consumer's own copy must be visible where pp-node is added (defined in
