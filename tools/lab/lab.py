@@ -835,7 +835,8 @@ def media_publishers(s):
     """N3-pub — pp-cpp-mesh v13.5's `publishers` (the relay tells a seat who publishes in its session), across versions.
     N3's node; A and B behind symmetric NATs, C and a late seat D behind cone NATs, publishing streams 1, 2, 3 (D: 4,
     never sent), each subscribed to the others'. A seat whose mesh has the op offers it in its quote; a node that has it
-    answers it (`publishers` true), one before it does not (false), and an old seat says nothing of it. Where answered:
+    answers it (`publishers` true), one before it does not (false), and an old seat says nothing of it if its mesh is
+    before v13.5 (since then it offers and is answered as a current seat). Where answered:
     nobody told of anyone before a frame; B's stream joins at A and C on its first frame (within 2 s of B starting), and
     never at B; then A's and C's; D, attaching late, is told the full set at once; B's detach is told as a leave. Where
     not: nothing is ever told and nobody waits. Either way the frames flow, the old seat's subscribed frames too. C
@@ -876,10 +877,9 @@ def media_publishers(s):
         s.results[f"{seat.name}_attach"] = attached
         s.expect(f"{seat.name.upper()} attaches", attached.get("ok"), attached)
         answered[seat.name] = attached.get("publishers")  # None: an old seat's mesh has no publishers
-        if s.versions.get(seat.name) == "old-seat":
-            s.expect(f"{seat.name.upper()}, an old seat, says nothing of publishers", "publishers" not in attached,
-                     attached)
-        else:
+        # An old seat whose mesh is before v13.5 says nothing of publishers. One since (the pin before the last mesh
+        # move, from v13.5 on) offers it and is answered as a current seat is.
+        if not (s.versions.get(seat.name) == "old-seat" and "publishers" not in attached):
             s.expect(f"{seat.name.upper()}'s quote answers publishers {not node_old}"
                      f" ({'a node before v13.5' if node_old else 'the node reads it'})",
                      attached.get("publishers") is (not node_old), attached)
