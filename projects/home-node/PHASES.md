@@ -1,0 +1,18 @@
+# A node at home — phases
+
+Ordering only; status lives in [CURRENT_STATE.md](CURRENT_STATE.md). Design: [DESIGN.md](DESIGN.md). One pull request
+per phase, a commit per step.
+
+- [ ] **hn1 Packages** (HN001). arm64 beside amd64 on the Debian 12 baseline: tarball, Debian package, one container
+  manifest. *Shows:* a release runs on a Raspberry Pi with Debian 12 and on Ubuntu 24.04, both architectures.
+- [ ] **hn2 First run and claim** (HN003–HN005). First-run mode, the setup page, the PIN kept for restarts, the claim
+  code and the `claim` op. Its contract lands in pp-specs first, and the app's side is fl1's. *Shows:* a node installed
+  from the package is set up and claimed from a browser and the app, with no shell.
+- [ ] **hn3 The owner's status** (HN006). The page after the claim: up, reachable, in use. *Shows:* the owner reads
+  the node's state on their phone's browser.
+- [ ] **hn4 The Pi image** (HN002, if accepted). Built per release, written with Raspberry Pi Imager. *Shows:* fl2 for
+  a person with no shell and no box but a Pi.
+- [ ] **hn5 Reachable at home** (HN007, HN008; after pp-cpp-mesh's home-reach project). Mapping and reservation turned
+  on, media relay off on the relayed rung, the relays in the node's link (a pp-specs contract change), the three
+  answers on the page. *Shows:* fl3: a node behind an ordinary home router is
+  reached by a friend's app.
