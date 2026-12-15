@@ -1,0 +1,9 @@
+#!/bin/sh
+# @NAME@ postrm. Purge keeps /var/lib/pp-node and the pp-node user: the node's identity is there, and the other edition
+# (or a reinstall) is the same node with it. Delete the folder by hand to retire the node.
+set -e
+
+if [ -d /run/systemd/system ]; then
+  systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+exit 0

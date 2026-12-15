@@ -1,12 +1,24 @@
 #!/usr/bin/env bash
-# Build a stripped Linux pp-node binary, tarball, and Docker build context — or pp-node-plus's
+# Build a stripped Linux pp-node binary, tarball, Debian package and Docker build context — or pp-node-plus's
 # (PP_NODE_BINARY=pp-node-plus: pp-node with the add-on services, projects/node-relay NR001; same tree, same version).
 # Either binary can be built with another set of services (PP_NODE_SERVICES, PP_NODE_PLUS_SERVICES).
-# Intended for Ubuntu 24.04 (same family as packaging/pp-node/Dockerfile and
-# release CI runners). See docs/RELEASE.md.
+# Releases are built on Debian 12 (projects/home-node HN001): PP_NODE_BUILDER=debian12 runs this script in the Debian 12
+# builder (scripts/platform/pp_node_debian12.sh). See docs/RELEASE.md.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+case "${PP_NODE_BUILDER:-host}" in
+  host) ;;
+  debian12)
+    if [[ "${PP_NODE_IN_BUILDER:-}" != debian12 ]]; then
+      export PP_NODE_IN_BUILDER=debian12
+      # Its own build tree: a tree configured by another compiler is not reused.
+      export PP_NODE_BUILD_DIR="${PP_NODE_BUILD_DIR:-${ROOT}/build-pp-node-debian12}"
+      exec "${ROOT}/scripts/platform/pp_node_debian12.sh" "${ROOT}/scripts/platform/pp_node_package_linux.sh" "$@"
+    fi
+    ;;
+  *) echo "error: PP_NODE_BUILDER must be host or debian12" >&2; exit 2 ;;
+esac
 case "${PP_NODE_BINARY:-pp-node}" in
   pp-node) NAME=pp-node ;;
   pp-node-plus) NAME=pp-node-plus ;;
@@ -32,17 +44,23 @@ RELEASE_VERSION="${PP_NODE_RELEASE_VERSION:-${PP_NODE_VERSION:-$(cmake_default P
 RELEASE_VERSION="${RELEASE_VERSION:-$(cmake_default PP_NODE_VERSION)}"
 PROJECT_VERSION="${PP_NODE_VERSION:-${RELEASE_VERSION%%-*}}"
 JOBS="${PP_NODE_JOBS:-$(nproc 2>/dev/null || echo 2)}"
+# Debian 12's, the oldest system a release runs on (projects/home-node HN001): its image and package promise it.
+BASELINE_GLIBC=2.36
+BASELINE_GLIBCXX=3.4.30
 
 usage() {
   cat <<EOF
 Usage: $(basename "$0") [configure|build|package|all]
 
-  configure  CMake configure (headless; Ubuntu 24.04)
+  configure  CMake configure (headless, Release, warnings not errors)
   build      Build and strip pp-node (or pp-node-plus)
-  package    Write tarball + Docker staging dir under dist/<name>/
+  package    Write the tarball, the Debian package and the Docker staging dir under dist/<name>/; the binary must run
+             on Debian 12 (glibc ${BASELINE_GLIBC}, GLIBCXX_${BASELINE_GLIBCXX})
   all        configure + build + package (default)
 
 Environment:
+  PP_NODE_BUILDER     host (default) or debian12: run in the Debian 12 release builder (needs docker; its build tree
+                      defaults to ./build-pp-node-debian12). A release is built there
   PP_NODE_BINARY      pp-node (default) or pp-node-plus. Both build from one configured tree, so configure once
                       and run build / package per binary; each packages into its own OUT_DIR
   PP_NODE_SERVICES / PP_NODE_PLUS_SERVICES
@@ -83,6 +101,7 @@ do_configure() {
     -DCMAKE_BUILD_TYPE=Release \
     -DPP_HEADLESS=ON \
     -DPP_NODE_BUILD_TESTS=OFF \
+    -DPP_WARNINGS_AS_ERRORS=OFF \
     -DPP_COMPILER_CACHE=ON \
     -DPP_NODE_VERSION="${PROJECT_VERSION}" \
     -DPP_NODE_RELEASE_VERSION="${RELEASE_VERSION}" \
@@ -106,12 +125,27 @@ do_build() {
   local bin="${BUILD_DIR}/src/app/node/${NAME}"
   [[ -x "${bin}" ]] || die "${NAME} binary missing: ${bin}"
   strip --strip-unneeded "${bin}"
-  if command -v objdump >/dev/null 2>&1; then
-    local max
-    max="$(objdump -T "${bin}" 2>/dev/null | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1 || true)"
-    if [[ -n "${max}" ]]; then
-      echo "${NAME} max GLIBC symbol: ${max} (runtime image: ubuntu:24.04)"
-    fi
+  echo "${NAME} needs glibc $(max_symbol "${bin}" GLIBC) and GLIBCXX_$(max_symbol "${bin}" GLIBCXX)" \
+    "(Debian 12: ${BASELINE_GLIBC}, ${BASELINE_GLIBCXX})"
+}
+
+# The newest version of a symbol set (GLIBC, GLIBCXX) the binary needs.
+max_symbol() {
+  need_cmd objdump
+  objdump -T "$1" | grep -oE "\b$2_[0-9][0-9.]*" | sed "s/^$2_//" | sort -Vu | tail -1
+}
+
+# Newer than the baseline?
+newer() {
+  [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" == "$1" ]]
+}
+
+check_baseline() {
+  local glibc glibcxx
+  glibc="$(max_symbol "$1" GLIBC)"
+  glibcxx="$(max_symbol "$1" GLIBCXX)"
+  if newer "${glibc}" "${BASELINE_GLIBC}" || newer "${glibcxx}" "${BASELINE_GLIBCXX}"; then
+    die "${NAME} needs glibc ${glibc} and GLIBCXX_${glibcxx}, newer than Debian 12's (${BASELINE_GLIBC}, ${BASELINE_GLIBCXX}), so its image and package would not run it. Build in the Debian 12 builder: PP_NODE_BUILDER=debian12 $0 all"
   fi
 }
 
@@ -132,6 +166,7 @@ plus_copy() {
 do_package() {
   local bin="${BUILD_DIR}/src/app/node/${NAME}"
   [[ -x "${bin}" ]] || die "${NAME} binary missing; run build first"
+  check_baseline "${bin}"
 
   local stage="${OUT_DIR}/stage"
   local docker_ctx="${OUT_DIR}/docker"
@@ -142,7 +177,9 @@ do_package() {
     aarch64|arm64) arch=arm64 ;;
   esac
 
-  rm -rf "${OUT_DIR}"
+  # Emptied, not removed: it may be a mount (the Debian 12 builder mounts an output folder outside the repository).
+  mkdir -p "${OUT_DIR}"
+  find "${OUT_DIR}" -mindepth 1 -delete
   local dir="${stage}/${NAME}-${RELEASE_VERSION}"
   mkdir -p "${dir}" "${docker_ctx}"
 
@@ -166,9 +203,77 @@ do_package() {
     plus_copy "${ROOT}/packaging/pp-node/Dockerfile" "${docker_ctx}/Dockerfile"
   fi
 
-  ls -lh "${tarball}" "${docker_ctx}/${NAME}"
+  local deb
+  deb="$(make_deb "${bin}" "${dir}/${NAME}.service" "${arch}")"
+
+  ls -lh "${tarball}" "${deb}" "${docker_ctx}/${NAME}"
   echo "tarball=${tarball}"
+  echo "deb=${deb}"
   echo "docker_context=${docker_ctx}"
+}
+
+# The Debian package (projects/home-node DESIGN § 3): the binary, its unit, the config, the UDP buffer limits, and
+# maintainer scripts that add the pp-node user and data folder. The editions conflict (one binary owns the config and
+# data), and either replaces the other keeping the data, so switching keeps the node.
+make_deb() {
+  local bin="$1" unit="$2" arch="$3"
+  need_cmd dpkg-deb
+  need_cmd dpkg-shlibdeps
+  local other=pp-node-plus
+  [[ "${NAME}" == pp-node-plus ]] && other=pp-node
+  local summary="Headless mesh node (pp-node)"
+  [[ "${NAME}" == pp-node-plus ]] && summary="Headless mesh node with add-on services (pp-node-plus)"
+  # Debian orders X.Y.Z~rc.1 (and ~dev.<sha>) before X.Y.Z, as the tags are.
+  local version="${RELEASE_VERSION//-/\~}"
+
+  local root="${OUT_DIR}/deb/${NAME}"
+  rm -rf "${root}"
+  install -d "${root}/DEBIAN" "${root}/etc/pp-node" "${root}/usr/lib/systemd/system" "${root}/usr/lib/sysctl.d" \
+    "${root}/usr/share/doc/${NAME}"
+  install -D -m 0755 "${bin}" "${root}/usr/bin/${NAME}"
+  install -m 0644 "${unit}" "${root}/usr/lib/systemd/system/${NAME}.service"
+  install -m 0644 "${ROOT}/packaging/pp-node/config.json.example" "${root}/etc/pp-node/config.json"
+  install -m 0644 "${ROOT}/packaging/pp-node/99-pp-node-udp.conf" "${root}/usr/lib/sysctl.d/99-pp-node-udp.conf"
+  install -m 0644 "${ROOT}/LICENSE" "${root}/usr/share/doc/${NAME}/copyright"
+  local script
+  for script in postinst prerm postrm; do
+    sed "s/@NAME@/${NAME}/g" "${ROOT}/packaging/pp-node/debian/${script}" >"${root}/DEBIAN/${script}"
+    chmod 0755 "${root}/DEBIAN/${script}"
+  done
+  echo /etc/pp-node/config.json >"${root}/DEBIAN/conffiles"
+
+  # The libraries it links, at the versions it needs, as Debian names them.
+  local shlibs tmp
+  tmp="$(mktemp -d)"
+  mkdir "${tmp}/debian"
+  printf 'Source: %s\n\nPackage: %s\nArchitecture: any\n' "${NAME}" "${NAME}" >"${tmp}/debian/control"
+  shlibs="$(cd "${tmp}" && dpkg-shlibdeps -O "${bin}" | sed -n 's/^shlibs:Depends=//p')"
+  rm -rf "${tmp}"
+  [[ -n "${shlibs}" ]] || die "dpkg-shlibdeps found no libraries for ${bin}"
+  if command -v dpkg >/dev/null 2>&1; then
+    arch="$(dpkg --print-architecture)"
+  fi
+
+  cat >"${root}/DEBIAN/control" <<CONTROL
+Package: ${NAME}
+Version: ${version}
+Architecture: ${arch}
+Maintainer: people-post <https://github.com/people-post/pp-node>
+Installed-Size: $(du -sk --exclude=DEBIAN "${root}" | cut -f1)
+Depends: adduser, ${shlibs}
+Conflicts: ${other}
+Replaces: ${other}
+Section: net
+Priority: optional
+Homepage: https://github.com/people-post/pp-node
+Description: ${summary}
+ A node of the people-post mesh. Installed, not started: set its PIN, then
+ enable ${NAME}.service.
+CONTROL
+
+  local deb="${OUT_DIR}/${NAME}_${version}_${arch}.deb"
+  dpkg-deb --root-owner-group -Zxz --build "${root}" "${deb}" >/dev/null
+  echo "${deb}"
 }
 
 cmd="${1:-all}"

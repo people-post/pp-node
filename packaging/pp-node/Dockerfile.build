@@ -1,0 +1,24 @@
+# The release builder: Debian 12, the oldest system pp-node runs on (projects/home-node HN001). A binary built here
+# runs on Debian 12, Raspberry Pi OS based on it, and everything newer (Ubuntu 24.04, Debian 13), on amd64 and arm64
+# alike (the builder runs natively on each).
+#
+# scripts/platform/pp_node_debian12.sh builds this image and runs a command in it;
+# PP_NODE_BUILDER=debian12 scripts/platform/pp_node_package_linux.sh all packages a release in it.
+
+FROM debian:12
+
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      build-essential \
+      binutils \
+      ca-certificates \
+      ccache \
+      cmake \
+      curl \
+      dpkg-dev \
+      file \
+      git \
+      ninja-build \
+      perl \
+      pkg-config \
+      python3 \
+    && rm -rf /var/lib/apt/lists/*

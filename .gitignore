@@ -3,3 +3,8 @@
 # Python bytecode (tools/lab, scripts)
 __pycache__/
 *.pyc
+
+# Packaging (scripts/platform/pp_node_package_linux.sh): its default build trees and output
+/build-pp-node/
+/build-pp-node-debian12/
+/dist/

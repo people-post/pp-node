@@ -1,0 +1,25 @@
+#!/bin/sh
+# @NAME@ postinst (written by scripts/platform/pp_node_package_linux.sh package; @NAME@ is the edition).
+# The node's user and data folder, the UDP buffer limits, and a restart of a running node on upgrade. A new install
+# is not started: the PIN is the owner's to set first (docs/RELEASE.md § Debian package).
+set -e
+
+if [ "$1" = configure ]; then
+  if ! getent passwd pp-node >/dev/null; then
+    adduser --system --group --home /var/lib/pp-node --no-create-home --quiet pp-node
+  fi
+  # The node's identity and data: kept by upgrades and by removal (purge too), so a reinstall is the same node.
+  install -d -o pp-node -g pp-node -m 0750 /var/lib/pp-node
+  sysctl -q -p /usr/lib/sysctl.d/99-pp-node-udp.conf >/dev/null 2>&1 || true
+
+  if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+    if [ -n "$2" ]; then
+      systemctl try-restart @NAME@.service || true
+    else
+      echo "@NAME@ is installed, not started. Set its PIN (systemctl edit @NAME@: [Service] Environment=PP_PIN=...),"
+      echo "then: systemctl enable --now @NAME@"
+    fi
+  fi
+fi
+exit 0
