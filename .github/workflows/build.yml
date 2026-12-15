@@ -257,54 +257,75 @@ jobs:
 
   # The two editions as a release builds them (projects/node-relay NR2): packaged, their images, the default binary's
   # size, an L0 smoke of each image (not pushed), and any service set an operator builds.
+  # What a release builds (release.yml), on both architectures: both editions in the Debian 12 builder (projects/home-node
+  # HN001), their packages and images, the L0 smoke on each image.
   node-editions:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
       CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
       CCACHE_COMPRESSLEVEL: 5
       CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_NOHASHDIR: true
+      PP_NODE_BUILDER: debian12
       PP_NODE_BUILD_DIR: ${{ github.workspace }}/build-pp-node
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install build deps
-        # release.yml's, so its ccache serves this build.
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential cmake ninja-build ccache pkg-config \
-            python3 ca-certificates binutils curl file
-
       - name: Ensure ccache directory exists
         run: mkdir -p "$CCACHE_DIR"
-
-      - name: Runner image (ccache key)
-        run: echo "PP_RUNNER_IMAGE=${ImageOS:-self-hosted}-${ImageVersion:-none}" >> "$GITHUB_ENV"
 
       - name: Restore ccache (the node release's)
         uses: actions/cache@v6
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: linux-pp-node-ubuntu2404-ccache-v1-${{ env.PP_RUNNER_IMAGE }}-${{ hashFiles('CMakeLists.txt', 'cmake/**/*.cmake', '.github/workflows/release.yml', 'scripts/platform/pp_node_package_linux.sh') }}
+          key: linux-pp-node-debian12-${{ matrix.arch }}-ccache-v1-${{ hashFiles('packaging/pp-node/Dockerfile.build', 'CMakeLists.txt', 'cmake/**/*.cmake', '.github/workflows/release.yml', 'scripts/platform/pp_node_package_linux.sh') }}
           restore-keys: |
-            linux-pp-node-ubuntu2404-ccache-v1-${{ env.PP_RUNNER_IMAGE }}-
-            linux-pp-node-ubuntu2404-ccache-v1-
+            linux-pp-node-debian12-${{ matrix.arch }}-ccache-v1-${{ hashFiles('packaging/pp-node/Dockerfile.build') }}
+            linux-pp-node-debian12-${{ matrix.arch }}-ccache-v1-
 
       - name: Build and package pp-node
         run: |
-          ccache --zero-stats || true
-          PP_NODE_OUT_DIR=dist/pp-node bash scripts/platform/pp_node_package_linux.sh all
+          scripts/platform/pp_node_debian12.sh ccache --zero-stats >/dev/null || true
+          PP_NODE_OUT_DIR=dist/pp-node scripts/platform/pp_node_package_linux.sh all
 
       - name: Build and package pp-node-plus
         env:
           PP_NODE_BINARY: pp-node-plus
           PP_NODE_OUT_DIR: dist/pp-node-plus
         run: |
-          bash scripts/platform/pp_node_package_linux.sh build
-          bash scripts/platform/pp_node_package_linux.sh package
+          scripts/platform/pp_node_package_linux.sh build
+          scripts/platform/pp_node_package_linux.sh package
+
+      # The packages install, configure and remove on a clean Debian 12, and either edition replaces the other.
+      - name: Debian packages (install, switch, remove)
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD/dist:/dist:ro" debian:12 bash -euc '
+            apt-get update -qq >/dev/null
+            apt-get install -y -qq /dist/pp-node/*.deb >/dev/null
+            pp-node --help >/dev/null 2>&1
+            getent passwd pp-node >/dev/null
+            test -d /var/lib/pp-node && test -f /etc/pp-node/config.json
+            apt-get install -y -qq /dist/pp-node-plus/*.deb >/dev/null
+            pp-node-plus --help >/dev/null 2>&1
+            if [ "$(dpkg-query -W -f='"'"'${db:Status-Status}'"'"' pp-node)" = installed ]; then
+              echo "pp-node-plus did not replace pp-node"; exit 1
+            fi
+            test -f /etc/pp-node/config.json
+            apt-get purge -y -qq pp-node-plus >/dev/null
+            test -d /var/lib/pp-node
+            echo "Debian packages: install, switch and purge ok"'
 
       - name: Build both images (not pushed)
         run: |
@@ -339,21 +360,22 @@ jobs:
 
       # Any set an operator builds (cmake/PpNodeServices.cmake): no service, and each alone with what it needs (the
       # mailbox needs the relay role). The symbol checks hold each binary to exactly its set. Same tree: only main.cpp
-      # and the link rebuild.
+      # and the link rebuild. Once, on amd64.
       - name: Each service alone, and none
+        if: matrix.arch == 'amd64'
         run: |
           set -euo pipefail
           for set in "" ledger relay "relay;mailbox"; do
             echo "::group::PP_NODE_SERVICES='$set'"
-            cmake -B "$PP_NODE_BUILD_DIR" -DPP_NODE_SERVICES="$set" >/dev/null
-            cmake --build "$PP_NODE_BUILD_DIR" --target pp-node -j "$(nproc)"
+            scripts/platform/pp_node_debian12.sh cmake -B "$PP_NODE_BUILD_DIR" -DPP_NODE_SERVICES="$set" >/dev/null
+            scripts/platform/pp_node_debian12.sh cmake --build "$PP_NODE_BUILD_DIR" --target pp-node -j "$(nproc)"
             echo "::endgroup::"
           done
-          cmake -B "$PP_NODE_BUILD_DIR" -DPP_NODE_SERVICES=ledger >/dev/null
+          scripts/platform/pp_node_debian12.sh cmake -B "$PP_NODE_BUILD_DIR" -DPP_NODE_SERVICES=ledger >/dev/null
 
       - name: ccache stats
         if: always()
-        run: ccache --show-stats || true
+        run: scripts/platform/pp_node_debian12.sh ccache --show-stats || true
 
   # Every mode this repository supports, configured (not built), before a tag (cpp-source-layout CS010): the node with
   # and without its tests (packaging builds without), the libraries alone (what an app links), with and without, and
