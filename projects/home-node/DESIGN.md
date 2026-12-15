@@ -58,8 +58,10 @@ exist, and each must also keep the node up to date. A node too old for the relay
 owner without a shell needs a way forward from there.
 
 - **A home server that runs containers from its own screens** (a NAS's container manager). The person enters the
-  image name there. Updating is that screen's own "update", which pulls the new image and keeps the data volume, so
-  the identity and the node's data stay. No OS image and no update channel of ours are needed. It reaches only people
+  image name there, with the host's network (Docker's `--network host`; the compose file and the instructions set it).
+  On a bridge network the router protocols would reach the bridge, not the router, and the first-run page would sit on
+  the bridge's address, not the home network's (pp-cpp-mesh #71, Containers). Updating is that screen's own "update",
+  which pulls the new image and keeps the data volume, so the identity and the node's data stay. No OS image and no update channel of ours are needed. It reaches only people
   who have such a box and know that screen.
 - **A ready Raspberry Pi image:** Raspberry Pi OS Lite with the package installed, written to an SD card with Raspberry
   Pi Imager (a desktop app, no shell). The image must then carry pp-node's updates too. Re-flashing is no way forward:

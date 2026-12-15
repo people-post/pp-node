@@ -21,7 +21,8 @@ everywhere newer. GCC 12's false positives in bundled code then stop being a han
 **Date:** 2026-12-15  
 **Status:** Proposed: a decision for Hongwei, since the image is the one heavy piece  
 **Decision:** For a person without a shell, the first way is a home server that runs containers from its own screens:
-the person enters the image name, and that screen's "update" pulls a new image and keeps the data volume. A ready
+the person enters the image name with the host's network (a bridge network hides the router and the home network
+from the node), and that screen's "update" pulls a new image and keeps the data volume. A ready
 Raspberry Pi image is decided after the loop has been walked once.  
 **Rationale:** FL007 asks for a person who isn't an expert and has no shell. Installing a package on a headless box
 takes a shell, so a shell-free path is either a box with its own container screens or an OS image of ours. Either must
