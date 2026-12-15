@@ -18,6 +18,7 @@ Ordering only; status lives in [CURRENT_STATE.md](CURRENT_STATE.md). Design: [DE
       (the card's half, the offer); "Invite to my relay" on a contact's page, the invite sweep, revoke on remove or block; sending by NR009 and NR006;
       polling every relay
 - [ ] **NR5** The app lab (a home group with the org relay down; a full node relay; a restart; two devices), a
-      `pp-node-plus` release, and the Pi as the first node relay
+      `pp-node-plus` release (its packages and image come with every release since home-node hn1), and the Pi as the
+      first node relay
 - [ ] **NR6** The push gateway; then Amp-only accounts (NR006's last sentence); the `files` service on node relays (NR010);
       lockers and cards on node relays; later, content-addressed attachment references

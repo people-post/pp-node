@@ -15,9 +15,10 @@ fl3). It ends when a person who is not an expert gets a node going at home and c
 
 ---
 
-## 1. Where a person starts today
+## 1. Where a person started (before hn1)
 
-Every step below needs a shell, and most need to know what the step is for:
+The path this project replaces. Every step below needs a shell, and most need to know what the step is for (hn1 has
+since replaced step 1 with § 3's packages):
 
 1. **Get it.** A Linux amd64 tarball (binary, config example, systemd unit) or the amd64 container image. Both are built
    on Ubuntu 24.04 and need a newer glibc and libstdc++ than Debian 12 has, so they don't run on it or on Raspberry Pi

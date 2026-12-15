@@ -8,7 +8,7 @@ its own workflow for a 10.0.x fix); the first here is v10.1.0.
 
 | Branch | Tags | Workflow | Publishes |
 |--------|------|----------|-----------|
-| `release/X.Y` | `vX.Y.Z-rc.<n>`, `vX.Y.Z` | [`release.yml`](../.github/workflows/release.yml) | Linux tarball → GitHub Release; image `ghcr.io/<owner>/pp-node` |
+| `release/X.Y` | `vX.Y.Z-rc.<n>`, `vX.Y.Z` | [`release.yml`](../.github/workflows/release.yml) | Tarballs and Debian packages (amd64, arm64) → GitHub Release; images `ghcr.io/<owner>/pp-node`, `ghcr.io/<owner>/pp-node-plus` |
 | `main` | `lib-vX.Y.Z` | none | nothing: a pin for the apps that link the services ([§ Library tags](#library-tags)) |
 
 ## Branching
@@ -42,14 +42,14 @@ tags from being moved or deleted. The `vX.Y.Z-dev.<n>` dev tags this replaces st
 
 1. Cut the branch from main: `git push origin <commit on main>:refs/heads/release/10.1`.
 2. Tag a candidate on it: `git tag -a v10.1.0-rc.1 <commit> -m "pp-node 10.1.0-rc.1" && git push origin v10.1.0-rc.1`.
-   The workflow builds it once, with its final version `10.1.0`, pushes `ghcr.io/<owner>/pp-node:10.1.0-rc.1` (and
-   `:v10.1.0-rc.1`), runs the L0 smoke on that image and makes the GitHub prerelease `pp-node 10.1.0-rc.1` with the
-   tarball.
+   The workflow builds it once, with its final version `10.1.0`, pushes `ghcr.io/<owner>/pp-node:10.1.0-rc.1` and
+   `ghcr.io/<owner>/pp-node-plus:10.1.0-rc.1` (and `:v10.1.0-rc.1`), runs the L0 smoke on each image and architecture
+   and makes the GitHub prerelease `pp-node 10.1.0-rc.1` with the packages.
 3. Test the candidate. A fix lands on main, is backported to `release/10.1`, and gets the next candidate (`-rc.2`).
 4. Release the candidate that passed by tagging **its commit**: `git tag -a v10.1.0 <commit of v10.1.0-rc.N> -m
-   "pp-node 10.1.0" && git push origin v10.1.0`. Nothing is rebuilt: the `promote` job re-tags that image
-   (`docker buildx imagetools create`: same digest) as `:10.1.0`, `:v10.1.0` and, when it is the newest `vX.Y.Z`,
-   `:latest`, and publishes the GitHub release with the candidate's tarball (its SHA-256 listed).
+   "pp-node 10.1.0" && git push origin v10.1.0`. Nothing is rebuilt: the `promote` job re-tags both images
+   (`docker buildx imagetools create`: same digests) as `:10.1.0`, `:v10.1.0` and, when it is the newest `vX.Y.Z`,
+   `:latest`, and publishes the GitHub release with the candidate's packages (their SHA-256 listed).
 
 A hotfix is the same from the affected release branch: `v10.1.1-rc.1`, then `v10.1.1` on its commit. The guard refuses
 `vX.Y.Z-rc.<n>` once `vX.Y.Z` exists, any other tag form, and a tag whose commit is not on `release/X.Y`.
@@ -58,7 +58,7 @@ The version comes from the tag (passed as `PP_NODE_RELEASE_VERSION`); `PP_NODE_V
 [`CMakeLists.txt`](../CMakeLists.txt) matters only to dev builds; when a minor's release branch is cut, raise it on main to the next minor.
 
 **Internal build:** Actions → **release** → Run workflow with a ref on main (refused otherwise). It builds
-`X.Y.Z-dev.<sha>` (X.Y.Z is `PP_NODE_VERSION` in [`CMakeLists.txt`](../CMakeLists.txt): the line main is building), pushes that image, runs the L0 smoke, and tags the commit `node-internal/<YYYY-MM-DD>.<n>` (UTC
+`X.Y.Z-dev.<sha>` (X.Y.Z is `PP_NODE_VERSION` in [`CMakeLists.txt`](../CMakeLists.txt): the line main is building), pushes both images, runs the L0 smoke, and tags the commit `node-internal/<YYYY-MM-DD>.<n>` (UTC
 date, `n` the next free that day). No GitHub Release.
 
 ## Workflow
@@ -66,12 +66,16 @@ date, `n` the next free that day). No GitHub Release.
 [`release.yml`](../.github/workflows/release.yml), for a candidate or an internal build:
 
 - `guard`: the tag form and release branch, or (Run workflow) that the ref is on main
-- Ubuntu 24.04 build via [`scripts/platform/pp_node_package_linux.sh`](../scripts/platform/pp_node_package_linux.sh),
-  with the repository's relay ids and backend URLs (release builds without them name the relay id `pending` and do
-  not register: [CONFIGURATION § pp-node relay identity](CONFIGURATION.md#pp-node-relay-identity))
-- Push `ghcr.io/<owner>/pp-node:<tag version>` and `:v<tag version>`
-- L0 HTTP smoke ([IMAGE_SMOKE.md](../packaging/pp-node/IMAGE_SMOKE.md))
-- Candidate: GitHub prerelease `pp-node X.Y.Z-rc.<n>` with the Linux tarball. Internal build: the `node-internal/…` tag
+- `linux`, once per architecture on its own runner (`ubuntu-24.04`, `ubuntu-24.04-arm`): both editions built in the
+  Debian 12 builder (`PP_NODE_BUILDER=debian12`
+  [`scripts/platform/pp_node_package_linux.sh`](../scripts/platform/pp_node_package_linux.sh); [§ The Debian 12
+  baseline](#the-debian-12-baseline)), with the repository's relay ids and backend URLs (release builds without them
+  name the relay id `pending` and do not register: [CONFIGURATION § pp-node relay
+  identity](CONFIGURATION.md#pp-node-relay-identity)); their tarballs and Debian packages; each image pushed by digest
+  and given the L0 HTTP smoke ([IMAGE_SMOKE.md](../packaging/pp-node/IMAGE_SMOKE.md))
+- `images`: one manifest per edition for both architectures, `ghcr.io/<owner>/pp-node[-plus]:<tag version>` and
+  `:v<tag version>`
+- Candidate: GitHub prerelease `pp-node X.Y.Z-rc.<n>` with the packages. Internal build: the `node-internal/…` tag
 
 For a release (`vX.Y.Z`) only `guard` and `promote` run.
 
@@ -79,13 +83,42 @@ For a release (`vX.Y.Z`) only `guard` and `promote` run.
 
 `<version>` is X.Y.Z for a candidate and its release alike: a release's files are its candidate's.
 
+`<edition>` is `pp-node` or `pp-node-plus` (projects/node-relay NR001), `<arch>` `amd64` or `arm64`.
+
 | Artifact | Contents |
 |----------|----------|
-| `pp-node-<version>-linux-amd64.tar.gz` | Stripped binary + config example + systemd unit |
-| `ghcr.io/people-post/pp-node:<tag version>` | Same binary on `ubuntu:24.04` (`X.Y.Z-rc.<n>` for a candidate; its release adds `X.Y.Z`) |
+| `<edition>-<version>-linux-<arch>.tar.gz` | Stripped binary, config example, systemd unit, UDP buffer settings |
+| `<edition>_<version>_<arch>.deb` | The same, installed ([§ Debian package](#debian-package)); `~` for `-` in the version (`10.2.0~rc.1`), so a candidate sorts before its release |
+| `ghcr.io/people-post/<edition>:<tag version>` | The same binary on `debian:12-slim`, one manifest for both architectures (`X.Y.Z-rc.<n>` for a candidate; its release adds `X.Y.Z`) |
+
+### The Debian 12 baseline
+
+Every binary is built on Debian 12, the oldest system it runs on (projects/home-node HN001), so it runs there, on
+Raspberry Pi OS based on it, and on everything newer (Ubuntu 24.04, Debian 13). The builder is
+[`packaging/pp-node/Dockerfile.build`](../packaging/pp-node/Dockerfile.build); `PP_NODE_BUILDER=debian12` runs the
+packaging script in it, and [`scripts/platform/pp_node_debian12.sh`](../scripts/platform/pp_node_debian12.sh) runs any
+command there. The package step refuses a binary that needs a newer glibc or libstdc++ than Debian 12's (2.36,
+`GLIBCXX_3.4.30`). A packaged build keeps warnings as warnings (`PP_WARNINGS_AS_ERRORS=OFF`): Debian 12's GCC 12 warns
+falsely in bundled code. The other CI builds keep them as errors on their compilers.
+
+### Debian package
 
 ```bash
-docker pull ghcr.io/people-post/pp-node:10.1.0
+sudo apt install ./pp-node-plus_10.2.0_arm64.deb    # or pp-node; either replaces the other and keeps the node
+sudo systemctl edit pp-node-plus                     # [Service] Environment=PP_PIN=...
+sudo systemctl enable --now pp-node-plus
+```
+
+It installs the binary in `/usr/bin`, the config at `/etc/pp-node/config.json` (kept on upgrade), the systemd unit,
+and the UDP buffer limits (`/usr/lib/sysctl.d/99-pp-node-udp.conf`), and adds the `pp-node` user and
+`/var/lib/pp-node`. A new install is not started: the PIN comes first. An upgrade restarts a running node. Removal,
+purge included, keeps `/var/lib/pp-node` (the node's identity) and the user; delete the folder by hand to retire the
+node.
+
+### Container image
+
+```bash
+docker pull ghcr.io/people-post/pp-node:10.1.0    # amd64 or arm64, whichever the host is
 
 docker run --rm -it \
   --cap-add=NET_BIND_SERVICE \
@@ -99,6 +132,9 @@ docker run --rm -it \
   ghcr.io/people-post/pp-node:10.1.0
 ```
 
+A home node runs pp-node-plus with the host's network:
+[`docker-compose.home.yml`](../packaging/pp-node/docker-compose.home.yml) (projects/home-node HN002).
+
 Deploy overlays: [CONFIGURATION.md](CONFIGURATION.md#pp-node-deploy-overlays). Local compose / L0–L1 smoke:
 [IMAGE_SMOKE.md](../packaging/pp-node/IMAGE_SMOKE.md), [BUILD.md](BUILD.md).
 
@@ -110,7 +146,7 @@ Deploy overlays: [CONFIGURATION.md](CONFIGURATION.md#pp-node-deploy-overlays). L
 - [ ] What changed since the last tag: `./scripts/dev/pp_node_closure.sh --build <dir>` (build-derived: closure files
       changed since the newest `vX.Y.Z` / `vX.Y.Z-rc.<n>` tag + sibling pin bumps; info only)
 - [ ] Local L0 (and L1/L2 N-FANOUT if the probe is built) green — [IMAGE_SMOKE.md](../packaging/pp-node/IMAGE_SMOKE.md)
-- [ ] GHCR package visibility set if public pulls are required
+- [ ] GHCR package visibility set if public pulls are required (both `pp-node` and `pp-node-plus`)
 - [ ] Protocol/compat note if this release breaks older apps
 
 ### Release (`vX.Y.Z`)
@@ -121,5 +157,4 @@ Deploy overlays: [CONFIGURATION.md](CONFIGURATION.md#pp-node-deploy-overlays). L
 
 | Item | Notes |
 |------|-------|
-| Multi-arch (`linux/arm64`) | amd64 only for now |
 | L1 / L2 N-FANOUT / N-CAP in release CI | Local scripts done; CI optional — [IMAGE_SMOKE.md](../packaging/pp-node/IMAGE_SMOKE.md) |
