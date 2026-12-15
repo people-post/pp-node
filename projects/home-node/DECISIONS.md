@@ -16,20 +16,23 @@ everywhere newer. GCC 12's false positives in bundled code then stop being a han
 **Alternatives rejected:** building on Ubuntu 24.04 (Debian 12 can't run it); a static binary (glibc's resolver and
 `dlopen` don't link statically, and the image is still needed); emulated arm64 builds (hours per release).
 
-## HN002 — Without a shell means a ready Raspberry Pi image
+## HN002 — Without a shell: the container path first, the Pi image after the loop is walked
 
 **Date:** 2026-12-15  
-**Status:** Proposed: a decision for Hongwei, since it is the one heavy piece  
-**Decision:** A release also ships a Raspberry Pi image: Raspberry Pi OS Lite with pp-node's package installed and
-automatic security updates on, written to an SD card with Raspberry Pi Imager. The container path (a home server's own
-container screens) is documented beside it.  
-**Rationale:** FL007 asks for a person who isn't an expert and has no shell. A package still has to reach a box, and
-installing one on a headless box takes a shell. A ready image is the only way that needs nothing but a desktop app the
-person can download.  
-**Cost:** CI builds an OS image per release, and we answer for the OS's updates on it.  
-**Alternatives:** the container path only (no OS image to maintain; reaches only people with such a box who know its
-screens); a desktop app on the person's computer (macOS and Windows are outside the loop, and a laptop isn't on all
-day).
+**Status:** Proposed: a decision for Hongwei, since the image is the one heavy piece  
+**Decision:** For a person without a shell, the first way is a home server that runs containers from its own screens:
+the person enters the image name, and that screen's "update" pulls a new image and keeps the data volume. A ready
+Raspberry Pi image is decided after the loop has been walked once.  
+**Rationale:** FL007 asks for a person who isn't an expert and has no shell. Installing a package on a headless box
+takes a shell, so a shell-free path is either a box with its own container screens or an OS image of ours. Either must
+also keep the node current, or the version floor ends the owner at "refused". The container path updates by its own
+screen and keeps the identity. An image can't be re-flashed without losing the node's identity and data (the whole card
+is rewritten), so it would need pp-node's own signed APT source and automatic updates. That is an update channel and a
+signing key to keep, on top of an OS image per release, and automatic updates the program leaves out.  
+**Cost:** until the image, the loop's person is one who has a home server with container screens.  
+**Alternatives:** the Pi image now, with the APT source and automatic pp-node updates (reaches a person with a Pi and
+nothing else; the heaviest piece of the loop); a desktop app on the person's computer (macOS and Windows are outside the
+loop, and a laptop isn't on all day).
 
 ## HN003 — A node without an identity starts in first-run mode, with a page on the home network
 
@@ -37,9 +40,13 @@ day).
 **Status:** Proposed  
 **Decision:** With no identity in its data folder, the node doesn't join the mesh. It serves a setup page on the home
 network from its status server: set a PIN, check reachability, show the claim code. Whoever opens the page first sets
-the PIN. After the claim the page shows no secret, and changes need the PIN.  
+the PIN. The claim secret works once, for 30 minutes or until a restart. After the claim the page shows which account
+owns the node (the start and end of its id) and no secret, and changes need the PIN. A wrong claim is undone by a reset
+that asks for the box, not the PIN: a file on the Pi image's boot partition, the reset setting in a container screen, or
+`pp-node operator reset`. The node moves its identity and data aside and starts in first-run mode with a new identity.  
 **Rationale:** A browser is the one screen every person has, and a headless box has no other. The home network is the
-trust boundary that a person's other home devices already use for their first setup.  
+trust boundary that a person's other home devices already use for their first setup. Anyone on it during the window
+could claim the node, so the window is short, a claim is shown, and a reset undoes it without a shell.  
 **Alternatives rejected:** a setup code printed where only the owner sees it (a headless box has no screen); setup from
 the app over the LAN (more app work in fl1, and the node still needs a status page for an owner without the app open).
 
@@ -62,7 +69,7 @@ notices); no PIN at all for a home node (no protection for a copied data folder,
 **Decision:** The first-run page shows a claim code: the node's link with a one-time claim secret. The owner's app
 scans it, gets the node's request card, makes an operator key the first time, signs a certificate naming its account as
 owner, and sends it with the secret in a `claim` op. The node checks it as `install` does (NR012), installs it and spends
-the secret. A node is claimed once. Moving a node to another owner stays a shell task or a reset to first-run mode.  
+the secret. A node is claimed once. Moving a node to another owner stays a shell task or a reset to first-run mode (HN003).  
 **Builds on:** NR011 (ownership proven both ways; the operator key apart from the account key), NR012 (the request,
 certificate and key files; the operator key off the machine).  
 **Rationale:** It keeps both rules without asking a person to copy an account id or keep a key file. The app already

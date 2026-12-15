@@ -7,7 +7,7 @@
 (FL007: done means people who are not experts, on home networks, without a shell; FL008: a home node becomes
 reachable by itself); [node-relay](../node-relay/DECISIONS.md) NR008 (admission by invite), NR011 (ownership proven
 both ways; the operator key apart from the owner's account key), NR012 (certifying from the shell; the operator key
-off the machine); pp-cpp-mesh's home-reach project (HR001–HR006, proposed) for how a home node becomes reachable.
+off the machine); pp-cpp-mesh's home-reach project (HR001–HR007, proposed) for how a home node becomes reachable.
 
 This project is pp-node's part of the first loop's step 1, "the owner runs a node" (phase fl2, and pp-node's half of
 fl3). It ends when a person who is not an expert gets a node going at home and can see that it works, without a shell.
@@ -54,18 +54,24 @@ buffer settings (`99-pp-node-udp.conf`), and starts the node in **first-run mode
 folder and the settings.
 
 **Without a shell (HN002).** A package still has to be put on a box. For a person who has never used a shell, two ways
-exist:
+exist, and each must also keep the node up to date. A node too old for the relay's version floor is refused, and an
+owner without a shell needs a way forward from there.
 
-- **A ready Raspberry Pi image:** Raspberry Pi OS Lite with the package installed and automatic security updates on.
-  The person writes it to an SD card with Raspberry Pi Imager (a desktop app, no shell), boots, and opens the node's
-  page. This is the one heavy piece: building an OS image in CI, and answering for its updates.
 - **A home server that runs containers from its own screens** (a NAS's container manager). The person enters the
-  image name there. This needs no OS image from us, but it reaches only people who have such a box and know that
-  screen.
+  image name there. Updating is that screen's own "update", which pulls the new image and keeps the data volume, so
+  the identity and the node's data stay. No OS image and no update channel of ours are needed. It reaches only people
+  who have such a box and know that screen.
+- **A ready Raspberry Pi image:** Raspberry Pi OS Lite with the package installed, written to an SD card with Raspberry
+  Pi Imager (a desktop app, no shell). The image must then carry pp-node's updates too. Re-flashing is no way forward:
+  it rewrites the whole card, so the node's identity and data go, and friends register again. The image would therefore
+  add pp-node's own signed APT source, and the OS's automatic updates would install new pp-node versions as they
+  install security fixes. That makes automatic node updates part of this loop (the program's README leaves them out),
+  and adds an APT repository and its signing key to what we keep, on top of building an OS image per release.
 
-The loop's person is assumed to have neither skill nor box, so this design proposes the Pi image (HN002), with the
-container path documented beside it. **This is the decision to bring back**: "without a shell" forces either an OS
-image of our own or a narrower audience.
+**The proposal (HN002):** the container path first, with the page saying what to press when an update is due. The Pi
+image, with its update channel, is decided after the loop has been walked once. Until then, the loop's person is one who
+has a home server with container screens. **This is the decision to bring back**: "without a shell" for a person with no
+such box forces an OS image and an update channel of our own.
 
 ## 4. The first run (HN003, HN004)
 
@@ -84,8 +90,20 @@ bound to the LAN.
    do about it; the node still works for its owner's own devices on the home network.
 4. **Show the claim code** as a QR code and as text (§ 5).
 
-The page answers only on the home network, which is the trust of the first run: whoever opens it first sets the PIN and
-sees the claim code. After the claim the page shows no secret, and changing anything needs the PIN.
+**The first-run window.** The page answers only on the home network, which is the trust of the first run: whoever opens
+it first sets the PIN and sees the claim code. So anyone on that network during the window could become the owner. That
+is acceptable at home if a wrong claim is visible and can be undone:
+
+- **Bounded.** The claim secret works once, and only for 30 minutes or until the node restarts; then the page shows a new
+  one.
+- **Visible.** After the claim the page shows which account owns the node: the start and end of its account id, as the
+  app shows its own, to compare. It shows no secret, and changing anything needs the PIN.
+- **Undone without a shell (reset).** A wrong claimer also set the PIN, so a reset can't ask for it; it asks for the
+  box instead. On the Pi image: a file named `pp-node-reset` put on the SD card's boot partition, which any computer can
+  open. On the container path: the reset setting in the home server's container screen. From a shell:
+  `pp-node operator reset`. At its next start the node moves its identity and data aside into a dated folder (kept, not
+  deleted) and starts in first-run mode, with a new identity and a new link. Friends registered with the old node
+  register again.
 
 ## 5. Claimed by the owner's app (HN005)
 
@@ -100,8 +118,8 @@ operator**: it holds the operator key, as the app already holds the account's ot
 3. The app sends the certificate with the claim secret (a new `claim` op in the relay protocol). The node checks it as
    `install` does (NR012), checks the secret, installs it, and **spends the secret**: a node is claimed once. From then
    on the owner registers without an invite and invites friends (NR008), as today.
-4. Moving a node to a new owner, or recovering one whose owner lost the app, is `pp-node operator` from a shell, or a
-   reset to first-run mode (a new identity and a new link). It is rare, and it is not in this loop.
+4. Moving a node to a new owner, or recovering one whose owner lost the app, is `pp-node operator` from a shell, or the
+   reset to first-run mode (§ 4).
 
 The claim op, the claim code's form and the app's side are shared, so they need a contract in pp-specs and the app's
 work in fl1: **this is the second decision to bring back.** The node's side is this project's.
@@ -124,7 +142,7 @@ is a later step; it would be a read-only `status` op for the owner, and it is no
 
 ## 7. Reachable at home: pp-node's part of fl3 (HN007, HN008)
 
-How a home node becomes reachable is pp-cpp-mesh's home-reach project (HR001–HR006): a ladder of direct, mapped (PCP,
+How a home node becomes reachable is pp-cpp-mesh's home-reach project (HR001–HR007): a ladder of direct, mapped (PCP,
 NAT-PMP, UPnP-IGD), relayed (reservations on two reachable nodes) and unreachable, ending in one verdict with a reason.
 pp-node decides what to turn on, what it serves on each rung, and what its owner reads:
 
@@ -144,10 +162,13 @@ pp-node decides what to turn on, what it serves on each rung, and what its owner
   and mapped rungs, "reachable through a public node" the relayed rung, and "not reachable" the last. Each comes with the
   verdict's reason in a sentence and one thing to try.
 
-**A stated limit:** a relayed home node is reached only by apps that read the relay names in its link, row or record.
-Apps released before them don't, so only new apps reach it. The loop needs new apps anyway (fl1's screens).
+**A stated limit (HR007):** apps released before the relay names don't read them. They still reach a relayed home node
+when it is parked on a relay they already walk (the seeds, their connected relays, circuit relays from the directory and
+the DHT), which the organisation's seeds as the default list makes likely. Otherwise they get a coded failure after about
+14 s, never a hang. The loop needs new apps anyway (fl1's screens).
 
 ## 8. Not in this project
 
-Installers for macOS and Windows; automatic updates of pp-node itself (the Pi image updates the OS, and the page says
-when pp-node has an update); the status in the app; moving a node to another owner without a shell; payment (fl4).
+Installers for macOS and Windows; automatic updates of pp-node (the container path updates from its own screen; the Pi
+image would bring them with it, HN002); the status in the app; moving a node to another owner without a shell; payment
+(fl4).

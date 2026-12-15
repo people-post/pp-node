@@ -1,7 +1,7 @@
 # A node at home — current state
 
-**2026-12-15:** designed, nothing built. HN001–HN008 are proposed; HN002 (the Pi image) and HN005 (the app claims the
-node) wait for Hongwei, as cross-repo or heavy pieces.
+**2026-12-15:** designed, nothing built. HN001–HN008 are proposed; HN002 (the container path first, the Pi image
+later) and HN005 (the app claims the node) wait for Hongwei, as cross-repo or heavy pieces.
 
 What exists that the phases build on:
 
