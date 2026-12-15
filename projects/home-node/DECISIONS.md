@@ -6,7 +6,7 @@ him.
 ## HN001 — arm64 beside amd64, both on a Debian 12 baseline
 
 **Date:** 2026-12-15  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-15)  
 **Decision:** Every release ships `linux-arm64` beside `linux-amd64`: tarball, Debian package and one container
 manifest. Both are built in `debian:12` (arm64 on a hosted arm64 runner), with warnings kept as warnings in the release
 build. CI's own builds keep them as errors.  
@@ -19,7 +19,7 @@ everywhere newer. GCC 12's false positives in bundled code then stop being a han
 ## HN002 — Without a shell: the container path first, the Pi image after the loop is walked
 
 **Date:** 2026-12-15  
-**Status:** Proposed: a decision for Hongwei, since the image is the one heavy piece  
+**Status:** Accepted (Hongwei, 2026-12-15)  
 **Decision:** For a person without a shell, the first way is a home server that runs containers from its own screens:
 the person enters the image name with the host's network (a bridge network hides the router and the home network
 from the node), and that screen's "update" pulls a new image and keeps the data volume. A ready
@@ -38,7 +38,7 @@ loop, and a laptop isn't on all day).
 ## HN003 — A node without an identity starts in first-run mode, with a page on the home network
 
 **Date:** 2026-12-15  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-15)  
 **Decision:** With no identity in its data folder, the node doesn't join the mesh. It serves a setup page on the home
 network from its status server: set a PIN, check reachability, show the claim code. Whoever opens the page first sets
 the PIN. The claim secret works once, for 30 minutes or until a restart. After the claim the page shows which account
@@ -54,7 +54,7 @@ the app over the LAN (more app work in fl1, and the node still needs a status pa
 ## HN004 — The PIN is kept for unattended restarts, and the page says what it protects
 
 **Date:** 2026-12-15  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-15)  
 **Decision:** The PIN set on the first-run page is kept in the service's settings, readable only by root and the
 service, so the node starts again by itself after a restart. The page says that the PIN protects a copy of the data
 folder, not a running box.  
@@ -66,7 +66,7 @@ notices); no PIN at all for a home node (no protection for a copied data folder,
 ## HN005 — The owner's app claims the node and is its operator
 
 **Date:** 2026-12-15  
-**Status:** Proposed: a decision for Hongwei, since it needs a contract in pp-specs and the app's work  
+**Status:** Accepted (Hongwei, 2026-12-15)  
 **Decision:** The first-run page shows a claim code: the node's link with a one-time claim secret. The owner's app
 scans it, gets the node's request card, makes an operator key the first time, signs a certificate naming its account as
 owner, and sends it with the secret in a `claim` op. The node checks it as `install` does (NR012), installs it and spends
@@ -82,7 +82,7 @@ operator key (NR012 rejected it: a stolen node key could move clients to a thief
 ## HN006 — The owner's status is the same page, in words
 
 **Date:** 2026-12-15  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-15)  
 **Decision:** After the claim, the node's page says whether the node is up (version, update due), reachable (directly,
 through a public node, or not, with the reason) and in use (accounts registered, messages held, calls relayed today).
 It reads only what the node already keeps. The same status in the app is a later step.  
@@ -92,10 +92,11 @@ snapshot, the relay's registrations and the metrics.
 ## HN007 — A node reachable only through a public node offers no media relay
 
 **Date:** 2026-12-15  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-15)  
 **Decision:** On the relayed rung (pp-cpp-mesh HR001), the home node keeps serving registration, the mailbox and relay
 calls through its relays, and stops offering media relay. Calls go direct when the punch succeeds, and
-otherwise take the path calls already take.  
+otherwise take the path calls already take. The first loop's calls work as today (first-loop, 2026-12-15),
+so this rule is off its path.  
 **Rationale:** Relay calls are small and request-and-answer, which a circuit carries well. Call media through a home
 node behind a circuit crosses the public node twice and puts a stream on a node that only lent its reach.  
 **Alternatives rejected:** media through the circuit (the public node carries every call twice); no service at all
@@ -104,7 +105,7 @@ through a public node (most homes would then serve nothing).
 ## HN008 — Three plain answers about reach, each with a reason and one thing to try
 
 **Date:** 2026-12-15  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-15)  
 **Decision:** The page and the status say "reachable directly", "reachable through a public node" or "not reachable".
 "Directly" covers the mesh's direct and mapped paths, "through a public node" its relayed path (pp-cpp-mesh HR003). Each
 answer comes with the verdict's reason in one sentence (no router protocol, mapping refused, double NAT, carrier NAT, no

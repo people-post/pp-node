@@ -1,13 +1,14 @@
 # A node at home — design
 
-**Status:** Proposed (HN001–HN008, [DECISIONS.md](DECISIONS.md)). Nothing in this project is built yet
+**Status:** Accepted (Hongwei, 2026-12-15; HN001–HN008, [DECISIONS.md](DECISIONS.md)). Nothing in this project is
+built yet
 ([CURRENT_STATE.md](CURRENT_STATE.md)); order in [PHASES.md](PHASES.md).  
 **Date:** 2026-12-15  
 **Builds on:** pp-specs [first-loop](https://github.com/people-post/pp-specs/blob/main/programs/first-loop/README.md)
 (FL007: done means people who are not experts, on home networks, without a shell; FL008: a home node becomes
 reachable by itself); [node-relay](../node-relay/DECISIONS.md) NR008 (admission by invite), NR011 (ownership proven
 both ways; the operator key apart from the owner's account key), NR012 (certifying from the shell; the operator key
-off the machine); pp-cpp-mesh's home-reach project (HR001–HR007, proposed) for how a home node becomes reachable.
+off the machine); pp-cpp-mesh's home-reach project (HR001–HR007) for how a home node becomes reachable.
 
 This project is pp-node's part of the first loop's step 1, "the owner runs a node" (phase fl2, and pp-node's half of
 fl3). It ends when a person who is not an expert gets a node going at home and can see that it works, without a shell.

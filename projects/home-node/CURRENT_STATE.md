@@ -1,7 +1,7 @@
 # A node at home — current state
 
-**2026-12-15:** designed, nothing built. HN001–HN008 are proposed; HN002 (the container path first, the Pi image
-later) and HN005 (the app claims the node) wait for Hongwei, as cross-repo or heavy pieces.
+**2026-12-15:** designed and accepted (HN001–HN008), nothing built. The claim (HN005) waits on its pp-specs contract,
+with the `pp-relay-v1:` link's relay names; the first loop carries messages through the node, calls as today.
 
 What exists that the phases build on:
 
