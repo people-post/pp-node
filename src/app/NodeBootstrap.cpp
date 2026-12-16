@@ -5,6 +5,7 @@
 #include "core/runtime/AppRuntimeMeshExecutors.h"
 #include "core/product/os/OsThreadName.h"
 #include "app/NodeEnvOverlay.h"
+#include "app/NodeKeptPin.h"
 #include "core/product/DeploymentProfile.h"
 
 #include "core/crypto/CryptoUtil.h"
@@ -98,9 +99,20 @@ Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options) 
   }
   AppPaths::EnsureDirs(profile_data_dir);
 
-  auto pin = PinResolver::Require(options.pin.Reveal());
+  // `--pin`, then PP_PIN, then the kept PIN file (HN004).
+  std::string pin_file;
+  auto pin = PinResolver::Resolve(options.pin.Reveal());
   if (!pin) {
-    return pin.error();
+    const std::string kept_path = KeptPinPath(AppPaths::DataDir());
+    auto kept = ReadKeptPin(kept_path);
+    if (!kept) {
+      return kept.error();
+    }
+    if (!kept->has_value()) {
+      return Error("Profile PIN required via --pin, PP_PIN, or the kept PIN file " + kept_path);
+    }
+    pin = std::move(**kept);
+    pin_file = kept_path;
   }
 
   auto secrets = std::make_unique<ProfileSecretsEngine>();
@@ -142,6 +154,7 @@ Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options) 
   result.profile_data_dir = profile_data_dir;
   result.profile_id = registry->ActiveProfileId();
   result.config_path = NodeConfigPath(options.argc, options.argv);
+  result.pin_file = std::move(pin_file);
   result.secrets = std::move(secrets);
   result.identity = std::move(identity);
   return result;

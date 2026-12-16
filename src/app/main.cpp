@@ -138,7 +138,7 @@ void PrintUsage(const char* argv0) {
             << "                       Empty string disables. Env: PP_NODE_STATUS_ADDR\n"
             << "  --status-token <tok>  Optional Bearer token for /healthz, /status and /metrics.\n"
             << "                       Env: PP_NODE_STATUS_TOKEN\n"
-            << "  --pin <pin>           Profile PIN (or PP_PIN) — required\n"
+            << "  --pin <pin>           Profile PIN (or PP_PIN, or the kept PIN file) — required\n"
             << "  --ledger-role <role>  Run a pp-ledger relay or miner on this node's mesh (relay|miner;\n"
             << "                        or PP_NODE_LEDGER_ROLE)\n"
             << "  --ledger-dir <path>   Its work directory: config.json, keys, data (or PP_NODE_LEDGER_DIR;\n"

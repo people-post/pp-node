@@ -11,6 +11,7 @@
 | Variable | Maps to | Notes |
 |----------|---------|--------|
 | `PP_PIN` | profile unlock | Required (or `--pin`). Secret — never bake into images. Was `PP_BROWSER_PIN`: still read, with a warning, for one release |
+| `PP_NODE_PIN_FILE` | the kept PIN file | Read when neither `--pin` nor `PP_PIN` is given. Unset: `<data dir>/pp-node-pin`. The file must be its owner's alone (mode 0600); one others can read, or an empty one, stops the start. The first-run page writes it (projects/home-node HN004); an operator who sets `PP_PIN` never needs it |
 | `PP_CONFIG` | config file path | Or `--config` (was `PP_BROWSER_CONFIG`: still read, with a warning, for one release). Without either, pp-node runs on defaults and these overlays — it never reads the desktop app's config file of the same user |
 | `PP_NODE_DATA_DIR` | `data_dir` | Volume mount path. Unset (and no `data_dir`): a `pp-node` folder beside the app's default data root, never the app's own |
 | `PP_NODE_AMP_UDP_PORT` | `mesh.amp_udp_port` | Org seed should pin **443** to match default ADP bootstrap |
@@ -83,7 +84,7 @@ send 120 records a minute (and one not registered here 120 a minute from one Amp
 
 ### Certifying the relay (`pp-node operator`)
 
-With the node stopped and its PIN as for a start (`--pin` or `PP_PIN`; `--config`, `--profile` as usual), a
+With the node stopped and its PIN as for a start (`--pin`, `PP_PIN` or the kept PIN file; `--config`, `--profile` as usual), a
 pp-node-plus certifies its relay (projects/node-relay NR012):
 
 ```bash

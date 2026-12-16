@@ -9,6 +9,9 @@ progress. The first loop carries messages through the node, calls as today.
 1. **The kept PIN.** The PIN comes from `--pin`, `PP_PIN` or the kept PIN file, in that order. The file is written
    once, mode 0600: in its own state folder on a systemd install, in a second named volume with compose, and in the
    data volume on a one-volume container screen ([HN004's detail](DECISIONS.md#hn004--the-pin-is-kept-for-unattended-restarts-and-the-page-says-what-it-protects)).
+   *Done:* `src/app/NodeKeptPin.h` reads and keeps it at `PP_NODE_PIN_FILE`, else `<data dir>/pp-node-pin`; a start
+   uses it after `--pin` and `PP_PIN`, and refuses one that others can read. The page writes it in step 2; the unit
+   and compose set its place in step 4.
 2. **First-run mode.** No PIN from any of the three and no identity: the node serves the setup page on the home
    network (the status port, bound to the LAN in this mode). It takes the PIN twice (at least six digits), keeps it,
    and continues the start in the same process. Only clients on private addresses get answers, and a form post must

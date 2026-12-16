@@ -19,6 +19,7 @@ NodeConfigLoad.cpp
 NodeEnvOverlay.cpp
 NodeServiceAsks.cpp
 NodeHeartbeat.cpp
+NodeKeptPin.cpp
 NodeMeshPublish.cpp
 NodeMetrics.cpp
 NodeUpgradeNotice.cpp
@@ -80,8 +81,10 @@ tests/node_heartbeat_test.cpp
 tests/status_http_server_test.cpp
 tests/node_upgrade_notice_test.cpp
 tests/node_compat_floor_test.cpp
+tests/node_kept_pin_test.cpp
 NodeCompatFloor.cpp
 NodeHeartbeat.cpp
+NodeKeptPin.cpp
 NodeUpgradeNotice.cpp
 StatusHttpProtocol.cpp
 StatusHttpServer.cpp

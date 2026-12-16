@@ -36,6 +36,8 @@ struct NodeBootstrapResult {
   std::string profile_id;
   /** The config file loaded (`--config` / PP_CONFIG); empty: defaults and env overlays only. */
   std::string config_path;
+  /** The kept PIN file the PIN came from (NodeKeptPin.h); empty: it came from `--pin` or PP_PIN. */
+  std::string pin_file;
   /** Node-owned profile vault / DEK service (holds identity DEK consumer). */
   std::unique_ptr<ProfileSecretsEngine> secrets;
   std::unique_ptr<IdentityStore> identity;
