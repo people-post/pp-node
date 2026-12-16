@@ -1,0 +1,20 @@
+{
+  "googletest": {
+    "name": "GoogleTest",
+    "version": "1.14.0",
+    "tag": "v1.14.0",
+    "spdx": "BSD-3-Clause",
+    "shipped": false,
+    "fetched_in": "cmake/consumers/library/CMakeLists.txt",
+    "note": "CI's consumer check: a project with its own googletest, added before pp-node"
+  },
+  "zlib": {
+    "name": "zlib",
+    "version": "1.3.1",
+    "tag": "v1.3.1",
+    "spdx": "Zlib",
+    "shipped": false,
+    "fetched_in": "cmake/consumers/library/CMakeLists.txt",
+    "note": "CI's consumer check: the same project's own zlib"
+  }
+}
