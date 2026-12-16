@@ -58,6 +58,9 @@ PRIVATE
   qrcodegen
 )
 pp_core_apply_warnings(pp_app_node)
+# The third-party notices of this build (cmake/PpNodeNotices.cmake; CS023): ThirdPartyNotices() and the
+# THIRD_PARTY_NOTICES.md beside the binaries, which every package carries.
+pp_node_third_party_notices(pp_app_node)
 
 # The two node binaries, each with its set of services (cmake/PpNodeServices.cmake; projects/node-relay NR001):
 # pp-node, what everyone who helps the mesh runs (the ledger role), and pp-node-plus, with the add-ons (the relay).
@@ -72,6 +75,7 @@ else()
 endif()
 
 install(TARGETS pp-node RUNTIME DESTINATION bin)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/THIRD_PARTY_NOTICES.md DESTINATION share/doc/pp-node)
 
 # Lab / smoke tools (not shipped in the node image): the Amp probe and the stress lab's load generator. The app's
 # probes (pp-app-probe, pp-call-probe) are the app's, in src/app/probes.
@@ -90,6 +94,8 @@ tests/node_compat_floor_test.cpp
 tests/node_home_page_test.cpp
 tests/node_kept_pin_test.cpp
 tests/node_reset_test.cpp
+tests/node_third_party_notices_test.cpp
+${CMAKE_CURRENT_BINARY_DIR}/NodeThirdPartyNotices.cpp
 NodeCompatFloor.cpp
 NodeHeartbeat.cpp
 NodeHomePage.cpp
@@ -118,9 +124,15 @@ NodeServiceAsks.cpp
     qrcodegen
     Threads::Threads
   )
+  target_compile_definitions(pp_node_test PRIVATE
+    PP_NODE_NOTICES_FILE="${CMAKE_CURRENT_BINARY_DIR}/THIRD_PARTY_NOTICES.md")
   pp_core_apply_warnings(pp_node_test)
   include(PpCoreTesting)
   pp_core_add_gtest(pp_node_test)
+  # The flag prints the notices: pp-node's own, then its pins'.
+  add_test(NAME pp_node_third_party_notices_flag COMMAND pp-node --third-party-notices)
+  set_tests_properties(pp_node_third_party_notices_flag PROPERTIES
+    PASS_REGULAR_EXPRESSION "# Third-party notices: pp-node\n.*# Third-party notices: pp-cpp-crypto\n")
 
   # The node's loader against the app's (node_config_app_test): only where the app's config is built.
   if(TARGET pp_foundation_data)

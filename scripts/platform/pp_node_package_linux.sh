@@ -169,6 +169,9 @@ do_package() {
   local bin="${BUILD_DIR}/src/app/node/${NAME}"
   [[ -x "${bin}" ]] || die "${NAME} binary missing; run build first"
   check_baseline "${bin}"
+  # The third-party notices of the build, beside the binary (cmake/PpNodeNotices.cmake; CS023): in every package.
+  local notices="${BUILD_DIR}/src/app/node/THIRD_PARTY_NOTICES.md"
+  [[ -f "${notices}" ]] || die "THIRD_PARTY_NOTICES.md missing beside the binary; run build first"
 
   local stage="${OUT_DIR}/stage"
   local docker_ctx="${OUT_DIR}/docker"
@@ -188,6 +191,7 @@ do_package() {
   cp "${bin}" "${dir}/${NAME}"
   cp "${ROOT}/packaging/pp-node/config.json.example" "${dir}/config.json.example"
   cp "${ROOT}/packaging/pp-node/99-pp-node-udp.conf" "${dir}/99-pp-node-udp.conf"
+  cp "${notices}" "${dir}/THIRD_PARTY_NOTICES.md"
   if [[ "${NAME}" == pp-node ]]; then
     cp "${ROOT}/packaging/pp-node/pp-node.service" "${dir}/pp-node.service"
   else
@@ -199,6 +203,7 @@ do_package() {
 
   cp "${bin}" "${docker_ctx}/${NAME}"
   cp "${ROOT}/packaging/pp-node/config.json.example" "${docker_ctx}/config.json.example"
+  cp "${notices}" "${docker_ctx}/THIRD_PARTY_NOTICES.md"
   if [[ "${NAME}" == pp-node ]]; then
     cp "${ROOT}/packaging/pp-node/Dockerfile" "${docker_ctx}/Dockerfile"
   else
@@ -206,7 +211,7 @@ do_package() {
   fi
 
   local deb
-  deb="$(make_deb "${bin}" "${dir}/${NAME}.service" "${arch}")"
+  deb="$(make_deb "${bin}" "${dir}/${NAME}.service" "${notices}" "${arch}")"
 
   ls -lh "${tarball}" "${deb}" "${docker_ctx}/${NAME}"
   echo "tarball=${tarball}"
@@ -218,7 +223,7 @@ do_package() {
 # maintainer scripts that add the pp-node user and data folder. The editions conflict (one binary owns the config and
 # data), and either replaces the other keeping the data, so switching keeps the node.
 make_deb() {
-  local bin="$1" unit="$2" arch="$3"
+  local bin="$1" unit="$2" notices="$3" arch="$4"
   need_cmd dpkg-deb
   need_cmd dpkg-shlibdeps
   local other=pp-node-plus
@@ -237,6 +242,7 @@ make_deb() {
   install -m 0644 "${ROOT}/packaging/pp-node/config.json.example" "${root}/etc/pp-node/config.json"
   install -m 0644 "${ROOT}/packaging/pp-node/99-pp-node-udp.conf" "${root}/usr/lib/sysctl.d/99-pp-node-udp.conf"
   install -m 0644 "${ROOT}/LICENSE" "${root}/usr/share/doc/${NAME}/copyright"
+  install -m 0644 "${notices}" "${root}/usr/share/doc/${NAME}/THIRD_PARTY_NOTICES.md"
   local script
   for script in postinst prerm postrm; do
     sed "s/@NAME@/${NAME}/g" "${ROOT}/packaging/pp-node/debian/${script}" >"${root}/DEBIAN/${script}"

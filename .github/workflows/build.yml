@@ -317,10 +317,13 @@ jobs:
             apt-get update -qq >/dev/null
             apt-get install -y -qq /dist/pp-node/*.deb >/dev/null
             pp-node --help >/dev/null 2>&1
+            # The third-party notices (CS023): in the package, and the flag prints the same text.
+            pp-node --third-party-notices | cmp - /usr/share/doc/pp-node/THIRD_PARTY_NOTICES.md
             getent passwd pp-node >/dev/null
             test -d /var/lib/pp-node && test -f /etc/pp-node/config.json
             apt-get install -y -qq /dist/pp-node-plus/*.deb >/dev/null
             pp-node-plus --help >/dev/null 2>&1
+            pp-node-plus --third-party-notices | cmp - /usr/share/doc/pp-node-plus/THIRD_PARTY_NOTICES.md
             if [ "$(dpkg-query -W -f='"'"'${db:Status-Status}'"'"' pp-node)" = installed ]; then
               echo "pp-node-plus did not replace pp-node"; exit 1
             fi
@@ -333,6 +336,13 @@ jobs:
         run: |
           docker build -q -t pp-node:ci dist/pp-node/docker
           docker build -q -t pp-node-plus:ci dist/pp-node-plus/docker
+          # Each image carries the third-party notices its binary prints (CS023), and so does each tarball.
+          for edition in pp-node pp-node-plus; do
+            docker run --rm --entrypoint "/usr/local/bin/${edition}" "${edition}:ci" --third-party-notices \
+              | cmp - <(docker run --rm --entrypoint cat "${edition}:ci" /usr/share/doc/pp-node/THIRD_PARTY_NOTICES.md)
+            tar -xzOf dist/${edition}/${edition}-*-linux-*.tar.gz --wildcards "*/THIRD_PARTY_NOTICES.md" \
+              | cmp - <(docker run --rm --entrypoint cat "${edition}:ci" /usr/share/doc/pp-node/THIRD_PARTY_NOTICES.md)
+          done
 
       - name: The default pp-node's size
         run: ./scripts/check/check_node_size.sh dist/pp-node/docker/pp-node pp-node:ci

@@ -5,8 +5,9 @@
 # whose package step refuses a binary that needs a newer glibc or libstdc++.
 #
 # Build context is a staging directory with:
-#   pp-node              (stripped Release binary)
+#   pp-node                  (stripped Release binary)
 #   config.json.example
+#   THIRD_PARTY_NOTICES.md   (the build's third-party notices; `pp-node --third-party-notices` prints the same)
 # See scripts/platform/pp_node_package_linux.sh and .github/workflows/release.yml.
 #
 # A home node runs with the host's network (docker run --network host; docker-compose.home.yml): on a bridge network
@@ -26,6 +27,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY --chmod=755 pp-node /usr/local/bin/pp-node
 COPY --chown=pp-node:pp-node config.json.example /etc/pp-node/config.json
+COPY THIRD_PARTY_NOTICES.md /usr/share/doc/pp-node/THIRD_PARTY_NOTICES.md
 
 # Numeric, so a runtime that enforces runAsNonRoot can see it is not root.
 USER 101

@@ -130,6 +130,7 @@ set(PP_NODE_ROOT "${_pp_root}")
 # cached an empty set and pp-node was built without its ledger (edition=custom; #38).
 include(PpNodeLibrary)
 include(PpNodeNoUiDeps)
+include(PpNodeNotices)
 set(_pp_node_folder_node hosting)
 foreach(_pp_capability node relay mailbox ledger)
   if(_pp_capability IN_LIST PP_CAPABILITIES_BUILT)
