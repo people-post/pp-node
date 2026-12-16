@@ -58,6 +58,12 @@ using RelayHeldHandler = std::function<std::optional<RelayAnswer>(const std::str
  * its own (`relay_identity`, then registration), each service its calls (the mailbox's `send`, `poll_inbox`, …).
  * Route reads a request frame and answers it; not thread-safe while calls are added (add them all before serving).
  */
+/**
+ * Asked before a served op's handler (a held one's too): an answer refuses the call with it (e.g. `busy` while the relay
+ * is about to restart); none lets the handler answer.
+ */
+using RelayCallGate = std::function<std::optional<RelayAnswer>(const std::string& op)>;
+
 class RelayCallRouter {
 public:
   /** Serves `op` with `handler`; a second Add for the same op replaces the first. */
@@ -67,6 +73,8 @@ public:
   /** Stops serving `op` (a service that stops). */
   void Remove(const std::string& op);
   bool Serves(const std::string& op) const { return handlers_.contains(op) || held_.contains(op); }
+  /** Sets the gate every served call passes (set before the router serves; it is read without a lock). */
+  void SetGate(RelayCallGate gate) { gate_ = std::move(gate); }
 
   /**
    * Answers one request frame `{op, body}` from `peer_id`. A frame that is not that JSON, or an op this relay does
@@ -84,6 +92,7 @@ public:
 private:
   std::map<std::string, RelayCallHandler> handlers_;
   std::map<std::string, RelayHeldHandler> held_;
+  RelayCallGate gate_;
 };
 
 } // namespace pp::node::relay

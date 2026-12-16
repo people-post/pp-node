@@ -13,6 +13,10 @@
 
 #include <sodium.h>
 
+#include <algorithm>
+#include <cstdio>
+#include <string_view>
+
 #include <utility>
 
 namespace pp::node::relay {
@@ -109,9 +113,77 @@ std::optional<std::string> RelayClaimCode(RelayClaim& claim, const std::string& 
   return std::move(*text);
 }
 
+namespace {
+
+/** `/ip4/<a.b.c.d>/…` in 10/8, 172.16/12 or 192.168/16. */
+bool IsPrivateIpv4Multiaddr(const std::string& addr) {
+  constexpr std::string_view kIp4 = "/ip4/";
+  if (addr.rfind(kIp4, 0) != 0) {
+    return false;
+  }
+  const size_t end = addr.find('/', kIp4.size());
+  const std::string ip = addr.substr(kIp4.size(), end == std::string::npos ? std::string::npos : end - kIp4.size());
+  unsigned a = 0, b = 0, c = 0, d = 0;
+  char tail = 0;
+  if (std::sscanf(ip.c_str(), "%u.%u.%u.%u%c", &a, &b, &c, &d, &tail) != 4 || a > 255 || b > 255 || c > 255 ||
+      d > 255) {
+    return false;
+  }
+  return a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168);
+}
+
+void AppendOnce(std::vector<std::string>& out, const std::string& addr) {
+  if (std::find(out.begin(), out.end(), addr) == out.end()) {
+    out.push_back(addr);
+  }
+}
+
+} // namespace
+
+std::vector<std::string> ClaimCodeAddresses(const std::vector<std::string>& listen,
+                                            const std::vector<std::string>& advertised) {
+  std::vector<std::string> out;
+  for (const auto& addr : listen) {
+    if (IsPrivateIpv4Multiaddr(addr)) {
+      AppendOnce(out, addr);
+    }
+  }
+  for (const auto& addr : advertised) {
+    AppendOnce(out, addr);
+  }
+  for (const auto& addr : listen) {
+    AppendOnce(out, addr);
+  }
+  return out;
+}
+
+std::vector<std::string> ClaimLinkAddresses(const std::vector<std::string>& listen,
+                                            const std::vector<std::string>& advertised) {
+  std::vector<std::string> out;
+  for (const auto& addr : advertised) {
+    AppendOnce(out, addr);
+  }
+  for (const auto& addr : listen) {
+    if (IsPrivateIpv4Multiaddr(addr)) {
+      AppendOnce(out, addr);
+    }
+  }
+  return out;
+}
+
 void AddClaimCalls(RelayCallRouter& calls, std::shared_ptr<RelayClaim> claim, RelayClaimContext context) {
   auto ctx = std::make_shared<const RelayClaimContext>(std::move(context));
   const auto now = [ctx]() { return ctx->clock ? ctx->clock() : util::NowUnixMs(); };
+  // Claimed, not yet restarted as the claimed relay: the old services (no certificate, no owner) don't answer for it.
+  calls.SetGate([claim](const std::string& op) -> std::optional<RelayAnswer> {
+    if (!claim->Claimed() || op == "relay_identity" || op == core::relay_op::kClaim ||
+        op == core::relay_op::kClaimRequest) {
+      return std::nullopt;
+    }
+    RelayAnswer answer = RelayRefusal("busy", "claimed: starting as the claimed relay; again in a moment");
+    answer.body.set("retry_after_s", int64_t{1});
+    return answer;
+  });
   // One claim at a time from the check to the spend: two calls with the live secret cannot both install.
   auto claiming = std::make_shared<std::mutex>();
 

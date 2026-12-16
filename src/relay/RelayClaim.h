@@ -76,13 +76,31 @@ struct RelayClaimContext {
   std::string peer_id;
   /** The node's typed transport key (the request card's). */
   core::ByteVector transport_typed;
-  /** The addresses the link names (the node's advertised ones). */
+  /** The addresses the link names (ClaimLinkAddresses). */
   std::function<std::vector<std::string>()> addrs;
   /** Unix ms; the system clock when unset. */
   std::function<int64_t()> clock;
 };
 
-/** Adds `claim_request` and `claim` (CLAIM.md § The calls) to `calls`, answered while `claim` has not taken. */
+/**
+ * The claim code's addresses: the code is read on the node's home network, so its private IPv4 listen addresses come
+ * first (a home without IPv6 has only those), then the advertised (verified) ones, then the rest it listens on. Each
+ * once, in that order; RelayDialHints keeps the first few.
+ */
+std::vector<std::string> ClaimCodeAddresses(const std::vector<std::string>& listen,
+                                            const std::vector<std::string>& advertised);
+/**
+ * The link's addresses, answered to the claim: it is kept and shared, so the advertised (verified) ones come first,
+ * then the private IPv4 listen ones (the app on the home network).
+ */
+std::vector<std::string> ClaimLinkAddresses(const std::vector<std::string>& listen,
+                                            const std::vector<std::string>& advertised);
+
+/**
+ * Adds `claim_request` and `claim` (CLAIM.md § The calls) to `calls`, answered while `claim` has not taken. Once it
+ * took, until the node restarts as the claimed relay, the router's other calls are refused `busy` with `retry_after_s`
+ * (relay_identity still answers, with the new certificate).
+ */
 void AddClaimCalls(RelayCallRouter& calls, std::shared_ptr<RelayClaim> claim, RelayClaimContext context);
 
 /**
