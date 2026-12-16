@@ -6,7 +6,7 @@ nightly; then N3's seats and the old seat ([CURRENT_STATE.md](CURRENT_STATE.md))
 **Date:** 2026-12-11  
 **Related:** pp-cpp-amp's [`tools/lab`](https://github.com/people-post/pp-cpp-amp/tree/main/tools/lab) (the machinery),
 pp-cpp-mesh's [`tools/lab`](https://github.com/people-post/pp-cpp-mesh/tree/main/tools/lab) and pp-cpp-comms'
-[comms-lab](https://github.com/people-post/pp-cpp-comms/tree/main/docs/projects/comms-lab) (the same pattern),
+[comms-lab](https://github.com/people-post/pp-cpp-comms/tree/main/projects/comms-lab) (the same pattern),
 [docs/TESTING.md](../../docs/TESTING.md)
 
 ## The machinery (NL001)

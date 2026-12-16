@@ -158,6 +158,16 @@ Deploy overlays: [CONFIGURATION.md](CONFIGURATION.md#pp-node-deploy-overlays). L
 - [ ] Local L0 (and L1/L2 N-FANOUT if the probe is built) green — [IMAGE_SMOKE.md](../packaging/pp-node/IMAGE_SMOKE.md)
 - [ ] GHCR package visibility set if public pulls are required (both `pp-node` and `pp-node-plus`)
 - [ ] Protocol/compat note if this release breaks older apps
+- [ ] The notes owed below are in the release notes, and taken off this list
+
+### Notes owed to the next release
+
+- **Behind a hand-made port forward, set the outside address** (pp-cpp-mesh v14.1.0, HR008). A node behind a NAT no
+  longer advertises the address a seed sees it at: a dial-back to that address doesn't prove the forward. A node with a
+  hand-made port forward (or a full-cone NAT) and no configured address reads `forward_unverified`, stays unreachable
+  and advertises no address. Its operator sets `PP_NODE_ADVERTISE_MULTIADDRS` (or `mesh.advertise_multiaddrs`) to the
+  outside address. A node on a public IPv4 address, or with a configured address, is unchanged. Unless the release
+  also carries the mesh's relayed rung (home reach minor B), this note must be in it.
 
 ### Release (`vX.Y.Z`)
 

@@ -13,9 +13,9 @@ include(PpFetchPin)
 pp_pin(pp-cpp-common      TAG v1.11.0)       # the runtime, JSON, logging, public addresses
 pp_pin(pp-cpp-crypto      TAG v2.1.0)        # sodium, ML-KEM / ML-DSA, BoringSSL (namespace pp::crypto)
 pp_pin(pp-cpp-mesh-types  TAG v2.5.0)        # the mesh's vocabulary (pp-cpp-core's cmake/PpCppMeshTypes.cmake)
-pp_pin(pp-cpp-amp         TAG v9.9.0)        # the Amp links (cmake/PpCppAmp.cmake)
-pp_pin(pp-cpp-mesh        TAG v14.0.0)       # the mesh host and its services (cmake/PpCppMesh.cmake)
-pp_pin(pp-cpp-core        TAG v7.1.0)        # base, product, people, payment, net (cmake/PpCore.cmake)
+pp_pin(pp-cpp-amp         TAG v9.9.1)        # the Amp links (cmake/PpCppAmp.cmake)
+pp_pin(pp-cpp-mesh        TAG v14.1.0)       # the mesh host and its services (cmake/PpCppMesh.cmake)
+pp_pin(pp-cpp-core        TAG v7.2.0)        # base, product, people, payment, net (cmake/PpCore.cmake)
 pp_pin(pp-ledger          TAG lib-v3.0.0)    # the ledger role: its library (pp::ledger), pp-ledger RL013
 pp_pin(pp-specs           TAG v1.3.0)        # tests: the shared contracts' frozen vectors
 pp_pin(pp-cpp-third-party TAG v1.1.0)        # sqlite (the mailbox's store) and, for tests, googletest
