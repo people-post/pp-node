@@ -1944,7 +1944,7 @@
     },
     {
       "type": "row",
-      "title": "Runtime",
+      "title": "Services",
       "id": 35,
       "collapsed": false,
       "gridPos": {
@@ -1957,7 +1957,7 @@
     },
     {
       "type": "timeseries",
-      "title": "Owner-thread queue depth",
+      "title": "Relay calls",
       "id": 36,
       "datasource": {
         "type": "prometheus",
@@ -1968,6 +1968,56 @@
         "h": 8,
         "w": 8,
         "x": 0,
+        "y": 98
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": {
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (host_name, deployment_environment, op, outcome) (rate(pp_relay_calls_total{deployment_environment=~\"$env\",host_name=~\"$host\"}[$__rate_interval]))",
+          "legendFormat": "{{host_name}} | {{deployment_environment}} {{op}} {{outcome}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Mailbox",
+      "id": 37,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
         "y": 98
       },
       "fieldConfig": {
@@ -1999,59 +2049,36 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "pp_runtime_queue_depth{deployment_environment=~\"$env\",host_name=~\"$host\"}",
-          "legendFormat": "{{host_name}} | {{deployment_environment}} {{owner}}",
+          "expr": "pp_mailbox_records{deployment_environment=~\"$env\",host_name=~\"$host\"}",
+          "legendFormat": "{{host_name}} | {{deployment_environment}} records",
           "refId": "A"
-        }
-      ]
-    },
-    {
-      "type": "timeseries",
-      "title": "Task wait p95",
-      "id": 37,
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "description": "",
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 98
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "s",
-          "custom": {
-            "fillOpacity": 10,
-            "showPoints": "never",
-            "stacking": {
-              "mode": "none"
-            }
-          }
         },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "targets": [
         {
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.95, sum by (host_name, deployment_environment, owner, le) (rate(pp_runtime_task_wait_seconds_bucket{deployment_environment=~\"$env\",host_name=~\"$host\"}[$__rate_interval])))",
-          "legendFormat": "{{host_name}} | {{deployment_environment}} {{owner}}",
-          "refId": "A"
+          "expr": "pp_mailbox_accounts{deployment_environment=~\"$env\",host_name=~\"$host\"}",
+          "legendFormat": "{{host_name}} | {{deployment_environment}} accounts",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "pp_mailbox_watches{deployment_environment=~\"$env\",host_name=~\"$host\"}",
+          "legendFormat": "{{host_name}} | {{deployment_environment}} watches",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "pp_relay_registrations{deployment_environment=~\"$env\",host_name=~\"$host\"}",
+          "legendFormat": "{{host_name}} | {{deployment_environment}} registrations",
+          "refId": "D"
         }
       ]
     },

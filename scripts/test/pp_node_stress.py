@@ -234,7 +234,7 @@ def main():
     kind = build_type(args.build)
     if kind not in ("Release", "RelWithDebInfo") and not args.allow_debug:
         # A Debug node is several times slower: its numbers say nothing about a seed (2026-11-07).
-        sys.exit("%s is a %s build: measure a Release one (e.g. build-pp-node), or pass --allow-debug" %
+        sys.exit("%s is a %s build: measure a Release one, or pass --allow-debug" %
                  (args.build, kind or "unknown"))
 
     work = tempfile.mkdtemp(prefix="pp-stress-")

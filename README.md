@@ -9,7 +9,7 @@ It is also a library (`lib-v*` tags) an app pins to help the mesh.
 | [`src/app/`](src/app/) | The app: `pp-node`, `pp-node-plus` (one sources set, two service sets), their tests and lab tools (probes, load) |
 | [`include/node/`](include/node/) + [`src/`](src/) | What a node hosts for the mesh (`hosting`, capability `node`) and the services: `relay` (pp-node-plus), `mailbox`, `ledger` (a pp-ledger role). Headers are `"node/<folder>/…"` |
 | [`packaging/pp-node/`](packaging/pp-node/) | The image, systemd unit, monitoring, the DHT / hard / relay labs |
-| [`docs/`](docs/) | [Build](docs/BUILD.md), [configuration](docs/CONFIGURATION.md), [releases](docs/RELEASE.md), [tests](docs/TESTING.md) |
+| [`docs/`](docs/) | [Build](docs/BUILD.md), [configuration](docs/CONFIGURATION.md), [releases](docs/RELEASE.md), [tests](docs/TESTING.md), [metrics](docs/METRICS.md), [stress lab](docs/STRESS_LAB.md) |
 | [`scripts/`](scripts/) | Packaging (`platform/pp_node_package_linux.sh`), the node smokes (`test/pp_node_*`), checks |
 
 The capabilities it builds on — base, product, people, net — are
