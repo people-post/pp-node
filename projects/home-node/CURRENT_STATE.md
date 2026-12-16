@@ -7,9 +7,8 @@ progress. The first loop carries messages through the node, calls as today.
 **hn2, step by step** (one pull request, a commit per step):
 
 1. **The kept PIN.** The PIN comes from `--pin`, `PP_PIN` or the kept PIN file, in that order. The file is written
-   once, mode 0600, outside the data folder where the install allows it (a systemd install: its own state folder),
-   and in the data volume on a one-volume container (the page then says the PIN does not protect a copy of it). The
-   exact paths are being settled with HN004's wording.
+   once, mode 0600: in its own state folder on a systemd install, in a second named volume with compose, and in the
+   data volume on a one-volume container screen ([HN004's detail](DECISIONS.md#hn004--the-pin-is-kept-for-unattended-restarts-and-the-page-says-what-it-protects)).
 2. **First-run mode.** No PIN from any of the three and no identity: the node serves the setup page on the home
    network (the status port, bound to the LAN in this mode). It takes the PIN twice (at least six digits), keeps it,
    and continues the start in the same process. Only clients on private addresses get answers, and a form post must

@@ -63,6 +63,22 @@ it the default and says honestly what it buys.
 **Alternatives rejected:** a node that stays locked after a restart until its owner unlocks it (down until someone
 notices); no PIN at all for a home node (no protection for a copied data folder, and a second way to start a node).
 
+**Detail (hn2, 2026-12-16):** where the PIN is kept, per install path. This is the build's detail, agreed with
+Architect; it is not a decision accepted by Hongwei. HN004's intent holds: the node comes back by itself, and the page
+is honest about what the PIN protects.
+
+- **Debian package (systemd):** in a state folder of its own beside the data folder, readable only by the service.
+  A copy of the data folder holds no PIN.
+- **Compose:** a second named volume for the PIN, the compose file's default. It survives a recreate.
+- **A container screen that gives one volume:** in the data volume. There the page says plainly that the PIN does not
+  protect a copy of the volume.
+- **A lost PIN file with an identity present** (a volume restored without it): the page asks for the PIN once and
+  keeps it again.
+
+The page states which case holds, from where the PIN file is. In every case the PIN still gates changes on the page
+(HN003); "protects a copy" is about the data at rest. A copy gives away the node's identity and its store, never the
+owner's operator key or account key, which are in the app.
+
 ## HN005 — The owner's app claims the node and is its operator
 
 **Date:** 2026-12-15  
