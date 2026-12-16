@@ -245,19 +245,24 @@ std::optional<StatusHttpResponse> NodeHomePage::Handle(const StatusHttpRequest& 
     case State::kAskKnownPin:
       return PinForm(200, {});
     case State::kRunning: {
-      const std::string reach = reach_ ? reach_() : std::string();
+      const Reach reach = reach_ ? reach_() : Reach{};
+      // On a bridge no router answers the container, and a forward to the host can't be verified from inside it; a
+      // carrier or double NAT is not the bridge's doing.
+      const bool bridge_reason =
+          reach.reason.empty() || reach.reason == "no_router_protocol" || reach.reason == "forward_unverified";
       std::string body;
-      if (bridge_suspected_ && reach != "reachable") {
+      if (bridge_suspected_ && reach.status != "reachable" && bridge_reason) {
         body +=
             "<p class=\"error\">This node seems to run in a container on a bridge network. There it can't see "
             "the home router or the home network, so it can't open a way in for itself. Give its container the "
             "host's network (Docker: <code>network_mode: host</code>).</p>";
       }
       body += "<p>Its PeerId: <code>" + Html(peer_id_) + "</code></p>";
-      if (!reach.empty()) {
-        body += reach == "reachable" ? std::string("<p>Reachable from the internet.</p>")
-                                     : "<p>Not reachable from the internet yet (" + Html(reach) +
-                                           "). It still works for devices on this home network.</p>";
+      if (!reach.status.empty()) {
+        body += reach.status == "reachable" ? std::string("<p>Reachable from the internet.</p>")
+                                            : "<p>Not reachable from the internet yet (" + Html(reach.status) +
+                                                  (reach.reason.empty() ? std::string() : ": " + Html(reach.reason)) +
+                                                  "). It still works for devices on this home network.</p>";
       }
       const std::optional<std::string> owner = owner_ ? owner_() : std::nullopt;
       if (owner && !owner->empty()) {
@@ -386,7 +391,7 @@ Roe<SecretText> NodeHomePage::AskPin(bool new_pin, KeptPinPlace place, TryPinFn 
   return pin;
 }
 
-void NodeHomePage::SetRunning(std::string peer_id, KeptPinPlace place, std::function<std::string()> reach) {
+void NodeHomePage::SetRunning(std::string peer_id, KeptPinPlace place, std::function<Reach()> reach) {
   std::lock_guard<std::mutex> lock(mutex_);
   state_ = State::kRunning;
   peer_id_ = std::move(peer_id);

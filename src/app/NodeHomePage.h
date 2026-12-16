@@ -64,15 +64,24 @@ public:
    */
   Roe<SecretText> AskPin(bool new_pin, KeptPinPlace place, TryPinFn try_pin, const std::function<bool()>& stopped);
 
-  /**
-   * The node runs: the page says so, with its PeerId, where its PIN is (`place.path` empty: given, not kept) and its
-   * reach (`reach`: the reachability status, "reachable" or another word).
-   */
-  void SetRunning(std::string peer_id, KeptPinPlace place, std::function<std::string()> reach = {});
+  /** The mesh's reachability, as its status JSON words it. */
+  struct Reach {
+    /** "reachable" or another status word; empty: not known yet. */
+    std::string status;
+    /** Why not reachable (`no_router_protocol`, `double_nat`, …); empty: none given. */
+    std::string reason;
+  };
 
   /**
-   * The node seems to be in a container on a bridge network (BridgeSuspected): while it is not reachable the page says
-   * to give it the host's network, above its reach; and clients from the container ranges are refused, since a
+   * The node runs: the page says so, with its PeerId, where its PIN is (`place.path` empty: given, not kept) and its
+   * reach (`reach`).
+   */
+  void SetRunning(std::string peer_id, KeptPinPlace place, std::function<Reach()> reach = {});
+
+  /**
+   * The node seems to be in a container on a bridge network (BridgeSuspected): while it is not reachable for a reason a
+   * bridge gives (no router answered a mapping, an unverified forward, or no reason given) the page says to give it the
+   * host's network, above its reach; and clients from the container ranges are refused, since a
    * bridge's proxy makes every client look private.
    */
   void SetBridgeSuspected(bool suspected);
@@ -117,7 +126,7 @@ private:
   Clock clock_;
   bool private_only_ = false;
   bool bridge_suspected_ = false;
-  std::function<std::string()> reach_;
+  std::function<Reach()> reach_;
   TextFn claim_code_;
   TextFn owner_;
   std::mutex mutex_;

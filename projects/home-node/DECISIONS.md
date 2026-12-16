@@ -52,8 +52,8 @@ could claim the node, so the window is short, a claim is shown, and a reset undo
 the app over the LAN (more app work in fl1, and the node still needs a status page for an owner without the app open).
 
 **Detail (hn2, 2026-12-16):** first-run mode is a setting (`--first-run`, `PP_NODE_FIRST_RUN`) that the home packages
-turn on, not the binary's default. This is the build's detail, agreed with Architect; it is not a decision accepted by
-Hongwei. HN003 is about the home install; a seed or a scripted server that lost its PIN fails its start loudly rather
+turn on, not the binary's default. This is the build's detail, agreed in design review; it is not a decision accepted
+by Hongwei. HN003 is about the home install; a seed or a scripted server that lost its PIN fails its start loudly rather
 than wait on a page. The page answers only clients on private addresses, for a Host that names a home host (against
 a rebound name), takes only its own form (a token, and the browser's Origin when sent), and five wrong PINs a minute.
 It is plain HTTP on the home network and says so: that is the first run's trust. The home compose file gives the
@@ -71,8 +71,8 @@ it the default and says honestly what it buys.
 **Alternatives rejected:** a node that stays locked after a restart until its owner unlocks it (down until someone
 notices); no PIN at all for a home node (no protection for a copied data folder, and a second way to start a node).
 
-**Detail (hn2, 2026-12-16):** where the PIN is kept, per install path. This is the build's detail, agreed with
-Architect; it is not a decision accepted by Hongwei. HN004's intent holds: the node comes back by itself, and the page
+**Detail (hn2, 2026-12-16):** where the PIN is kept, per install path. This is the build's detail, agreed in
+design review; it is not a decision accepted by Hongwei. HN004's intent holds: the node comes back by itself, and the page
 is honest about what the PIN protects.
 
 - **Debian package (systemd):** in a state folder of its own beside the data folder, readable only by the service.

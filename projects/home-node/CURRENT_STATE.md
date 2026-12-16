@@ -33,9 +33,9 @@ progress (steps 1–5 built). The first loop carries messages through the node, 
    second named volume for the PIN. The image keeps a server's defaults and only makes the PIN's folder: a seed
    without a PIN fails its start (HN003's detail). Without a status token, a first-run node's status port answers
    home clients only. In a container with only container-network addresses, the page and the log say to give it the
-   host's network while it isn't reachable, and refuse clients from container networks (a heuristic, node-side; Net
-   adds no mesh reason; at the mesh v14.1.0 pin it also keys on the reason `no_router_protocol` or
-   `forward_unverified`).
+   host's network while it isn't reachable for a reason a bridge gives (the mesh's `no_router_protocol` or
+   `forward_unverified`, or none given; not a carrier or double NAT), and refuse clients from container networks (a
+   heuristic, node-side: the mesh has no bridge reason of its own).
 5. **The claim (after the core minor).** The claim code on the page, the secret's life (once, 30 minutes, memory
    only), `claim_request` and `claim`, and the page showing the owner afterwards.
    *Done:* `src/relay/RelayClaim.h`. While the relay role runs without a certificate, the relay answers

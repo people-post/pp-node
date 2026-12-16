@@ -190,7 +190,7 @@ TEST(NodeHomePageTest, ABridgeIsSuspectedFromContainerAddressesOnly) {
 
 TEST(NodeHomePageTest, OnABridgeThePageSaysSoAndRefusesTheBridgesClients) {
   NodeHomePage page("tok");
-  std::string reach = "unreachable";
+  NodeHomePage::Reach reach{"unreachable", "no_router_protocol"};
   page.SetRunning("QmPeer", KeptPinPlace{}, [&reach] { return reach; });
   page.SetBridgeSuspected(true);
   auto proxied = Get();
@@ -201,8 +201,15 @@ TEST(NodeHomePageTest, OnABridgeThePageSaysSoAndRefusesTheBridgesClients) {
   home.host = "127.0.0.1:18518";
   auto shown = page.Handle(home);
   EXPECT_NE(shown->body.find("bridge network"), std::string::npos);
-  EXPECT_NE(shown->body.find("Not reachable from the internet yet (unreachable)"), std::string::npos);
-  reach = "reachable";
+  EXPECT_NE(shown->body.find("Not reachable from the internet yet (unreachable: no_router_protocol)"),
+            std::string::npos);
+  reach.reason = "forward_unverified";
+  EXPECT_NE(page.Handle(home)->body.find("bridge network"), std::string::npos) << "a forward to the host: unverified";
+  reach.reason = "";
+  EXPECT_NE(page.Handle(home)->body.find("bridge network"), std::string::npos) << "no reason given";
+  reach.reason = "carrier_nat";
+  EXPECT_EQ(page.Handle(home)->body.find("bridge network"), std::string::npos) << "not the bridge's doing";
+  reach = {"reachable", ""};
   shown = page.Handle(home);
   EXPECT_EQ(shown->body.find("bridge network"), std::string::npos) << "reachable anyway: no hint";
   EXPECT_NE(shown->body.find("Reachable from the internet."), std::string::npos);

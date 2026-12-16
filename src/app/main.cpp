@@ -856,9 +856,12 @@ int main(int argc, char** argv) {
         boot->pin_file.empty()
             ? pp::node::KeptPinPlace{}
             : pp::node::KeptPinPlace{boot->pin_file, pp::node::KeptPinInsideDataDir(boot->pin_file, boot->data_dir)},
-        [booted]() -> std::string {
+        [booted]() -> pp::node::NodeHomePage::Reach {
           const auto reach = pp::node::TryParseObject(MakeSnapshot(*booted).reachability_json);
-          return reach ? reach->getString("status").value_or("") : "";
+          if (!reach) {
+            return {};
+          }
+          return {reach->getString("status").value_or(""), reach->getString("reason").value_or("")};
         });
   }
 
