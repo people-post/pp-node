@@ -44,7 +44,10 @@ progress (steps 1–5 built). The first loop carries messages through the node, 
    certificate that reads, names this relay's signing key and names the claiming account as its owner. It installs
    the certificate, spends the secret and answers the relay id and the node's link; `relay_identity` shows the new
    certificate at once, and the node restarts its services to serve as that relay. Refusals: `already_claimed`,
-   `invalid_claim_secret`, `invalid_claim_certificate`, and `busy` past 30 claim calls a minute. The running page
+   `invalid_claim_secret`, `invalid_claim_certificate`, and `busy` past 30 claim calls a minute. The code lists the
+   node's private IPv4 addresses first (it is read on the home network), then its verified ones; the link answered
+   lists the verified ones first. Between a claim and the restart (a fraction of a second), the relay's other calls
+   answer `busy` with `retry_after_s`. The running page
    shows the claim code (renewed when the page is opened past its 30 minutes) or, once claimed, the owner as
    `account:abcdef…uvwxyz`. The code is drawn as a QR (its QR form: fewer addresses, pp-cpp-third-party's
    qrcodegen) above its text form to copy.

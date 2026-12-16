@@ -293,3 +293,41 @@ TEST_F(RelayClaimTest, TooManyClaimCallsAreBusy) {
   ASSERT_TRUE(took) << took.error().message;
   EXPECT_EQ(took->outcome, NodeClaimOutcome::kClaimed);
 }
+
+// The code is read at home: private IPv4 first. The link is kept and shared: verified addresses first.
+TEST(RelayClaimAddressesTest, TheCodeListsHomeAddressesFirstAndTheLinkVerifiedOnesFirst) {
+  const std::vector<std::string> listen = {"/ip6/2600:1700::5/udp/4001/adp/2", "/ip4/192.168.1.20/udp/4001/adp/2",
+                                           "/ip4/172.20.0.5/udp/4001/adp/2", "/ip4/100.70.0.1/udp/4001/adp/2"};
+  const std::vector<std::string> advertised = {"/ip6/2600:1700::5/udp/4001/adp/2"};
+  EXPECT_EQ(relay::ClaimCodeAddresses(listen, advertised),
+            (std::vector<std::string>{"/ip4/192.168.1.20/udp/4001/adp/2", "/ip4/172.20.0.5/udp/4001/adp/2",
+                                      "/ip6/2600:1700::5/udp/4001/adp/2", "/ip4/100.70.0.1/udp/4001/adp/2"}));
+  EXPECT_EQ(relay::ClaimLinkAddresses(listen, advertised),
+            (std::vector<std::string>{"/ip6/2600:1700::5/udp/4001/adp/2", "/ip4/192.168.1.20/udp/4001/adp/2",
+                                      "/ip4/172.20.0.5/udp/4001/adp/2"}))
+      << "no carrier-NAT or other non-home address in the link";
+  EXPECT_EQ(relay::ClaimCodeAddresses({"/ip4/192.168.1.20/udp/4001/adp/2"}, {}),
+            (std::vector<std::string>{"/ip4/192.168.1.20/udp/4001/adp/2"}))
+      << "a home without IPv6 and nothing verified: its LAN address";
+}
+
+// Claimed, not yet restarted: the old services answer `busy` with a retry, relay_identity still answers.
+TEST_F(RelayClaimTest, AfterTheClaimOtherCallsAreBusyUntilTheRestart) {
+  router_.Add("echo", [](const std::string&, const Object&) { return relay::RelayAnswer{}; });
+  router_.Add("relay_identity", [](const std::string&, const Object&) { return relay::RelayAnswer{}; });
+  RouterTransport transport(router_, "QmApp");
+  ASSERT_EQ(transport.Call("echo", Object{})->status, 200) << "before a claim: served";
+
+  auto took = Send(ClaimBy(account_, claim_->Secret(), CertificateFor(account_, AccountOf(account_))), account_);
+  ASSERT_TRUE(took) << took.error().message;
+  ASSERT_EQ(took->outcome, NodeClaimOutcome::kClaimed);
+
+  const auto busy = transport.Call("echo", Object{});
+  ASSERT_TRUE(busy);
+  EXPECT_EQ(busy->status, 503);
+  const auto body = TryParseObject(busy->body);
+  ASSERT_TRUE(body);
+  EXPECT_EQ(body->getString("code").value_or(""), "busy");
+  EXPECT_EQ(body->getIf<int64_t>("retry_after_s").value_or(0), 1);
+  EXPECT_EQ(transport.Call("relay_identity", Object{})->status, 200);
+}

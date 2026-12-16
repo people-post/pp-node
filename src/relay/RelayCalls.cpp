@@ -115,6 +115,11 @@ void RelayCallRouter::Serve(const std::string& peer_id, const std::vector<uint8_
     const auto request = TryParseObject(std::string(frame.begin(), frame.end()));
     const std::string op = request ? request->getString("op").value_or("") : std::string();
     if (const auto it = held_.find(op); it != held_.end()) {
+      if (auto refused = gate_ ? gate_(op) : std::nullopt) {
+        CountCall(op, *refused);
+        (void)reply->Reply(EncodeRelayAnswer(*refused));
+        return;
+      }
       static const Object kNoBody;
       const Object* body = request->getObject("body");
       const auto answer = it->second(peer_id, body ? *body : kNoBody, reply);
@@ -146,6 +151,10 @@ RelayAnswer RelayCallRouter::Route(const std::string& peer_id, const std::vector
     RelayAnswer answer = RelayRefusal("relay_upgrade_required", "this relay does not serve " + *op);
     CountCall("unknown", answer);
     return answer;
+  }
+  if (auto refused = gate_ ? gate_(*op) : std::nullopt) {
+    CountCall(*op, *refused);
+    return std::move(*refused);
   }
   static const Object kNoBody;
   const Object* body = request->getObject("body");
