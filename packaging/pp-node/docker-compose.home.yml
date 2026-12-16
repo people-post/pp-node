@@ -1,0 +1,30 @@
+# A home node: pp-node-plus from the release images, on a home server or a Raspberry Pi with Docker (linux/amd64 or
+# linux/arm64; the image is Debian 12 based). projects/home-node HN002.
+#
+#   PP_PIN=... docker compose -f docker-compose.home.yml up -d
+#   docker compose -f docker-compose.home.yml pull && docker compose -f docker-compose.home.yml up -d   # update
+#
+# Updating pulls the new image and keeps the volume: the node's identity and data stay. A container manager's own
+# screens do the same with these settings: the image, the host's network, the volume and PP_PIN.
+
+services:
+  pp-node:
+    image: ghcr.io/people-post/pp-node-plus:${PP_NODE_TAG:-latest}
+    container_name: pp-node
+    restart: unless-stopped
+    # The host's network, not a bridge: on a bridge the router and the home network are hidden from the node
+    # (pp-cpp-mesh home-reach, Containers).
+    network_mode: host
+    environment:
+      # Until first-run mode (projects/home-node hn2) the PIN is set here; keep it, a restart needs the same one.
+      PP_PIN: ${PP_PIN:?set PP_PIN, the node's PIN}
+      # Amp UDP. A port below 1024 needs root's capability, which the image's user (101) does not have.
+      PP_NODE_AMP_UDP_PORT: ${PP_NODE_AMP_UDP_PORT:-18517}
+      PP_NODE_DATA_DIR: /var/lib/pp-node
+      # Status HTTP on the host's loopback only: curl -sS http://127.0.0.1:18518/healthz
+      PP_NODE_STATUS_ADDR: ${PP_NODE_STATUS_ADDR:-127.0.0.1:18518}
+    volumes:
+      - pp-node-data:/var/lib/pp-node
+
+volumes:
+  pp-node-data:

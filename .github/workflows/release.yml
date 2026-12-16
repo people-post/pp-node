@@ -3,11 +3,15 @@ name: release
 # pp-node releases (docs/RELEASE.md). Since pp-node has its own repo (2026-11-28) the tags are plain vX.Y.Z,
 # continuing the pp-node/v10 line, and the release branches release/X.Y:
 #
-# - vX.Y.Z-rc.<n> on release/X.Y: a release candidate. Built once, with its final version X.Y.Z; image
-#   ghcr.io/<owner>/pp-node:X.Y.Z-rc.<n> and a GitHub prerelease with the tarball.
-# - vX.Y.Z on the same commit as a candidate: the release. Nothing is rebuilt: the candidate's image gets the
-#   X.Y.Z / vX.Y.Z (and, for the newest release, latest) tags and the GitHub release gets its tarball.
-# - Run workflow (by hand) on a commit on main: an internal build, image X.Y.Z-dev.<sha> (X.Y.Z: PP_NODE_VERSION in CMakeLists.txt); tagged
+# Each build makes both editions (pp-node, pp-node-plus) for linux/amd64 and linux/arm64, in the Debian 12 builder
+# (projects/home-node HN001): a tarball and a Debian package per edition and architecture, and one image manifest per
+# edition (ghcr.io/<owner>/pp-node, ghcr.io/<owner>/pp-node-plus).
+#
+# - vX.Y.Z-rc.<n> on release/X.Y: a release candidate. Built once, with its final version X.Y.Z; images
+#   :X.Y.Z-rc.<n> and a GitHub prerelease with the packages.
+# - vX.Y.Z on the same commit as a candidate: the release. Nothing is rebuilt: the candidate's images get the
+#   X.Y.Z / vX.Y.Z (and, for the newest release, latest) tags and the GitHub release gets its packages.
+# - Run workflow (by hand) on a commit on main: an internal build, images X.Y.Z-dev.<sha> (X.Y.Z: PP_NODE_VERSION in CMakeLists.txt); tagged
 #   node-internal/<YYYY-MM-DD>.<n> after it passes. Not a release.
 # - vX.Y.Z-dev.<n> on main: a pin for the app between releases. Not a release: this workflow never runs on it.
 # The guard refuses every other tag, tags whose commit is not on release/X.Y, and internal builds off main.
@@ -150,10 +154,20 @@ jobs:
             echo "latest=${latest}"
           } >> "$GITHUB_OUTPUT"
 
-  linux-pp-node:
+  # Both editions, on each architecture's own runner (projects/home-node HN001): built in the Debian 12 builder, packaged
+  # (tarball, Debian package), and each image pushed by digest and smoked. The images job names them once both passed.
+  linux:
     needs: [guard]
     if: needs.guard.outputs.kind != 'release'
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
       packages: write
@@ -166,40 +180,24 @@ jobs:
       - name: Free disk space
         uses: ./.github/actions/free-disk-space
 
-      - name: Install build deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential cmake ninja-build ccache pkg-config \
-            python3 ca-certificates binutils curl
-
       - name: Ensure ccache directory exists
         run: |
           mkdir -p "$CCACHE_DIR"
           echo "CCACHE_DIR=$CCACHE_DIR" >> "$GITHUB_ENV"
 
-      - name: Runner image (ccache key)
-        shell: bash
-        # ccache misses everything after a compiler change, so a new runner image starts its own cache
-        # (falling back to the newest one); a self-hosted runner has no image version.
-        run: echo "PP_RUNNER_IMAGE=${ImageOS:-self-hosted}-${ImageVersion:-none}" >> "$GITHUB_ENV"
-
+      # The compiler is the builder's (packaging/pp-node/Dockerfile.build), not the runner's.
       - name: Restore ccache
         uses: actions/cache@v6
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: linux-pp-node-ubuntu2404-ccache-v1-${{ env.PP_RUNNER_IMAGE }}-${{ hashFiles('CMakeLists.txt', 'cmake/**/*.cmake', '.github/workflows/release.yml', 'scripts/platform/pp_node_package_linux.sh') }}
+          key: linux-pp-node-debian12-${{ matrix.arch }}-ccache-v1-${{ hashFiles('packaging/pp-node/Dockerfile.build', 'CMakeLists.txt', 'cmake/**/*.cmake', '.github/workflows/release.yml', 'scripts/platform/pp_node_package_linux.sh') }}
           restore-keys: |
-            linux-pp-node-ubuntu2404-ccache-v1-${{ env.PP_RUNNER_IMAGE }}-
-            linux-pp-node-ubuntu2404-ccache-v1-
+            linux-pp-node-debian12-${{ matrix.arch }}-ccache-v1-${{ hashFiles('packaging/pp-node/Dockerfile.build') }}
+            linux-pp-node-debian12-${{ matrix.arch }}-ccache-v1-
 
-      - name: ccache stats (pre-build)
-        run: |
-          ccache --zero-stats || true
-          ccache --show-stats || true
-
-      - name: Build and package pp-node
+      - name: Build and package pp-node and pp-node-plus (Debian 12 builder)
         env:
+          PP_NODE_BUILDER: debian12
           PP_NODE_VERSION: ${{ needs.guard.outputs.project_version }}
           PP_NODE_RELEASE_VERSION: ${{ needs.guard.outputs.release_version }}
           # The backend origin is compiled in (no built-in default since the per-backend profiles):
@@ -227,17 +225,21 @@ jobs:
           else
             ./scripts/check/check_relay_ids.sh dogfood
           fi
-          bash scripts/platform/pp_node_package_linux.sh all
+          ccache --zero-stats >/dev/null 2>&1 || true
+          export PP_NODE_BUILD_DIR="${GITHUB_WORKSPACE}/build-pp-node"
+          PP_NODE_OUT_DIR=dist/pp-node scripts/platform/pp_node_package_linux.sh all
+          export PP_NODE_BINARY=pp-node-plus PP_NODE_OUT_DIR=dist/pp-node-plus
+          scripts/platform/pp_node_package_linux.sh build
+          scripts/platform/pp_node_package_linux.sh package
+          scripts/platform/pp_node_debian12.sh ccache --show-stats || true
 
-      - name: ccache stats (post-build)
-        if: always()
-        run: ccache --show-stats || true
-
-      - name: Upload Linux tarball artifact
+      - name: Upload the packages
         uses: actions/upload-artifact@v7
         with:
-          name: linux-pp-node-tarball
-          path: dist/pp-node/*.tar.gz
+          name: linux-${{ matrix.arch }}
+          path: |
+            dist/*/*.tar.gz
+            dist/*/*.deb
           if-no-files-found: error
 
       - name: Set up Docker Buildx
@@ -250,74 +252,125 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push pp-node image
-        id: image
+      # Pushed by digest, without a tag: the images job tags the two architectures' digests as one manifest, once both
+      # passed the smoke below.
+      - name: Push both images by digest
         env:
           RELEASE_VERSION: ${{ needs.guard.outputs.release_version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          mkdir -p digests
+          for name in pp-node pp-node-plus; do
+            ctx="dist/${name}/docker"
+            [[ -x "${ctx}/${name}" ]] || { echo "::error::missing ${ctx}/${name}"; exit 1; }
+            image="ghcr.io/${GITHUB_REPOSITORY_OWNER}/${name}"
+            description="Headless mesh node"
+            [[ "${name}" == pp-node-plus ]] && description="Headless mesh node with add-on services"
+            docker buildx build \
+              --platform "linux/${ARCH}" \
+              --output "type=image,name=${image},push-by-digest=true,name-canonical=true,push=true" \
+              --metadata-file "meta-${name}.json" \
+              --label "org.opencontainers.image.title=${name}" \
+              --label "org.opencontainers.image.description=${description}" \
+              --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+              --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
+              --label "org.opencontainers.image.version=${RELEASE_VERSION}" \
+              "${ctx}"
+            digest="$(jq -r '."containerimage.digest"' "meta-${name}.json")"
+            [[ "${digest}" == sha256:* ]] || { echo "::error::no digest for ${name}"; exit 1; }
+            echo "${digest}" > "digests/${name}"
+            echo "${image}@${digest} (linux/${ARCH})"
+          done
+
+      - name: L0 image smoke (both)
+        run: |
+          set -euo pipefail
+          for name in pp-node pp-node-plus; do
+            image="ghcr.io/${GITHUB_REPOSITORY_OWNER}/${name}@$(cat "digests/${name}")"
+            edition=node services=ledger
+            [[ "${name}" == pp-node-plus ]] && edition=plus services=ledger,relay,mailbox
+            docker pull -q "${image}"
+            docker rm -f pp-node-ci-smoke >/dev/null 2>&1 || true
+            docker run -d --name pp-node-ci-smoke \
+              -e PP_PIN=ci-smoke-pin \
+              -e PP_NODE_AMP_UDP_PORT=18517 \
+              -p 18517:18517/udp \
+              -e PP_NODE_STATUS_ADDR=0.0.0.0:18518 \
+              -p 18518:18518 \
+              "${image}"
+            if ! PP_NODE_STATUS_URL=http://127.0.0.1:18518 \
+                bash scripts/test/pp_node_image_smoke.sh --timeout 60 --expect-edition "${edition}" \
+                  --expect-services "${services}"; then
+              docker logs pp-node-ci-smoke || true
+              exit 1
+            fi
+            docker rm -f pp-node-ci-smoke
+          done
+
+      - name: Upload the digests
+        uses: actions/upload-artifact@v7
+        with:
+          name: digests-${{ matrix.arch }}
+          path: digests/
+          if-no-files-found: error
+
+  # One manifest per edition for both architectures, named by the tag (X.Y.Z-rc.<n>, or X.Y.Z-dev.<sha>); a release adds
+  # X.Y.Z / latest without a rebuild (promote).
+  images:
+    needs: [guard, linux]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Download the digests
+        uses: actions/download-artifact@v8
+        with:
+          pattern: digests-*
+          path: digests
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tag both editions' manifests
+        env:
           IMAGE_VERSION: ${{ needs.guard.outputs.image_version }}
         run: |
           set -euo pipefail
-          ctx=dist/pp-node/docker
-          [[ -x "${ctx}/pp-node" ]] || { echo "::error::missing ${ctx}/pp-node"; exit 1; }
-
-          # Named by the tag (X.Y.Z-rc.<n>, or X.Y.Z-dev.<sha>); a release adds X.Y.Z / latest without a rebuild.
-          tags=(
-            "${PP_NODE_IMAGE}:${IMAGE_VERSION}"
-            "${PP_NODE_IMAGE}:v${IMAGE_VERSION}"
-          )
-
-          tag_args=()
-          for t in "${tags[@]}"; do
-            tag_args+=(-t "$t")
+          for name in pp-node pp-node-plus; do
+            image="ghcr.io/${GITHUB_REPOSITORY_OWNER}/${name}"
+            sources=()
+            for arch in amd64 arm64; do
+              sources+=("${image}@$(cat "digests/digests-${arch}/${name}")")
+            done
+            docker buildx imagetools create -t "${image}:${IMAGE_VERSION}" -t "${image}:v${IMAGE_VERSION}" "${sources[@]}"
+            docker buildx imagetools inspect "${image}:${IMAGE_VERSION}"
+            echo "Pushed \`${image}:${IMAGE_VERSION}\` (linux/amd64, linux/arm64)" >> "$GITHUB_STEP_SUMMARY"
           done
 
-          docker buildx build \
-            --push \
-            --platform linux/amd64 \
-            "${tag_args[@]}" \
-            --label "org.opencontainers.image.title=pp-node" \
-            --label "org.opencontainers.image.description=Headless mesh node (org seed / datacenter)" \
-            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
-            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
-            --label "org.opencontainers.image.version=${RELEASE_VERSION}" \
-            "${ctx}"
-
-          echo "primary_tag=${PP_NODE_IMAGE}:${IMAGE_VERSION}" >> "$GITHUB_OUTPUT"
-          printf 'Pushed:\n'
-          printf '  %s\n' "${tags[@]}"
-
-      - name: L0 image smoke
-        env:
-          PRIMARY_TAG: ${{ steps.image.outputs.primary_tag }}
-        run: |
-          set -euo pipefail
-          docker pull "${PRIMARY_TAG}"
-          docker rm -f pp-node-ci-smoke >/dev/null 2>&1 || true
-          docker run -d --name pp-node-ci-smoke \
-            -e PP_PIN=ci-smoke-pin \
-            -e PP_NODE_AMP_UDP_PORT=18517 \
-            -p 18517:18517/udp \
-            -e PP_NODE_STATUS_ADDR=0.0.0.0:18518 \
-            -p 18518:18518 \
-            "${PRIMARY_TAG}"
-          PP_NODE_STATUS_URL=http://127.0.0.1:18518 \
-            bash scripts/test/pp_node_image_smoke.sh --timeout 60
-          docker rm -f pp-node-ci-smoke
-
-  # A candidate's GitHub prerelease, only once its image passed the smoke: a release promotes only a candidate that
+  # A candidate's GitHub prerelease, only once its images passed the smoke: a release promotes only a candidate that
   # has one.
   release:
-    needs: [guard, linux-pp-node]
+    needs: [guard, images]
     if: needs.guard.outputs.kind == 'candidate'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - name: Download Linux tarball artifact
+      - name: Download the packages
         uses: actions/download-artifact@v8
         with:
-          name: linux-pp-node-tarball
-          path: dist/pp-node
+          pattern: linux-*
+          path: dist
+          merge-multiple: true
 
       - name: Create GitHub prerelease
         uses: softprops/action-gh-release@v3
@@ -327,23 +380,25 @@ jobs:
           prerelease: true
           generate_release_notes: true
           files: |
-            dist/pp-node/*.tar.gz
+            dist/*/*.tar.gz
+            dist/*/*.deb
           body: |
             ## Release candidate
 
-            Release candidate of pp-node **${{ needs.guard.outputs.release_version }}**, built with that version. Tagging `v${{ needs.guard.outputs.release_version }}` on this commit releases this same image and tarball without a rebuild.
+            Release candidate of pp-node **${{ needs.guard.outputs.release_version }}**, built with that version. Tagging `v${{ needs.guard.outputs.release_version }}` on this commit releases these same images and packages without a rebuild.
 
             ```text
             ghcr.io/${{ github.repository_owner }}/pp-node:${{ needs.guard.outputs.image_version }}
+            ghcr.io/${{ github.repository_owner }}/pp-node-plus:${{ needs.guard.outputs.image_version }}
             ```
 
-            Ubuntu 24.04 glibc. L0 HTTP smoke ran in CI. L1/L2: [IMAGE_SMOKE.md](https://github.com/${{ github.repository }}/blob/main/packaging/pp-node/IMAGE_SMOKE.md).
+            linux/amd64 and linux/arm64, built on Debian 12: they run there and on everything newer. L0 HTTP smoke ran in CI on both. L1/L2: [IMAGE_SMOKE.md](https://github.com/${{ github.repository }}/blob/main/packaging/pp-node/IMAGE_SMOKE.md).
             The apps ship separately.
 
   # An internal build passed: tag its commit node-internal/<UTC date>.<n>, n the next free that day.
   # Never moves a tag: creating a ref that exists fails, and n moves on.
   tag-internal:
-    needs: [guard, linux-pp-node]
+    needs: [guard, images]
     if: needs.guard.outputs.kind == 'internal'
     runs-on: ubuntu-24.04
     permissions:
@@ -381,7 +436,7 @@ jobs:
           echo "::error::Could not tag ${COMMIT} node-internal/${day}.<n> after 5 attempts"
           exit 1
 
-  # vX.Y.Z: no build. The candidate's image gets the release's tags and its tarball goes on the release.
+  # vX.Y.Z: no build. The candidate's images get the release's tags and its packages go on the release.
   promote:
     needs: [guard]
     if: needs.guard.outputs.kind == 'release'
@@ -400,7 +455,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Tag the candidate's image
+      - name: Tag the candidate's images
         shell: bash
         env:
           CANDIDATE: ${{ needs.guard.outputs.candidate }}
@@ -408,16 +463,18 @@ jobs:
           LATEST: ${{ needs.guard.outputs.latest }}
         run: |
           set -euo pipefail
-          source="${PP_NODE_IMAGE}:${CANDIDATE#v}"
-          tags=(-t "${PP_NODE_IMAGE}:${VERSION}" -t "${PP_NODE_IMAGE}:v${VERSION}")
-          if [[ "${LATEST}" == "true" ]]; then
-            tags+=(-t "${PP_NODE_IMAGE}:latest")
-          fi
-          # Copies the manifest under new names: the same image digest, not a rebuild.
-          docker buildx imagetools create "${tags[@]}" "${source}"
-          docker buildx imagetools inspect "${PP_NODE_IMAGE}:${VERSION}"
+          for name in pp-node pp-node-plus; do
+            image="ghcr.io/${GITHUB_REPOSITORY_OWNER}/${name}"
+            tags=(-t "${image}:${VERSION}" -t "${image}:v${VERSION}")
+            if [[ "${LATEST}" == "true" ]]; then
+              tags+=(-t "${image}:latest")
+            fi
+            # Copies the manifest under new names: the same image digests, not a rebuild.
+            docker buildx imagetools create "${tags[@]}" "${image}:${CANDIDATE#v}"
+            docker buildx imagetools inspect "${image}:${VERSION}"
+          done
 
-      - name: Release the candidate's tarball
+      - name: Release the candidate's packages
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -429,20 +486,21 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          gh release download "$CANDIDATE" --repo "$GITHUB_REPOSITORY" --dir dist --pattern '*.tar.gz'
+          gh release download "$CANDIDATE" --repo "$GITHUB_REPOSITORY" --dir dist --pattern '*.tar.gz' --pattern '*.deb'
           shopt -s nullglob
-          files=(dist/*.tar.gz)
+          files=(dist/*.tar.gz dist/*.deb)
           if (( ${#files[@]} == 0 )); then
-            echo "::error::candidate ${CANDIDATE}'s GitHub release has no tarball"
+            echo "::error::candidate ${CANDIDATE}'s GitHub release has no packages"
             exit 1
           fi
           {
-            echo "## Container image"
+            echo "## Container images"
             echo ""
-            echo "pp-node **${VERSION}**, promoted from release candidate **${CANDIDATE}** (commit \`${COMMIT}\`): the candidate's image and tarball, not a rebuild."
+            echo "pp-node **${VERSION}**, promoted from release candidate **${CANDIDATE}** (commit \`${COMMIT}\`): the candidate's images and packages, not a rebuild. linux/amd64 and linux/arm64, built on Debian 12."
             echo ""
             echo '```text'
             echo "${PP_NODE_IMAGE}:${VERSION}"
+            echo "${PP_NODE_IMAGE}-plus:${VERSION}"
             echo '```'
             echo ""
             echo "| File | SHA-256 |"

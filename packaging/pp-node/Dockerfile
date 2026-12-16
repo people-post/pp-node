@@ -1,15 +1,18 @@
-# Runtime image for org/datacenter pp-node.
+# Runtime image for pp-node: org seeds, servers and home nodes, amd64 and arm64 (one manifest).
 #
-# glibc contract: same OS family as release CI — Ubuntu 24.04 (glibc 2.39).
-# Build the binary on ubuntu-24.04 (see scripts/platform/pp_node_package_linux.sh);
-# do not mix Debian bookworm binaries into this image or vice versa.
+# glibc contract: Debian 12, the release baseline (projects/home-node HN001). The binary is built in the Debian 12
+# builder (packaging/pp-node/Dockerfile.build; PP_NODE_BUILDER=debian12 scripts/platform/pp_node_package_linux.sh),
+# whose package step refuses a binary that needs a newer glibc or libstdc++.
 #
 # Build context is a staging directory with:
 #   pp-node              (stripped Release binary)
 #   config.json.example
 # See scripts/platform/pp_node_package_linux.sh and .github/workflows/release.yml.
+#
+# A home node runs with the host's network (docker run --network host; docker-compose.home.yml): on a bridge network
+# the router and the home network are hidden from it (projects/home-node HN002).
 
-FROM ubuntu:24.04
+FROM debian:12-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates \

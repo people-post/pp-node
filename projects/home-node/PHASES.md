@@ -3,7 +3,7 @@
 Ordering only; status lives in [CURRENT_STATE.md](CURRENT_STATE.md). Design: [DESIGN.md](DESIGN.md). One pull request
 per phase, a commit per step.
 
-- [ ] **hn1 Packages** (HN001). arm64 beside amd64 on the Debian 12 baseline: tarball, Debian package, one container
+- [x] **hn1 Packages** (HN001). arm64 beside amd64 on the Debian 12 baseline: tarball, Debian package, one container
   manifest. *Shows:* a release runs on a Raspberry Pi with Debian 12 and on Ubuntu 24.04, both architectures, and the image
   runs from a home server's container screens.
 - [ ] **hn2 First run and claim** (HN003–HN005). First-run mode, the setup page, the PIN kept for restarts, the claim

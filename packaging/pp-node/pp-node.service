@@ -16,9 +16,9 @@ Environment=PP_PIN=change-me
 ExecStart=/usr/bin/pp-node --config /etc/pp-node/config.json
 Restart=on-failure
 RestartSec=5
-# Bind UDP 443 without root when AmbientCapabilities is supported:
-# AmbientCapabilities=CAP_NET_BIND_SERVICE
-# CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+# The config's Amp port is 443/udp: bound without root.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true

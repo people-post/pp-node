@@ -1,0 +1,9 @@
+#!/bin/sh
+# @NAME@ prerm: stop the node before its binary goes (removal, or the other edition replacing it). An upgrade restarts
+# it in postinst.
+set -e
+
+if [ -d /run/systemd/system ] && [ "$1" = remove ]; then
+  systemctl disable --now @NAME@.service >/dev/null 2>&1 || true
+fi
+exit 0

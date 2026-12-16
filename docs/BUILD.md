@@ -28,7 +28,9 @@ checkouts.
 
 **UDP buffers (host):** a node asks for 8 MiB socket buffers so bursts wait in the kernel instead of being dropped; Linux grants at most `net.core.rmem_max` / `wmem_max` (default 208 KiB). Install [`packaging/pp-node/99-pp-node-udp.conf`](../packaging/pp-node/99-pp-node-udp.conf) in `/etc/sysctl.d/` (for Docker, on the host); `pp_udp_receive_buffer_bytes` on `/metrics` shows what the node got.
 
-A packaged build (release flags, no tests): `scripts/platform/pp_node_package_linux.sh configure` (below).
+A packaged build (release flags, no tests, warnings not errors): `scripts/platform/pp_node_package_linux.sh configure`
+(below); a release's is made in the Debian 12 builder (`PP_NODE_BUILDER=debian12`; [RELEASE § The Debian 12
+baseline](RELEASE.md#the-debian-12-baseline)).
 
 **An app's desktop tree** that pins this repo also builds **`pp-node`** from the pin (same node runtime). It must stay **UI-free** even when SDL/RmlUi are configured for the app: it links the headless `pp_core_*` libraries (product, platform, people, net) and `pp_node_hosting`, and never the desktop's `pp_foundation_platform` / `pp_foundation_data` / `pp_gui` / `pp_lib_media` or `pp_core_runtime_app`. CMake enforces this via `pp_node_assert_no_ui_dependencies` + a post-link symbol check in [`src/app/CMakeLists.txt`](../src/app/CMakeLists.txt). Beyond UI-free, its first-party closure is an **allowlist** (`pp_node_assert_link_allowlist`, `PP_NODE_LINK_ALLOWLIST` in [`cmake/PpNodeNoUiDeps.cmake`](../cmake/PpNodeNoUiDeps.cmake)): the headless `pp_core_*` libraries, the node app's own `pp_app_node` and `pp_node_hosting`, the libraries of the binary's services ([`cmake/PpNodeServices.cmake`](../cmake/PpNodeServices.cmake); `pp_node_ledger`, `pp_node_relay`, `pp_node_mailbox`), the Amp / common / crypto / mesh siblings (not `pp_mesh_testing`), and pp-ledger. Any other `pp_*` target fails configure — widening the node is a deliberate edit to that list.
 
@@ -36,9 +38,11 @@ A packaged build (release flags, no tests): `scripts/platform/pp_node_package_li
 
 - **Each binary links exactly its set.** Each service is a library of its own, code in its own namespace (`pp::node::<service>`) and `PP_NODE_HAS_<SERVICE>` on its library, which starts it in the binary that links it. A binary's link allowlist adds only its set's libraries (`EXTRA`). A post-link symbol check (`pp_node_add_symbol_check`, [`cmake/CheckSymbols.cmake`](../cmake/CheckSymbols.cmake)) fails a binary that has a service outside its set, or lacks one in it. CI also builds the default node with no service and with each alone. It runs on the unstripped binary and needs `nm` (not MSVC).
 - **Its size.** [`scripts/check/check_node_size.sh`](../scripts/check/check_node_size.sh) holds the stripped binary (14 MiB) and what the image COPYs in (15 MiB) to budgets; the OS layers are reported, not budgeted. Raise one only in the PR that needs it, and say why there.
-- Both images are built (not pushed) and pass the L0 smoke (`pp_node_image_smoke.sh --expect-edition node|plus --expect-services …`). A `pp-node-plus` release is NR5's.
+- Both editions are built in the Debian 12 builder on amd64 and arm64, as a release builds them; their Debian packages install, replace each other and purge on a clean Debian 12, and both images are built (not pushed) and pass the L0 smoke (`pp_node_image_smoke.sh --expect-edition node|plus --expect-services …`). Releases ship both editions ([RELEASE.md](RELEASE.md#artifacts)).
 
 ```bash
+export PP_NODE_BUILDER=debian12      # the release builder (docker); without it the host's compiler, whose binary
+                                     # must still run on Debian 12 for the package step
 scripts/platform/pp_node_package_linux.sh all                                   # pp-node → dist/pp-node/
 PP_NODE_BINARY=pp-node-plus scripts/platform/pp_node_package_linux.sh build     # same tree
 PP_NODE_BINARY=pp-node-plus scripts/platform/pp_node_package_linux.sh package   # → dist/pp-node-plus/
@@ -73,17 +77,16 @@ PP_NODE_AMP_UDP_PORT=18517 ./build/src/app/node/pp-node --pin "$PP_PIN"
 - Sketches / release packaging: [`packaging/pp-node/`](../packaging/pp-node/), [`scripts/platform/pp_node_package_linux.sh`](../scripts/platform/pp_node_package_linux.sh).
 - **Image smoke (L0/L1/L2 N-FANOUT):** [`packaging/pp-node/IMAGE_SMOKE.md`](../packaging/pp-node/IMAGE_SMOKE.md). The lab driver is in the app that pins this repo (`run --suite node|cap|soak|chaos|call-hop|msg-call-hop|mix` / `stop` / `clear`; loopback thin client, no Docker: `--suite call|conflict|msg-call`): it finds this repo at the app's pin, or `PP_NODE_ROOT`. Thin smokes: `pp_node_image_smoke.sh`, `pp_node_relay_smoke.sh`, `pp_node_fanout_smoke.sh`, `pp-node-probe`. Purpose IDs: [TESTING.md](TESTING.md).
 - **Releases** come from this repo: `vX.Y.Z-rc.N` and `vX.Y.Z` on `release/X.Y`, cut from `main` ([`release.yml`](../.github/workflows/release.yml), [RELEASE.md](RELEASE.md)). The apps' releases are their own.
-- **Release CI** builds on Ubuntu 24.04 (same family as `ubuntu:24.04` image), attaches a Linux tarball to the **pp-node** GitHub Release, pushes GHCR, and runs L0 smoke.
-- Local tarball + image smoke (on Ubuntu 24.04):
+- **Release CI** builds both editions on Debian 12 for amd64 and arm64, attaches their tarballs and Debian packages to the **pp-node** GitHub Release, pushes one GHCR manifest per edition, and runs the L0 smoke on each image and architecture.
+- Local packages + image smoke (any Linux with docker):
 
 ```bash
-sudo apt-get install -y cmake ninja-build ccache pkg-config
-PP_NODE_RELEASE_VERSION=0.0.0-local bash scripts/platform/pp_node_package_linux.sh all
+PP_NODE_BUILDER=debian12 PP_NODE_RELEASE_VERSION=0.0.0-local scripts/platform/pp_node_package_linux.sh all
 <the app's lab driver> run --suite node   # hop + L0/L1/N-FANOUT/N-CAP N=4
 # or manual compose + ./scripts/test/pp_node_relay_smoke.sh
 ```
 
-  Keep build host and image on the same Ubuntu 24.04 family so glibc matches.
+  The image is `debian:12-slim`; the package step refuses a binary that needs a newer glibc than Debian 12's.
 
 ## Adding pp-node to another project
 

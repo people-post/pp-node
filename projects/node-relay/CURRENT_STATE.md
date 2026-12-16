@@ -118,4 +118,4 @@ Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR00
 **Order:** pp-specs first, because the protocol and vectors live there; the edition is built where pp-node is, in
 this repository.
 
-**Next:** NR4, the app: adding our node relay, sending first / all, invites; and the mailbox's load level with pp-cpp-mesh's next pin. The relay's store's schema (2) can change freely until pp-node-plus's first release (NR5).
+**Next:** NR4, the app: adding our node relay, sending first / all, invites; and the mailbox's load level with pp-cpp-mesh's next pin. The relay's store's schema (2) can change freely until pp-node-plus's first release: since home-node hn1 every pp-node release (from the next `vX.Y.Z`) ships pp-node-plus beside pp-node, so a schema change after that release migrates the store. NR5 keeps the app lab and the Pi.
