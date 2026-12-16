@@ -1,7 +1,26 @@
 # A node at home — current state
 
-**2026-12-15:** designed and accepted (HN001–HN008); hn1 (packages) built. The claim (HN005) waits on its pp-specs
-contract, with the `pp-relay-v1:` link's relay names; the first loop carries messages through the node, calls as today.
+**2026-12-16:** hn1 (packages) built. The claim's contract is accepted (pp-specs `contracts/relay/CLAIM.md`, and
+`relays` in `LINK.md`; Hongwei, 2026-12-16); pp-cpp-core's codec and client for it come in a core minor. hn2 is in
+progress. The first loop carries messages through the node, calls as today.
+
+**hn2, step by step** (one pull request, a commit per step):
+
+1. **The kept PIN.** The PIN comes from `--pin`, `PP_PIN` or the kept PIN file, in that order. The file is written
+   once, mode 0600, outside the data folder where the install allows it (a systemd install: its own state folder),
+   and in the data volume on a one-volume container (the page then says the PIN does not protect a copy of it). The
+   exact paths are being settled with HN004's wording.
+2. **First-run mode.** No PIN from any of the three and no identity: the node serves the setup page on the home
+   network (the status port, bound to the LAN in this mode). It takes the PIN twice (at least six digits), keeps it,
+   and continues the start in the same process. Only clients on private addresses get answers, and a form post must
+   come from the page itself.
+3. **The reset.** A `pp-node-reset` file (its path a setting, the boot partition on a Pi image), `PP_NODE_RESET=1`
+   in a container screen, or `pp-node operator reset`. At the next start the node moves its profile and the kept PIN
+   aside into a dated folder and starts in first-run mode.
+4. **Home defaults in the packages.** The unit, image and compose file start a home node in first-run mode with the
+   relay role on.
+5. **The claim (after the core minor).** The claim code on the page, the secret's life (once, 30 minutes, memory
+   only), `claim_request` and `claim`, and the page showing the owner afterwards.
 
 What exists that the phases build on:
 
