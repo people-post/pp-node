@@ -11,6 +11,7 @@
 #include "app/NodeHomePage.h"
 #include "app/NodeKeptPin.h"
 #include "app/StatusHttpServer.h"
+#include "app/NodeThirdPartyNotices.h"
 
 #include "core/crypto/ProfileSecretsEngine.h"
 #include "core/crypto/SignedBytes.h"
@@ -151,6 +152,8 @@ void PrintUsage(const char* argv0) {
             << "  --profile <label>     Profile label (or PP_NODE_PROFILE)\n"
             << "  --log-level <level>   debug|info|warning|error (or PP_NODE_LOG_LEVEL; default info)\n"
             << "  --debug               Verbose logging (--log-level debug)\n"
+            << "  --third-party-notices Print the notices of the third-party code in this build and exit\n"
+            << "                        (also THIRD_PARTY_NOTICES.md in its package)\n"
             << "  --help                Show this help\n"
             << "\n"
             << "Deploy env (see docs/CONFIGURATION.md):\n"
@@ -739,6 +742,10 @@ int main(int argc, char** argv) {
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "--help") == 0 || std::strcmp(argv[i], "-h") == 0) {
       PrintUsage(argv[0]);
+      return 0;
+    }
+    if (std::strcmp(argv[i], "--third-party-notices") == 0) {
+      std::cout << pp::node::ThirdPartyNotices();
       return 0;
     }
     if (std::strcmp(argv[i], "--debug") == 0) {

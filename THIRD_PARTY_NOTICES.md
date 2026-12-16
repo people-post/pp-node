@@ -2,7 +2,11 @@
 
 pp-node ships no third-party code of its own: nothing is vendored in this repository, and its build fetches no
 third-party source. What a pp-node binary links reaches it through the repositories it pins (`cmake/PpPins.cmake`),
-each with its own `THIRD_PARTY_NOTICES.md`; a pp-node package ships them joined (pp-specs cpp-source-layout CS023).
+each with its own `THIRD_PARTY_NOTICES.md`. The build joins this file with theirs, at the versions pinned, into the
+`THIRD_PARTY_NOTICES.md` beside the binaries (`cmake/PpNodeNotices.cmake`); every package carries it (the tarball,
+`/usr/share/doc/<edition>/` in the Debian package, `/usr/share/doc/pp-node/` in the image), and
+`pp-node --third-party-notices` prints it (pp-specs cpp-source-layout CS023). A pinned repository without the file
+fails the configure.
 
 The components are listed in `UPSTREAM.json`; `scripts/check/check_third_party_notices.py` (pp-cpp-common's, copied
 unchanged) keeps this file in step with it and with the build.
