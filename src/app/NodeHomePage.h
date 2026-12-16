@@ -87,12 +87,23 @@ public:
   void SetBridgeSuspected(bool suspected);
 
   using TextFn = std::function<std::optional<std::string>()>;
+  /** A claim code in its two forms (pp-specs contracts/relay/CLAIM.md § The claim code), with the same secret. */
+  struct ClaimCodes {
+    /** The text form: every address and relay, to copy. */
+    std::string text;
+    /** The QR form: fewer addresses and relays, within the QR's size; drawn as a QR. Empty: none drawn. */
+    std::string qr;
+  };
+  using ClaimFn = std::function<std::optional<ClaimCodes>()>;
   /**
-   * The claim (HN005; pp-specs contracts/relay/CLAIM.md), shown while the node runs: `code`, the claim code while it can
-   * be claimed (its secret made or renewed as it is asked); `owner`, the owning account once claimed, shown by the start
-   * and end of its id, with no secret.
+   * The claim (HN005; CLAIM.md), shown while the node runs: `code`, the claim code while it can be claimed (its secret
+   * made or renewed as it is asked); `owner`, the owning account once claimed, shown by the start and end of its id,
+   * with no secret.
    */
-  void SetClaim(TextFn code, TextFn owner);
+  void SetClaim(ClaimFn code, TextFn owner);
+
+  /** `text` as a QR code (low error correction, a 4-module border), an inline SVG; empty when it doesn't fit one. */
+  static std::string QrSvg(const std::string& text);
 
   /** `account:` and the start and end of the id, as the app shows an account to compare (`account:abcdef…uvwxyz`). */
   static std::string ShortAccount(const std::string& account_id);
@@ -127,7 +138,7 @@ private:
   bool private_only_ = false;
   bool bridge_suspected_ = false;
   std::function<Reach()> reach_;
-  TextFn claim_code_;
+  ClaimFn claim_code_;
   TextFn owner_;
   std::mutex mutex_;
   std::condition_variable changed_;

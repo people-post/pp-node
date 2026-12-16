@@ -46,7 +46,8 @@ progress (steps 1–5 built). The first loop carries messages through the node, 
    certificate at once, and the node restarts its services to serve as that relay. Refusals: `already_claimed`,
    `invalid_claim_secret`, `invalid_claim_certificate`, and `busy` past 30 claim calls a minute. The running page
    shows the claim code (renewed when the page is opened past its 30 minutes) or, once claimed, the owner as
-   `account:abcdef…uvwxyz`. The code is text until the QR library is in a third-party release.
+   `account:abcdef…uvwxyz`. The code is drawn as a QR (its QR form: fewer addresses, pp-cpp-third-party's
+   qrcodegen) above its text form to copy.
 
 What exists that the phases build on:
 

@@ -18,4 +18,4 @@ pp_pin(pp-cpp-mesh        TAG v14.1.0)       # the mesh host and its services (c
 pp_pin(pp-cpp-core        TAG v7.2.0)        # base, product, people, payment, net (cmake/PpCore.cmake)
 pp_pin(pp-ledger          TAG lib-v3.0.0)    # the ledger role: its library (pp::ledger), pp-ledger RL013
 pp_pin(pp-specs           TAG v1.3.0)        # tests: the shared contracts' frozen vectors
-pp_pin(pp-cpp-third-party TAG v1.1.0)        # sqlite (the mailbox's store) and, for tests, googletest
+pp_pin(pp-cpp-third-party TAG v1.2.0)        # sqlite (the stores), qrcodegen (the home page), googletest (tests)
