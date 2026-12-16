@@ -166,6 +166,48 @@ TEST(NodeHomePageTest, AStopEndsTheWait) {
   EXPECT_FALSE(asked.get());
 }
 
+TEST(NodeHomePageTest, WithoutATokenEveryRouteIsForHomeClients) {
+  NodeHomePage page("tok", {}, /*private_only=*/true);
+  auto outside = Get("/metrics");
+  outside.remote_addr = "203.0.113.9";
+  ASSERT_TRUE(page.Handle(outside));
+  EXPECT_EQ(page.Handle(outside)->status_code, 403);
+  EXPECT_FALSE(page.Handle(Get("/metrics"))) << "a home client gets the status routes";
+}
+
+TEST(NodeHomePageTest, ABridgeIsSuspectedFromContainerAddressesOnly) {
+  for (const char* address : {"172.17.0.2", "172.31.4.5", "10.88.0.3", "10.0.2.15"}) {
+    EXPECT_TRUE(NodeHomePage::IsContainerDefaultAddress(address)) << address;
+  }
+  for (const char* address : {"172.16.0.2", "192.168.1.4", "10.0.1.15", "10.1.88.2", "fd00::1"}) {
+    EXPECT_FALSE(NodeHomePage::IsContainerDefaultAddress(address)) << address;
+  }
+  EXPECT_TRUE(NodeHomePage::BridgeSuspected(true, {"172.18.0.4"}));
+  EXPECT_FALSE(NodeHomePage::BridgeSuspected(false, {"172.18.0.4"})) << "not in a container";
+  EXPECT_FALSE(NodeHomePage::BridgeSuspected(true, {"172.18.0.4", "192.168.1.20"})) << "the host's network";
+  EXPECT_FALSE(NodeHomePage::BridgeSuspected(true, {})) << "nothing to go by";
+}
+
+TEST(NodeHomePageTest, OnABridgeThePageSaysSoAndRefusesTheBridgesClients) {
+  NodeHomePage page("tok");
+  std::string reach = "unreachable";
+  page.SetRunning("QmPeer", KeptPinPlace{}, [&reach] { return reach; });
+  page.SetBridgeSuspected(true);
+  auto proxied = Get();
+  proxied.remote_addr = "172.17.0.1";
+  EXPECT_EQ(page.Handle(proxied)->status_code, 403) << "a bridge's proxy makes every client look local";
+  auto home = Get();
+  home.remote_addr = "127.0.0.1";
+  home.host = "127.0.0.1:18518";
+  auto shown = page.Handle(home);
+  EXPECT_NE(shown->body.find("bridge network"), std::string::npos);
+  EXPECT_NE(shown->body.find("Not reachable from the internet yet (unreachable)"), std::string::npos);
+  reach = "reachable";
+  shown = page.Handle(home);
+  EXPECT_EQ(shown->body.find("bridge network"), std::string::npos) << "reachable anyway: no hint";
+  EXPECT_NE(shown->body.find("Reachable from the internet."), std::string::npos);
+}
+
 TEST(NodeHomePageTest, EveryPageHasItsOwnToken) {
   EXPECT_NE(NodeHomePage().Token(), NodeHomePage().Token());
   EXPECT_GE(NodeHomePage().Token().size(), 32u);

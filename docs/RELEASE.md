@@ -105,15 +105,19 @@ falsely in bundled code. The other CI builds keep them as errors on their compil
 
 ```bash
 sudo apt install ./pp-node-plus_10.2.0_arm64.deb    # or pp-node; either replaces the other and keeps the node
-sudo systemctl edit pp-node-plus                     # [Service] Environment=PP_PIN=...
-sudo systemctl enable --now pp-node-plus
+# then, from a device on the home network: http://<this box>.local:18518/ sets its PIN
 ```
 
 It installs the binary in `/usr/bin`, the config at `/etc/pp-node/config.json` (kept on upgrade), the systemd unit,
 and the UDP buffer limits (`/usr/lib/sysctl.d/99-pp-node-udp.conf`), and adds the `pp-node` user and
-`/var/lib/pp-node`. A new install is not started: the PIN comes first. An upgrade restarts a running node. Removal,
-purge included, keeps `/var/lib/pp-node` (the node's identity) and the user; delete the folder by hand to retire the
-node.
+`/var/lib/pp-node`. A new install starts as a home node, in first-run mode (projects/home-node HN003): its page, on the
+status port on the home network, asks for the PIN, and the node keeps it in `/var/lib/pp-node-pin`, readable only by
+the service, so it starts again by itself. pp-node-plus has its relay role on. A server sets its PIN instead
+(`systemctl edit pp-node-plus`: `[Service] Environment=PP_PIN=...`, then `systemctl restart pp-node-plus`) and may
+turn the page off (`PP_NODE_FIRST_RUN=0`, `PP_NODE_STATUS_ADDR=127.0.0.1:18518`). A file named `pp-node-reset` on a
+Raspberry Pi's boot partition resets the node at its next start (`pp-node operator reset` from a shell). An upgrade
+restarts a running node. Removal, purge included, keeps `/var/lib/pp-node` (the node's identity),
+`/var/lib/pp-node-pin` and the user; delete the folders by hand to retire the node.
 
 ### Container image
 
@@ -133,7 +137,13 @@ docker run --rm -it \
 ```
 
 A home node runs pp-node-plus with the host's network:
-[`docker-compose.home.yml`](../packaging/pp-node/docker-compose.home.yml) (projects/home-node HN002).
+[`docker-compose.home.yml`](../packaging/pp-node/docker-compose.home.yml) (projects/home-node HN002). It turns on
+first-run mode (`PP_NODE_FIRST_RUN=1`; the page asks for the PIN on the home network), keeps the PIN in a second named
+volume (`PP_NODE_PIN_FILE=/var/lib/pp-node-pin/pin`), puts the page and status on the LAN (`0.0.0.0:18518`, home
+clients only without a token) and turns on the relay role. The image itself keeps a server's defaults: without a PIN,
+and without first-run mode set, it fails its start. A container screen sets the same environment and both volumes;
+one that gives only one volume leaves `PP_NODE_PIN_FILE` out, and the page then says a copy of the data volume holds
+the PIN.
 
 Deploy overlays: [CONFIGURATION.md](CONFIGURATION.md#pp-node-deploy-overlays). Local compose / L0–L1 smoke:
 [IMAGE_SMOKE.md](../packaging/pp-node/IMAGE_SMOKE.md), [BUILD.md](BUILD.md).

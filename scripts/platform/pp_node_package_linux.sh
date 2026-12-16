@@ -149,7 +149,8 @@ check_baseline() {
   fi
 }
 
-# packaging/pp-node/<file> as pp-node-plus's: its binary name where the file names pp-node's binary or its unit.
+# packaging/pp-node/<file> as pp-node-plus's: its binary name where the file names pp-node's binary or its unit, and
+# its own lines, marked `#plus: ` (pp-node's copy keeps them as comments).
 # Config, data and user stay pp-node's, so switching a node to pp-node-plus keeps them.
 plus_copy() {
   local src="$1" dst="$2"
@@ -157,6 +158,7 @@ plus_copy() {
     -e 's#^ENTRYPOINT \["/usr/local/bin/pp-node", #ENTRYPOINT ["/usr/local/bin/pp-node-plus", #' \
     -e 's#^ExecStart=/usr/bin/pp-node #ExecStart=/usr/bin/pp-node-plus #' \
     -e 's#^Description=Headless mesh node (pp-node)$#Description=Headless mesh node with add-on services (pp-node-plus)#' \
+    -e 's@^#plus: @@' \
     "${src}" >"${dst}"
   if grep -qE '^(COPY --chmod=755 pp-node |ENTRYPOINT \["/usr/local/bin/pp-node"|ExecStart=/usr/bin/pp-node )' "${dst}"; then
     die "${src} still names pp-node's binary after the pp-node-plus rename; update plus_copy"
@@ -267,8 +269,8 @@ Section: net
 Priority: optional
 Homepage: https://github.com/people-post/pp-node
 Description: ${summary}
- A node of the people-post mesh. Installed, not started: set its PIN, then
- enable ${NAME}.service.
+ A node of the people-post mesh. Started at install: set its PIN on its page,
+ http://<this box>:18518/, from the home network (or set PP_PIN on a server).
 CONTROL
 
   local deb="${OUT_DIR}/${NAME}_${version}_${arch}.deb"

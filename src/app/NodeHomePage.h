@@ -15,6 +15,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 #include "node/Names.h"
 
 namespace pp::node {
@@ -45,10 +46,16 @@ public:
   static constexpr size_t kMaxPinDigits = 64;
   static constexpr size_t kTriesPerMinute = 5;
 
-  /** `token`: the form's token (a fresh random one when empty); `clock`: steady_clock when unset. */
-  explicit NodeHomePage(std::string token = {}, Clock clock = {});
+  /**
+   * `token`: the form's token (a fresh random one when empty); `clock`: steady_clock when unset. `private_only`: every
+   * route of the status server answers private clients only (a home node's status port without a token).
+   */
+  explicit NodeHomePage(std::string token = {}, Clock clock = {}, bool private_only = false);
 
-  /** For the status server (StatusHttpServer::PageFn): an answer for `/` and `/setup`, nullopt for any other path. */
+  /**
+   * For the status server (StatusHttpServer::PageFn): an answer for `/` and `/setup`, nullopt for any other path (a
+   * refusal instead, for a client that is not private, when `private_only`).
+   */
   std::optional<StatusHttpResponse> Handle(const StatusHttpRequest& request);
 
   /**
@@ -57,8 +64,18 @@ public:
    */
   Roe<SecretText> AskPin(bool new_pin, KeptPinPlace place, TryPinFn try_pin, const std::function<bool()>& stopped);
 
-  /** The node runs: the page says so, with its PeerId and where its PIN is (`place.path` empty: given, not kept). */
-  void SetRunning(std::string peer_id, KeptPinPlace place);
+  /**
+   * The node runs: the page says so, with its PeerId, where its PIN is (`place.path` empty: given, not kept) and its
+   * reach (`reach`: the reachability status, "reachable" or another word).
+   */
+  void SetRunning(std::string peer_id, KeptPinPlace place, std::function<std::string()> reach = {});
+
+  /**
+   * The node seems to be in a container on a bridge network (BridgeSuspected): while it is not reachable the page says
+   * to give it the host's network, above its reach; and clients from the container ranges are refused, since a
+   * bridge's proxy makes every client look private.
+   */
+  void SetBridgeSuspected(bool suspected);
 
   const std::string& Token() const { return token_; }
 
@@ -66,6 +83,17 @@ public:
   static bool IsPrivateClient(std::string_view address);
   /** A Host header (port allowed) naming a home host: an IP address, a one-label name, `.local`, `.lan`, `.home.arpa`. */
   static bool IsHomeHost(std::string_view host);
+  /** In a default container network: Docker's 172.17–172.31, Podman's 10.88/16, slirp4netns' 10.0.2/24 (IPv4). */
+  static bool IsContainerDefaultAddress(std::string_view address);
+  /**
+   * A heuristic, not proof: in a container (`in_container`: /.dockerenv or /run/.containerenv), with every address of
+   * its own (IPv4, not loopback) in a default container network. Host networking shows the home's addresses instead.
+   */
+  static bool BridgeSuspected(bool in_container, const std::vector<std::string>& own_addresses);
+  /** This host's IPv4 addresses, loopback left out. */
+  static std::vector<std::string> OwnIpv4Addresses();
+  /** /.dockerenv or /run/.containerenv. */
+  static bool InContainer();
 
 private:
   enum class State { kStarting, kAskNewPin, kAskKnownPin, kRunning };
@@ -76,6 +104,9 @@ private:
 
   std::string token_;
   Clock clock_;
+  bool private_only_ = false;
+  bool bridge_suspected_ = false;
+  std::function<std::string()> reach_;
   std::mutex mutex_;
   std::condition_variable changed_;
   State state_ = State::kStarting;

@@ -5,14 +5,13 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <filesystem>
 #include <map>
 #include <utility>
 
-#ifdef _WIN32
-#include <ws2tcpip.h>
-#else
 #include <arpa/inet.h>
-#endif
+#include <ifaddrs.h>
+#include <netinet/in.h>
 
 namespace pp::node {
 
@@ -151,8 +150,10 @@ std::string PinPlaceParagraph(const KeptPinPlace& place) {
 
 } // namespace
 
-NodeHomePage::NodeHomePage(std::string token, Clock clock)
-    : token_(token.empty() ? pp::util::GenerateUuid() : std::move(token)), clock_(std::move(clock)) {
+NodeHomePage::NodeHomePage(std::string token, Clock clock, bool private_only)
+    : token_(token.empty() ? pp::util::GenerateUuid() : std::move(token)),
+      clock_(std::move(clock)),
+      private_only_(private_only) {
   if (!clock_) {
     clock_ = [] { return std::chrono::steady_clock::now(); };
   }
@@ -209,11 +210,23 @@ bool NodeHomePage::IsHomeHost(std::string_view host) {
 }
 
 std::optional<StatusHttpResponse> NodeHomePage::Handle(const StatusHttpRequest& request) {
-  if (request.path != "/" && request.path != "/setup") {
+  const bool page = request.path == "/" || request.path == "/setup";
+  if (!page && !private_only_) {
     return std::nullopt;
   }
-  if (!IsPrivateClient(request.remote_addr)) {
-    return PlainRefusal(403, "This page answers only on the node's home network.");
+  bool bridged = false;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    bridged = bridge_suspected_;
+  }
+  if (!IsPrivateClient(request.remote_addr) || (bridged && IsContainerDefaultAddress(request.remote_addr))) {
+    return PlainRefusal(403, bridged ? "This node answers only on its home network, and seems to be on a container's "
+                                       "bridge network, where every client looks local: give its container the "
+                                       "host's network."
+                                     : "This node answers only on its home network.");
+  }
+  if (!page) {
+    return std::nullopt;
   }
   if (!IsHomeHost(request.host)) {
     return PlainRefusal(403,
@@ -231,9 +244,23 @@ std::optional<StatusHttpResponse> NodeHomePage::Handle(const StatusHttpRequest& 
     case State::kAskNewPin:
     case State::kAskKnownPin:
       return PinForm(200, {});
-    case State::kRunning:
-      return HtmlResponse(200, "This node is running",
-                          "<p>Its PeerId: <code>" + Html(peer_id_) + "</code></p>" + PinPlaceParagraph(place_));
+    case State::kRunning: {
+      const std::string reach = reach_ ? reach_() : std::string();
+      std::string body;
+      if (bridge_suspected_ && reach != "reachable") {
+        body +=
+            "<p class=\"error\">This node seems to run in a container on a bridge network. There it can't see "
+            "the home router or the home network, so it can't open a way in for itself. Give its container the "
+            "host's network (Docker: <code>network_mode: host</code>).</p>";
+      }
+      body += "<p>Its PeerId: <code>" + Html(peer_id_) + "</code></p>";
+      if (!reach.empty()) {
+        body += reach == "reachable" ? std::string("<p>Reachable from the internet.</p>")
+                                     : "<p>Not reachable from the internet yet (" + Html(reach) +
+                                           "). It still works for devices on this home network.</p>";
+      }
+      return HtmlResponse(200, "This node is running", body + PinPlaceParagraph(place_));
+    }
     case State::kStarting:
       break;
   }
@@ -345,11 +372,57 @@ Roe<SecretText> NodeHomePage::AskPin(bool new_pin, KeptPinPlace place, TryPinFn 
   return pin;
 }
 
-void NodeHomePage::SetRunning(std::string peer_id, KeptPinPlace place) {
+void NodeHomePage::SetRunning(std::string peer_id, KeptPinPlace place, std::function<std::string()> reach) {
   std::lock_guard<std::mutex> lock(mutex_);
   state_ = State::kRunning;
   peer_id_ = std::move(peer_id);
   place_ = std::move(place);
+  reach_ = std::move(reach);
+}
+
+void NodeHomePage::SetBridgeSuspected(bool suspected) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  bridge_suspected_ = suspected;
+}
+
+bool NodeHomePage::IsContainerDefaultAddress(std::string_view address) {
+  unsigned char a[4];
+  if (inet_pton(AF_INET, std::string(address).c_str(), a) != 1) {
+    return false;
+  }
+  return (a[0] == 172 && a[1] >= 17 && a[1] <= 31) || (a[0] == 10 && a[1] == 88) ||
+         (a[0] == 10 && a[1] == 0 && a[2] == 2);
+}
+
+bool NodeHomePage::BridgeSuspected(bool in_container, const std::vector<std::string>& own_addresses) {
+  return in_container && !own_addresses.empty() &&
+         std::all_of(own_addresses.begin(), own_addresses.end(),
+                     [](const std::string& address) { return IsContainerDefaultAddress(address); });
+}
+
+std::vector<std::string> NodeHomePage::OwnIpv4Addresses() {
+  std::vector<std::string> out;
+  ifaddrs* list = nullptr;
+  if (::getifaddrs(&list) != 0) {
+    return out;
+  }
+  for (const ifaddrs* it = list; it != nullptr; it = it->ifa_next) {
+    if (it->ifa_addr == nullptr || it->ifa_addr->sa_family != AF_INET) {
+      continue;
+    }
+    char text[INET_ADDRSTRLEN];
+    const auto* in = reinterpret_cast<const sockaddr_in*>(it->ifa_addr);
+    if (inet_ntop(AF_INET, &in->sin_addr, text, sizeof text) != nullptr && std::strncmp(text, "127.", 4) != 0) {
+      out.emplace_back(text);
+    }
+  }
+  ::freeifaddrs(list);
+  return out;
+}
+
+bool NodeHomePage::InContainer() {
+  std::error_code ec;
+  return std::filesystem::exists("/.dockerenv", ec) || std::filesystem::exists("/run/.containerenv", ec);
 }
 
 } // namespace pp::node

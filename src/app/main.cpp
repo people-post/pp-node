@@ -755,9 +755,17 @@ int main(int argc, char** argv) {
   // First-run mode (projects/home-node HN003): with no PIN given or kept, the status server serves the home page while
   // the start waits for a PIN; then it stops, and starts again below with the node's status behind the same page.
   pp::node::StatusHttpServer status_http;
-  pp::node::NodeHomePage home_page;
+  // A home node's status port without a token answers home clients only, its status routes too.
+  pp::node::NodeHomePage home_page({}, {}, first_run && status_token.empty());
   const auto page = [&home_page](const pp::node::StatusHttpRequest& request) { return home_page.Handle(request); };
   if (first_run) {
+    if (pp::node::NodeHomePage::BridgeSuspected(pp::node::NodeHomePage::InContainer(),
+                                                pp::node::NodeHomePage::OwnIpv4Addresses())) {
+      // A heuristic (projects/home-node HN003's detail): there the router and the home network are hidden from it.
+      root.warning << "this container seems to be on a bridge network: give it the host's network (Docker: "
+                      "network_mode: host); its page refuses clients from container networks";
+      home_page.SetBridgeSuspected(true);
+    }
     const auto bind = pp::node::ParseStatusHttpBind(status_addr_spec);
     if (!bind) {
       root.error << "--first-run needs the status server: set --status-addr (e.g. 0.0.0.0:18518)";
@@ -798,11 +806,16 @@ int main(int argc, char** argv) {
     return 1;
   }
   if (first_run) {
+    pp::node::NodeBootstrapResult* booted = &(*boot);
     home_page.SetRunning(
         MakeSnapshot(*boot).peer_id,
         boot->pin_file.empty()
             ? pp::node::KeptPinPlace{}
-            : pp::node::KeptPinPlace{boot->pin_file, pp::node::KeptPinInsideDataDir(boot->pin_file, boot->data_dir)});
+            : pp::node::KeptPinPlace{boot->pin_file, pp::node::KeptPinInsideDataDir(boot->pin_file, boot->data_dir)},
+        [booted]() -> std::string {
+          const auto reach = pp::node::TryParseObject(MakeSnapshot(*booted).reachability_json);
+          return reach ? reach->getString("status").value_or("") : "";
+        });
   }
 
   // A service this build lacks keeps its data and is not served; another build serves it again (NR001).

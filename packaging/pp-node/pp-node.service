@@ -8,7 +8,20 @@ Wants=network-online.target
 Type=simple
 User=pp-node
 Group=pp-node
-Environment=PP_PIN=change-me
+# A home node (projects/home-node HN003, HN004): with no PIN given, it asks for one on its page from the home network,
+# http://<this box>:18518/, and keeps it in a state folder of its own (/var/lib/pp-node-pin), readable only by the
+# service, so it starts again by itself. A server sets its PIN instead (systemctl edit: Environment=PP_PIN=...), and
+# may turn the page off (PP_NODE_FIRST_RUN=0, and PP_NODE_STATUS_ADDR=127.0.0.1:18518).
+Environment=PP_NODE_FIRST_RUN=1
+Environment=PP_NODE_PIN_FILE=/var/lib/pp-node-pin/pin
+Environment=PP_NODE_STATUS_ADDR=0.0.0.0:18518
+StateDirectory=pp-node-pin
+StateDirectoryMode=0700
+#plus: # pp-node-plus is a relay for its owner's accounts once claimed (projects/node-relay NR007).
+#plus: Environment=PP_NODE_RELAY_ENABLED=1
+# The reset (HN003): a file named pp-node-reset on a Raspberry Pi's boot partition, which any computer can write,
+# asks for it. Moved (as root) where the node finds it; the node removes it. Without a boot partition: nothing.
+ExecStartPre=+/bin/sh -c 'for f in /boot/firmware/pp-node-reset /boot/pp-node-reset; do if [ -e "$f" ]; then mv -f "$f" /var/lib/pp-node/pp-node-reset; fi; done'
 # Optional deploy overlays (CLI → env → /etc/pp-node/config.json):
 # Environment=PP_NODE_AMP_UDP_PORT=443
 # Environment=PP_NODE_DATA_DIR=/var/lib/pp-node
