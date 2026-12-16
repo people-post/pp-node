@@ -40,5 +40,7 @@ this repository's root for its libraries alone: [docs/BUILD.md § Adding pp-node
 
 ## Contributing
 
+Agents (and people) start with [AGENTS.md](AGENTS.md).
+
 CI runs the capability gate, clang-format 23.1.5, the relay id and private-infra checks, the build and every test on
 Linux and macOS (on Windows, the capabilities and their tests), and both editions packaged with their images. CODEOWNERS: Hongwei, Kenneth, Leo.
