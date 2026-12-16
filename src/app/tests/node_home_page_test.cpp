@@ -213,5 +213,30 @@ TEST(NodeHomePageTest, EveryPageHasItsOwnToken) {
   EXPECT_GE(NodeHomePage().Token().size(), 32u);
 }
 
+// HN005: a running node shows its claim code until claimed, then its owner by the start and end of the id.
+TEST(NodeHomePageTest, ARunningNodeShowsItsClaimCodeThenItsOwner) {
+  NodeHomePage page;
+  page.SetRunning("QmPeer", KeptPinPlace{});
+  EXPECT_EQ(page.Handle(Get())->body.find("Make it yours"), std::string::npos) << "no claim wired: no section";
+
+  std::optional<std::string> code = "pp-node-claim-v1:<code>";
+  std::optional<std::string> owner;
+  page.SetClaim([&code] { return code; }, [&owner] { return owner; });
+  const auto unclaimed = page.Handle(Get());
+  EXPECT_NE(unclaimed->body.find("Make it yours"), std::string::npos);
+  EXPECT_NE(unclaimed->body.find("pp-node-claim-v1:&lt;code&gt;"), std::string::npos) << "escaped";
+
+  owner = "account:abcdefghijklmnopqrstuvwxyz";
+  const auto claimed = page.Handle(Get());
+  EXPECT_EQ(claimed->body.find("pp-node-claim-v1"), std::string::npos) << "no code once claimed";
+  EXPECT_NE(claimed->body.find("Claimed by <code>account:abcdef…uvwxyz</code>"), std::string::npos);
+}
+
+TEST(NodeHomePageTest, AnAccountIsShownByItsStartAndEnd) {
+  EXPECT_EQ(NodeHomePage::ShortAccount("account:abcdefghijklmnopqrstuvwxyz"), "account:abcdef…uvwxyz");
+  EXPECT_EQ(NodeHomePage::ShortAccount("abcdefghijklmnopqrstuvwxyz"), "account:abcdef…uvwxyz");
+  EXPECT_EQ(NodeHomePage::ShortAccount("account:short"), "account:short") << "short ids whole";
+}
+
 } // namespace
 } // namespace pp::node

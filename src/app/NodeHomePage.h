@@ -77,6 +77,17 @@ public:
    */
   void SetBridgeSuspected(bool suspected);
 
+  using TextFn = std::function<std::optional<std::string>()>;
+  /**
+   * The claim (HN005; pp-specs contracts/relay/CLAIM.md), shown while the node runs: `code`, the claim code while it can
+   * be claimed (its secret made or renewed as it is asked); `owner`, the owning account once claimed, shown by the start
+   * and end of its id, with no secret.
+   */
+  void SetClaim(TextFn code, TextFn owner);
+
+  /** `account:` and the start and end of the id, as the app shows an account to compare (`account:abcdef…uvwxyz`). */
+  static std::string ShortAccount(const std::string& account_id);
+
   const std::string& Token() const { return token_; }
 
   /** Loopback, RFC 1918, link-local or IPv6 unique-local (an IPv4-mapped IPv6 address as its IPv4 one). */
@@ -107,6 +118,8 @@ private:
   bool private_only_ = false;
   bool bridge_suspected_ = false;
   std::function<std::string()> reach_;
+  TextFn claim_code_;
+  TextFn owner_;
   std::mutex mutex_;
   std::condition_variable changed_;
   State state_ = State::kStarting;

@@ -1,8 +1,8 @@
 # A node at home — current state
 
 **2026-12-16:** hn1 (packages) built. The claim's contract is accepted (pp-specs `contracts/relay/CLAIM.md`, and
-`relays` in `LINK.md`; Hongwei, 2026-12-16); pp-cpp-core's codec and client for it come in a core minor. hn2 is in
-progress. The first loop carries messages through the node, calls as today.
+`relays` in `LINK.md`; Hongwei, 2026-12-16); pp-cpp-core v7.2.0 has its codec and client. hn2 is in
+progress (steps 1–5 built). The first loop carries messages through the node, calls as today.
 
 **hn2, step by step** (one pull request, a commit per step):
 
@@ -38,6 +38,15 @@ progress. The first loop carries messages through the node, calls as today.
    `forward_unverified`).
 5. **The claim (after the core minor).** The claim code on the page, the secret's life (once, 30 minutes, memory
    only), `claim_request` and `claim`, and the page showing the owner afterwards.
+   *Done:* `src/relay/RelayClaim.h`. While the relay role runs without a certificate, the relay answers
+   `claim_request` (its request card, as `pp-node operator request` writes it) and the signed `claim` (CLAIM.md's
+   domain, for the node's PeerId): unclaimed, then the secret (compared in constant time), then a
+   certificate that reads, names this relay's signing key and names the claiming account as its owner. It installs
+   the certificate, spends the secret and answers the relay id and the node's link; `relay_identity` shows the new
+   certificate at once, and the node restarts its services to serve as that relay. Refusals: `already_claimed`,
+   `invalid_claim_secret`, `invalid_claim_certificate`, and `busy` past 30 claim calls a minute. The running page
+   shows the claim code (renewed when the page is opened past its 30 minutes) or, once claimed, the owner as
+   `account:abcdef…uvwxyz`. The code is text until the QR library is in a third-party release.
 
 What exists that the phases build on:
 

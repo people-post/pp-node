@@ -2,6 +2,7 @@ include(PpCoreTesting)
 
 add_executable(pp_node_relay_test
   relay_calls_test.cpp
+  relay_claim_test.cpp
   relay_endpoint_test.cpp
   relay_identity_test.cpp
   relay_operator_test.cpp

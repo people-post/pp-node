@@ -49,6 +49,7 @@
 #include <atomic>
 #include <chrono>
 #include <csignal>
+#include <mutex>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -284,6 +285,12 @@ public:
     pp::node::relay::RelayService::Options relay_options;
     relay_options.work_dir = boot.profile_data_dir + "/relay";
     relay_options.settings = *settings;
+    // Its own key, typed: a relay with no certificate can be claimed by its owner's app (CLAIM.md; home-node HN005).
+    if (const auto key = boot.identity->GetDeviceMlDsaPublicKey()) {
+      if (auto typed = pp::node::TypedSigningPublicKey(*key)) {
+        relay_options.transport_typed = std::move(*typed);
+      }
+    }
     if (auto ok = relay_.Start(*boot.mesh, std::move(relay_options)); !ok) {
       return ok;
     }
@@ -300,7 +307,8 @@ public:
                          "receipts (registration answers as before)";
         }
       } else {
-        log.warning << "relay: no certificate, so clients cannot pin it yet (pp-node operator --help)";
+        log.warning << "relay: no certificate, so clients cannot pin it yet: claim it from the app with the code on "
+                       "the home page (first-run mode), or see pp-node operator --help";
       }
     }
 #endif
@@ -350,6 +358,42 @@ public:
     }
 #endif
     return std::nullopt;
+  }
+
+  /**
+   * A claim took (CLAIM.md; its certificate is installed): the services start again, so the relay serves as the claimed
+   * relay (its owner, its registrations) and the mailbox with it. True when it did.
+   */
+  pp::node::Roe<bool> RestartIfClaimed(pp::node::NodeBootstrapResult& boot) {
+#if defined(PP_NODE_HAS_RELAY)
+    if (relay_.TakeClaimed()) {
+      Stop();
+      if (auto started = Start(boot); !started) {
+        return started.error();
+      }
+      return true;
+    }
+#endif
+    (void)boot;
+    return false;
+  }
+
+  /** The claim code while the relay can be claimed (home-node HN005); none otherwise, or in a build without it. */
+  std::optional<std::string> ClaimCode() {
+#if defined(PP_NODE_HAS_RELAY)
+    return relay_.ClaimCode();
+#else
+    return std::nullopt;
+#endif
+  }
+
+  /** The relay's owner (its certificate's), when it has one. */
+  std::optional<std::string> Owner() const {
+#if defined(PP_NODE_HAS_RELAY)
+    return relay_.Owner();
+#else
+    return std::nullopt;
+#endif
   }
 
   /** Before the mesh stops. */
@@ -940,6 +984,8 @@ int main(int argc, char** argv) {
   }
 
   NodeServicesSlot node_services;
+  // The home page reads the claim from the services on its own thread, while this loop may restart them after a claim.
+  std::mutex services_mu;
   if (auto started = node_services.Start(*boot); !started) {
     root.error << "node service failed to start: " << started.error().message;
     ledger.Stop();
@@ -947,6 +993,17 @@ int main(int argc, char** argv) {
     node_metrics.Reset();
     ShutdownNode(*boot);
     return 1;
+  }
+  if (first_run) {
+    home_page.SetClaim(
+        [&]() {
+          const std::lock_guard<std::mutex> lock(services_mu);
+          return node_services.ClaimCode();
+        },
+        [&]() {
+          const std::lock_guard<std::mutex> lock(services_mu);
+          return node_services.Owner();
+        });
   }
 
   auto schedule_probe = [&]() { boot->mesh->StartReachabilityProbe(/*try_upnp_first=*/false); };
@@ -986,6 +1043,18 @@ int main(int argc, char** argv) {
       root.error << "node service ended: " << *failed;
       exit_code = 1;
       break;
+    }
+    pp::node::Roe<bool> restarted = false;
+    {
+      const std::lock_guard<std::mutex> lock(services_mu);
+      restarted = node_services.RestartIfClaimed(*boot);
+    }
+    if (!restarted) {
+      root.error << "node services failed to start again after the claim: " << restarted.error().message;
+      exit_code = 1;
+      break;
+    } else if (*restarted) {
+      root.info << "claimed: the relay now serves as " << node_services.Owner().value_or("?") << "'s";
     }
     const auto now = std::chrono::steady_clock::now();
     if (now - last_probe > std::chrono::seconds(60)) {
@@ -1028,8 +1097,11 @@ int main(int argc, char** argv) {
   if (heartbeat && relay_calls_allowed) {
     heartbeat->SendFinal(); // before the mesh stops; bounded by a short timeout
   }
-  node_services.Stop(); // before the mesh stops, like the ledger role
-  ledger.Stop();        // its protocols withdrawn, its thread joined — before the mesh stops
+  {
+    const std::lock_guard<std::mutex> lock(services_mu);
+    node_services.Stop(); // before the mesh stops, like the ledger role
+  }
+  ledger.Stop(); // its protocols withdrawn, its thread joined — before the mesh stops
   status_http.Stop();
   node_metrics.Reset();
   ShutdownNode(*boot);

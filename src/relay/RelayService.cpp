@@ -1,5 +1,6 @@
 #include "node/relay/RelayService.h"
 
+#include "relay/RelayClaim.h"
 #include "relay/RelayIdentity.h"
 #include "relay/RelayOperator.h"
 
@@ -40,7 +41,22 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
     }
     certificate_ = std::move(certificate.value());
   }
-  calls_.Add("relay_identity", [certificate = certificate_](const std::string&, const Object&) {
+  // No certificate yet: the node can be claimed (CLAIM.md), and relay_identity shows a claim's certificate at once,
+  // before the restart that serves it (an app whose claim answer was lost asks it).
+  if (!certificate_ && !options.transport_typed.empty()) {
+    claim_ = std::make_shared<RelayClaim>(options.clock);
+    AddClaimCalls(calls_, claim_,
+                  RelayClaimContext{.work_dir = options.work_dir,
+                                    .peer_id = local_peer_id,
+                                    .transport_typed = options.transport_typed,
+                                    .addrs = [&mesh]() { return mesh.AdvertisedAddresses(); },
+                                    .clock = options.clock});
+  }
+  calls_.Add("relay_identity", [certificate = certificate_, claim = claim_](const std::string&, const Object&) {
+    if (!certificate && claim) {
+      const auto claimed = claim->Certificate();
+      return RelayIdentityAnswer(claimed.get());
+    }
     return RelayIdentityAnswer(certificate.get());
   });
   owner_ = certificate_ ? RelayCertificateOwner(*certificate_) : std::nullopt;
@@ -108,12 +124,28 @@ void RelayService::Stop() {
   owner_.reset();
   audience_.clear();
   certificate_.reset();
+  claim_.reset(); // a claim secret lives until the node stops
   calls_ = RelayCallRouter{};
   mesh_ = nullptr;
 }
 
 std::optional<std::string> RelayService::Failure() const {
   return std::nullopt;
+}
+
+std::optional<std::string> RelayService::ClaimCode(const core::RelayLinkForm form) {
+  if (!started_ || !claim_ || !mesh_) {
+    return std::nullopt;
+  }
+  return RelayClaimCode(*claim_, audience_, mesh_->AdvertisedAddresses(), form);
+}
+
+int64_t RelayService::ClaimCodeEnds() const {
+  return claim_ ? claim_->SecretEnds() : 0;
+}
+
+bool RelayService::TakeClaimed() {
+  return claim_ && claim_->TakeClaimed();
 }
 
 } // namespace pp::node::relay

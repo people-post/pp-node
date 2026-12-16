@@ -259,6 +259,20 @@ std::optional<StatusHttpResponse> NodeHomePage::Handle(const StatusHttpRequest& 
                                      : "<p>Not reachable from the internet yet (" + Html(reach) +
                                            "). It still works for devices on this home network.</p>";
       }
+      const std::optional<std::string> owner = owner_ ? owner_() : std::nullopt;
+      if (owner && !owner->empty()) {
+        body +=
+            "<p>Claimed by <code>" + Html(ShortAccount(*owner)) +
+            "</code>. Compare it with the account your app shows. Not yours? Reset the node (a file named "
+            "<code>pp-node-reset</code> on the box, or <code>pp-node operator reset</code>) and claim it again.</p>";
+      } else if (const std::optional<std::string> code = claim_code_ ? claim_code_() : std::nullopt) {
+        body +=
+            "<h2>Make it yours</h2><p>Give this claim code to the app on your phone (add your own node, then "
+            "paste it). It works once, for 30 minutes; after that this page shows a new one. Whoever has the "
+            "code first can claim the node, so keep it to yourself.</p><textarea readonly rows=\"5\" "
+            "style=\"width:100%;font-family:monospace\" onfocus=\"this.select()\">" +
+            Html(*code) + "</textarea>";
+      }
       return HtmlResponse(200, "This node is running", body + PinPlaceParagraph(place_));
     }
     case State::kStarting:
@@ -378,6 +392,21 @@ void NodeHomePage::SetRunning(std::string peer_id, KeptPinPlace place, std::func
   peer_id_ = std::move(peer_id);
   place_ = std::move(place);
   reach_ = std::move(reach);
+}
+
+void NodeHomePage::SetClaim(TextFn code, TextFn owner) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  claim_code_ = std::move(code);
+  owner_ = std::move(owner);
+}
+
+std::string NodeHomePage::ShortAccount(const std::string& account_id) {
+  constexpr std::string_view kPrefix = "account:";
+  const std::string id = account_id.rfind(kPrefix, 0) == 0 ? account_id.substr(kPrefix.size()) : account_id;
+  if (id.size() <= 14) {
+    return std::string(kPrefix) + id;
+  }
+  return std::string(kPrefix) + id.substr(0, 6) + "\u2026" + id.substr(id.size() - 6);
 }
 
 void NodeHomePage::SetBridgeSuspected(bool suspected) {
