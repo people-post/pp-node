@@ -10,6 +10,9 @@ include(PpNodeNoUiDeps)
 # The status server's HTTP: pp-cpp-core's pp::http alone (its cmake/PpCoreHttp.cmake, from core's files at the pin;
 # pp-specs cpp-source-layout CS020), plain HTTP.
 include(PpCoreHttp)
+# The home page's claim code as a QR (pp-cpp-third-party's qrcodegen).
+include(PpThirdParty)
+pp_node_third_party(qrcodegen)
 
 # The node app's sources but main: both editions link them (projects/node-relay NR001).
 add_library(pp_app_node STATIC
@@ -52,6 +55,7 @@ target_link_libraries(pp_app_node PUBLIC
   CURL::libcurl
 PRIVATE
   pp::http
+  qrcodegen
 )
 pp_core_apply_warnings(pp_app_node)
 
@@ -111,6 +115,7 @@ NodeServiceAsks.cpp
     pp_core_net
     pp_core_sockets
     pp::http
+    qrcodegen
     Threads::Threads
   )
   pp_core_apply_warnings(pp_node_test)

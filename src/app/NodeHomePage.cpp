@@ -2,6 +2,8 @@
 
 #include "common/Utilities.h"
 
+#include <qrcodegen.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <cstring>
@@ -270,13 +272,17 @@ std::optional<StatusHttpResponse> NodeHomePage::Handle(const StatusHttpRequest& 
             "<p>Claimed by <code>" + Html(ShortAccount(*owner)) +
             "</code>. Compare it with the account your app shows. Not yours? Reset the node (a file named "
             "<code>pp-node-reset</code> on the box, or <code>pp-node operator reset</code>) and claim it again.</p>";
-      } else if (const std::optional<std::string> code = claim_code_ ? claim_code_() : std::nullopt) {
-        body +=
-            "<h2>Make it yours</h2><p>Give this claim code to the app on your phone (add your own node, then "
-            "paste it). It works once, for 30 minutes; after that this page shows a new one. Whoever has the "
-            "code first can claim the node, so keep it to yourself.</p><textarea readonly rows=\"5\" "
-            "style=\"width:100%;font-family:monospace\" onfocus=\"this.select()\">" +
-            Html(*code) + "</textarea>";
+      } else if (const std::optional<ClaimCodes> code = claim_code_ ? claim_code_() : std::nullopt) {
+        const std::string qr = code->qr.empty() ? std::string() : QrSvg(code->qr);
+        body += std::string("<h2>Make it yours</h2><p>") +
+                (qr.empty() ? "Give this claim code to the app on your phone (add your own node, then paste it)."
+                            : "Scan this with the app on your phone (add your own node), or copy the code below.") +
+                " It works once, for 30 minutes; after that this page shows a new one. Whoever has the code first "
+                "can claim the node, so keep it to yourself.</p>" +
+                qr +
+                "<textarea readonly rows=\"5\" style=\"width:100%;font-family:monospace\" "
+                "onfocus=\"this.select()\">" +
+                Html(code->text) + "</textarea>";
       }
       return HtmlResponse(200, "This node is running", body + PinPlaceParagraph(place_));
     }
@@ -399,10 +405,34 @@ void NodeHomePage::SetRunning(std::string peer_id, KeptPinPlace place, std::func
   reach_ = std::move(reach);
 }
 
-void NodeHomePage::SetClaim(TextFn code, TextFn owner) {
+void NodeHomePage::SetClaim(ClaimFn code, TextFn owner) {
   std::lock_guard<std::mutex> lock(mutex_);
   claim_code_ = std::move(code);
   owner_ = std::move(owner);
+}
+
+std::string NodeHomePage::QrSvg(const std::string& text) {
+  std::optional<qrcodegen::QrCode> qr;
+  try {
+    qr = qrcodegen::QrCode::encodeText(text.c_str(), qrcodegen::QrCode::Ecc::LOW);
+  } catch (const std::exception&) {
+    return {}; // too long for a QR code
+  }
+  constexpr int kBorder = 4;
+  const int size = qr->getSize();
+  const std::string side = std::to_string(size + 2 * kBorder);
+  std::string path;
+  for (int y = 0; y < size; ++y) {
+    for (int x = 0; x < size; ++x) {
+      if (qr->getModule(x, y)) {
+        path += "M" + std::to_string(x + kBorder) + "," + std::to_string(y + kBorder) + "h1v1h-1z";
+      }
+    }
+  }
+  return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " + side + " " + side +
+         "\" width=\"288\" height=\"288\" shape-rendering=\"crispEdges\" role=\"img\" aria-label=\"The claim code "
+         "as a QR code\"><rect width=\"100%\" height=\"100%\" fill=\"#fff\"/><path d=\"" +
+         path + "\" fill=\"#000\"/></svg>";
 }
 
 std::string NodeHomePage::ShortAccount(const std::string& account_id) {

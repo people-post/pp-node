@@ -379,9 +379,14 @@ public:
   }
 
   /** The claim code while the relay can be claimed (home-node HN005); none otherwise, or in a build without it. */
-  std::optional<std::string> ClaimCode() {
+  /** The claim code in both forms while the relay can be claimed (CLAIM.md). */
+  std::optional<pp::node::NodeHomePage::ClaimCodes> ClaimCodes() {
 #if defined(PP_NODE_HAS_RELAY)
-    return relay_.ClaimCode();
+    auto text = relay_.ClaimCode(pp::core::RelayLinkForm::kText);
+    if (!text) {
+      return std::nullopt;
+    }
+    return pp::node::NodeHomePage::ClaimCodes{*text, relay_.ClaimCode(pp::core::RelayLinkForm::kQr).value_or("")};
 #else
     return std::nullopt;
 #endif
@@ -1001,7 +1006,7 @@ int main(int argc, char** argv) {
     home_page.SetClaim(
         [&]() {
           const std::lock_guard<std::mutex> lock(services_mu);
-          return node_services.ClaimCode();
+          return node_services.ClaimCodes();
         },
         [&]() {
           const std::lock_guard<std::mutex> lock(services_mu);

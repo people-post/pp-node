@@ -3,6 +3,7 @@
 #
 #   pp_node_third_party(sqlite)       # SQLite::SQLite3: the relay's and the mailbox's store
 #   pp_node_third_party(googletest)   # GTest::gtest, GTest::gtest_main: only with the tests on (CS014)
+#   pp_node_third_party(qrcodegen)    # qrcodegen: the home page's claim code as a QR (v1.2.0 or later)
 #
 # Each is that repository's own module for it (cmake/PpThirdParty<Name>.cmake there, v1.1.0 or later), included alone
 # from a files-only pin, the way its docs/BUILD.md gives: a build without tests has no googletest. A module adds its
@@ -17,8 +18,11 @@ function(pp_node_third_party library)
   elseif(library STREQUAL "googletest")
     set(_module PpThirdPartyGoogletest)
     set(_targets GTest::gtest)
+  elseif(library STREQUAL "qrcodegen")
+    set(_module PpThirdPartyQrcodegen)
+    set(_targets qrcodegen)
   else()
-    message(FATAL_ERROR "pp_node_third_party: no library '${library}' (sqlite, googletest)")
+    message(FATAL_ERROR "pp_node_third_party: no library '${library}' (sqlite, googletest, qrcodegen)")
   endif()
   foreach(_target IN LISTS _targets)
     if(TARGET ${_target})

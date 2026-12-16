@@ -1,6 +1,7 @@
 #include "app/NodeHomePage.h"
 
 #include <gtest/gtest.h>
+#include <qrcodegen.hpp>
 
 #include <atomic>
 #include <chrono>
@@ -226,17 +227,47 @@ TEST(NodeHomePageTest, ARunningNodeShowsItsClaimCodeThenItsOwner) {
   page.SetRunning("QmPeer", KeptPinPlace{});
   EXPECT_EQ(page.Handle(Get())->body.find("Make it yours"), std::string::npos) << "no claim wired: no section";
 
-  std::optional<std::string> code = "pp-node-claim-v1:<code>";
+  std::optional<NodeHomePage::ClaimCodes> code = NodeHomePage::ClaimCodes{"pp-node-claim-v1:<code>", ""};
   std::optional<std::string> owner;
   page.SetClaim([&code] { return code; }, [&owner] { return owner; });
   const auto unclaimed = page.Handle(Get());
   EXPECT_NE(unclaimed->body.find("Make it yours"), std::string::npos);
   EXPECT_NE(unclaimed->body.find("pp-node-claim-v1:&lt;code&gt;"), std::string::npos) << "escaped";
+  EXPECT_EQ(unclaimed->body.find("<svg"), std::string::npos) << "no QR form: no QR";
+
+  code->qr = "pp-node-claim-v1:qr";
+  const auto scan = page.Handle(Get());
+  EXPECT_NE(scan->body.find("<svg"), std::string::npos);
+  EXPECT_NE(scan->body.find("Scan this"), std::string::npos);
+  EXPECT_NE(scan->body.find("pp-node-claim-v1:&lt;code&gt;"), std::string::npos) << "the text form beside it";
 
   owner = "account:abcdefghijklmnopqrstuvwxyz";
   const auto claimed = page.Handle(Get());
   EXPECT_EQ(claimed->body.find("pp-node-claim-v1"), std::string::npos) << "no code once claimed";
   EXPECT_NE(claimed->body.find("Claimed by <code>account:abcdef…uvwxyz</code>"), std::string::npos);
+}
+
+// The QR is the code's modules, one square each, inside a 4-module border; none for text past a QR's capacity.
+TEST(NodeHomePageTest, AQrCodeDrawsEachDarkModule) {
+  const std::string text = "pp-node-claim-v1:eyJwZWVyX2lkIjoiUW1kN3hrNkNvRXl1NG9mREV3djV9";
+  const auto qr = qrcodegen::QrCode::encodeText(text.c_str(), qrcodegen::QrCode::Ecc::LOW);
+  size_t dark = 0;
+  for (int y = 0; y < qr.getSize(); ++y) {
+    for (int x = 0; x < qr.getSize(); ++x) {
+      dark += qr.getModule(x, y) ? 1 : 0;
+    }
+  }
+  const std::string svg = NodeHomePage::QrSvg(text);
+  const std::string side = std::to_string(qr.getSize() + 8);
+  EXPECT_NE(svg.find("viewBox=\"0 0 " + side + " " + side + "\""), std::string::npos);
+  size_t squares = 0;
+  for (size_t at = svg.find("h1v1h-1z"); at != std::string::npos; at = svg.find("h1v1h-1z", at + 1)) {
+    ++squares;
+  }
+  EXPECT_EQ(squares, dark);
+  EXPECT_EQ(svg.find("M0,0"), std::string::npos) << "the border stays light";
+
+  EXPECT_EQ(NodeHomePage::QrSvg(std::string(4000, 'a')), "") << "past a QR's capacity";
 }
 
 TEST(NodeHomePageTest, AnAccountIsShownByItsStartAndEnd) {
