@@ -156,6 +156,19 @@ const std::map<std::string, SignedCallSpec, std::less<>>& Specs() {
                          }
                          return BuildRelayReceiptRenewSignBytes(audience, Text(body, "account_id"), *ts, ext);
                        }};
+    // A person's app claims a new node (CLAIM.md § claim): account_id, its typed key, the claim secret, the
+    // certificate, i64 timestamp. The caller's key is the body's own, checked against account_id (RelayClaim).
+    specs["claim"] = SignedCallSpec{
+        .domain = kRelayClaimDomain,
+        .caller_key = "account_id",
+        .bytes = [](const Object& body, const std::string& audience, const pp::ExtArea& ext) {
+          const auto ts = Timestamp(body);
+          if (!ts || !Has(body, {"account_id", "public_key_b64", "secret", "certificate_b64"})) {
+            return core::ByteVector{};
+          }
+          return BuildRelayClaimSignBytes(audience, Text(body, "account_id"), Text(body, "public_key_b64"),
+                                          Text(body, "secret"), Text(body, "certificate_b64"), *ts, ext);
+        }};
     specs["device_register"] = Device("push_token", &BuildRelayApiDeviceRegisterSignBytes);
     specs["device_unregister"] = Device("binding_id", &BuildRelayApiDeviceUnregisterSignBytes);
     return specs;

@@ -1,7 +1,7 @@
 #!/bin/sh
 # @NAME@ postinst (written by scripts/platform/pp_node_package_linux.sh package; @NAME@ is the edition).
 # The node's user and data folder, the UDP buffer limits, and a restart of a running node on upgrade. A new install
-# is not started: the PIN is the owner's to set first (docs/RELEASE.md § Debian package).
+# starts in first-run mode: its page asks for the PIN (docs/RELEASE.md § Debian package).
 set -e
 
 if [ "$1" = configure ]; then
@@ -17,8 +17,10 @@ if [ "$1" = configure ]; then
     if [ -n "$2" ]; then
       systemctl try-restart @NAME@.service || true
     else
-      echo "@NAME@ is installed, not started. Set its PIN (systemctl edit @NAME@: [Service] Environment=PP_PIN=...),"
-      echo "then: systemctl enable --now @NAME@"
+      systemctl enable --now @NAME@.service || true
+      echo "@NAME@ is running. Set its PIN on its page from a device on the home network:"
+      echo "  http://$(hostname).local:18518/  (or this box's address)"
+      echo "A server: systemctl edit @NAME@ ([Service] Environment=PP_PIN=...), then systemctl restart @NAME@."
     fi
   fi
 fi

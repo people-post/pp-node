@@ -8,6 +8,8 @@
 #include "app/NodeMeshPublish.h"
 #include "app/NodeUpgradeNotice.h"
 #include "app/StatusHttpProtocol.h"
+#include "app/NodeHomePage.h"
+#include "app/NodeKeptPin.h"
 #include "app/StatusHttpServer.h"
 
 #include "core/crypto/ProfileSecretsEngine.h"
@@ -47,6 +49,7 @@
 #include <atomic>
 #include <chrono>
 #include <csignal>
+#include <mutex>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -138,7 +141,9 @@ void PrintUsage(const char* argv0) {
             << "                       Empty string disables. Env: PP_NODE_STATUS_ADDR\n"
             << "  --status-token <tok>  Optional Bearer token for /healthz, /status and /metrics.\n"
             << "                       Env: PP_NODE_STATUS_TOKEN\n"
-            << "  --pin <pin>           Profile PIN (or PP_PIN) — required\n"
+            << "  --pin <pin>           Profile PIN (or PP_PIN, or the kept PIN file) — required\n"
+            << "  --first-run           Without a PIN, ask for it on the home page (the status server)\n"
+            << "                        and keep it (or PP_NODE_FIRST_RUN=1; projects/home-node)\n"
             << "  --ledger-role <role>  Run a pp-ledger relay or miner on this node's mesh (relay|miner;\n"
             << "                        or PP_NODE_LEDGER_ROLE)\n"
             << "  --ledger-dir <path>   Its work directory: config.json, keys, data (or PP_NODE_LEDGER_DIR;\n"
@@ -280,6 +285,12 @@ public:
     pp::node::relay::RelayService::Options relay_options;
     relay_options.work_dir = boot.profile_data_dir + "/relay";
     relay_options.settings = *settings;
+    // Its own key, typed: a relay with no certificate can be claimed by its owner's app (CLAIM.md; home-node HN005).
+    if (const auto key = boot.identity->GetDeviceMlDsaPublicKey()) {
+      if (auto typed = pp::node::TypedSigningPublicKey(*key)) {
+        relay_options.transport_typed = std::move(*typed);
+      }
+    }
     if (auto ok = relay_.Start(*boot.mesh, std::move(relay_options)); !ok) {
       return ok;
     }
@@ -296,7 +307,8 @@ public:
                          "receipts (registration answers as before)";
         }
       } else {
-        log.warning << "relay: no certificate, so clients cannot pin it yet (pp-node operator --help)";
+        log.warning << "relay: no certificate, so clients cannot pin it yet: claim it from the app with the code on "
+                       "the home page (first-run mode), or see pp-node operator --help";
       }
     }
 #endif
@@ -346,6 +358,42 @@ public:
     }
 #endif
     return std::nullopt;
+  }
+
+  /**
+   * A claim took (CLAIM.md; its certificate is installed): the services start again, so the relay serves as the claimed
+   * relay (its owner, its registrations) and the mailbox with it. True when it did.
+   */
+  pp::node::Roe<bool> RestartIfClaimed(pp::node::NodeBootstrapResult& boot) {
+#if defined(PP_NODE_HAS_RELAY)
+    if (relay_.TakeClaimed()) {
+      Stop();
+      if (auto started = Start(boot); !started) {
+        return started.error();
+      }
+      return true;
+    }
+#endif
+    (void)boot;
+    return false;
+  }
+
+  /** The claim code while the relay can be claimed (home-node HN005); none otherwise, or in a build without it. */
+  std::optional<std::string> ClaimCode() {
+#if defined(PP_NODE_HAS_RELAY)
+    return relay_.ClaimCode();
+#else
+    return std::nullopt;
+#endif
+  }
+
+  /** The relay's owner (its certificate's), when it has one. */
+  std::optional<std::string> Owner() const {
+#if defined(PP_NODE_HAS_RELAY)
+    return relay_.Owner();
+#else
+    return std::nullopt;
+#endif
   }
 
   /** Before the mesh stops. */
@@ -575,6 +623,10 @@ pp::node::StatusHttpSnapshot MakeSnapshot(pp::node::NodeBootstrapResult& boot) {
   return snap;
 }
 
+constexpr char kOperatorResetUsage[] =
+    "\n  operator reset   With the node stopped: move its data and kept PIN aside into <data dir>/reset-<time>/;\n"
+    "                   it starts as a new node (projects/home-node HN003). Any build; no PIN.\n";
+
 /**
  * `pp-node operator …` (projects/node-relay NR012): certify this relay from the shell. The node's own options
  * (`--config`, `--profile`, `--pin`) open its profile as for a start, with the node stopped (the data folder's lock
@@ -595,14 +647,30 @@ int RunOperator(int argc, char** argv) {
 #if defined(PP_NODE_HAS_RELAY)
       std::cout << pp::node::relay::OperatorUsage();
 #endif
+      std::cout << kOperatorResetUsage;
       return 0;
     } else {
       args.emplace_back(argv[i]);
     }
   }
+  if (args.size() == 1 && args[0] == "reset") {
+    pp::node::NodeBootstrapOptions options;
+    options.argc = argc;
+    options.argv = argv;
+    options.profile_override = profile_override;
+    auto aside = pp::node::ResetPpNodeData(options);
+    if (!aside) {
+      std::cerr << "pp-node operator reset: " << aside.error().message << "\n";
+      return 1;
+    }
+    std::cout << "The node's data and kept PIN are now in " << *aside
+              << " (kept, not deleted).\nAt its next start it is a new node: a new identity and link, its PIN asked "
+                 "again (first-run mode) or given as before.\n";
+    return 0;
+  }
 #if defined(PP_NODE_HAS_RELAY)
   if (args.empty()) {
-    std::cerr << pp::node::relay::OperatorUsage();
+    std::cerr << pp::node::relay::OperatorUsage() << kOperatorResetUsage;
     return 2;
   }
   pp::node::NodeBootstrapOptions options;
@@ -633,8 +701,7 @@ int RunOperator(int argc, char** argv) {
   node.advertise_addrs = opened->config.mesh.advertise_multiaddrs;
   return pp::node::relay::RunOperatorCommand(args, node, std::cout, std::cerr);
 #else
-  (void)args;
-  std::cerr << "pp-node operator: this build has no relay role (pp-node-plus has it)\n";
+  std::cerr << "pp-node operator: this build has no relay role (pp-node-plus has it)\n" << kOperatorResetUsage;
   return 2;
 #endif
 }
@@ -653,6 +720,7 @@ int main(int argc, char** argv) {
   // Env defaults; CLI overwrites below (CLI → env → file).
   std::string profile_override = EnvOrEmpty("PP_NODE_PROFILE");
   bool print_status = false;
+  bool first_run = pp::node::ParsePpNodeBoolEnv(EnvOrEmpty("PP_NODE_FIRST_RUN")).value_or(false);
   std::string status_addr_spec =
       std::string(pp::node::kDefaultStatusHttpBindHost) + ":" + std::to_string(pp::node::kDefaultStatusHttpBindPort);
   if (const char* env_addr = std::getenv("PP_NODE_STATUS_ADDR")) {
@@ -672,6 +740,8 @@ int main(int argc, char** argv) {
       debug_mode = true;
     } else if (std::strcmp(argv[i], "--status") == 0) {
       print_status = true;
+    } else if (std::strcmp(argv[i], "--first-run") == 0) {
+      first_run = true;
     } else if (std::strcmp(argv[i], "--status-addr") == 0 && i + 1 < argc) {
       status_addr_spec = argv[++i];
     } else if (std::strcmp(argv[i], "--status-token") == 0 && i + 1 < argc) {
@@ -726,10 +796,73 @@ int main(int argc, char** argv) {
   options.pin = pin;
   options.profile_override = profile_override;
 
+  // First-run mode (projects/home-node HN003): with no PIN given or kept, the status server serves the home page while
+  // the start waits for a PIN; then it stops, and starts again below with the node's status behind the same page.
+  pp::node::StatusHttpServer status_http;
+  // A home node's status port without a token answers home clients only, its status routes too.
+  pp::node::NodeHomePage home_page({}, {}, first_run && status_token.empty());
+  const auto page = [&home_page](const pp::node::StatusHttpRequest& request) { return home_page.Handle(request); };
+  if (first_run) {
+    if (pp::node::NodeHomePage::BridgeSuspected(pp::node::NodeHomePage::InContainer(),
+                                                pp::node::NodeHomePage::OwnIpv4Addresses())) {
+      // A heuristic (projects/home-node HN003's detail): there the router and the home network are hidden from it.
+      root.warning << "this container seems to be on a bridge network: give it the host's network (Docker: "
+                      "network_mode: host); its page refuses clients from container networks";
+      home_page.SetBridgeSuspected(true);
+    }
+    const auto bind = pp::node::ParseStatusHttpBind(status_addr_spec);
+    if (!bind) {
+      root.error << "--first-run needs the status server: set --status-addr (e.g. 0.0.0.0:18518)";
+      return 2;
+    }
+    options.ask_pin =
+        [&](bool new_pin, const pp::node::KeptPinPlace& place,
+            const pp::node::NodeBootstrapOptions::TryPinFn& try_pin) -> pp::node::Roe<pp::node::SecretText> {
+      pp::node::StatusHttpAuthConfig auth;
+      auth.bearer_token = status_token;
+      if (auto started = status_http.Start(
+              *bind, std::move(auth), [] { return pp::node::StatusHttpSnapshot{}; }, {}, page);
+          !started) {
+        return started.error();
+      }
+      root.info << "first-run mode: " << (new_pin ? "set" : "enter") << " the node's PIN on its page, http://"
+                << status_http.BoundEndpoint() << "/ (by the box's address or .local name on the home network)";
+      if (pp::node::IsLoopbackStatusBindHost(bind->host)) {
+        root.warning << "first-run page on loopback only: set --status-addr 0.0.0.0:18518 to reach it from the home "
+                        "network";
+      }
+      auto asked = home_page.AskPin(new_pin, place, try_pin, [] { return g_stop.load(); });
+      status_http.Stop();
+      if (asked) {
+        root.info << "first-run mode: PIN set and kept at " << place.path;
+      }
+      return asked;
+    };
+  }
+
   auto boot = pp::node::BootstrapPpNode(options);
   if (!boot) {
+    if (g_stop.load()) {
+      root.info << "pp-node stopped: " << boot.error().message;
+      return 0;
+    }
     root.error << "pp-node bootstrap failed: " << boot.error().message;
     return 1;
+  }
+  if (first_run) {
+    pp::node::NodeBootstrapResult* booted = &(*boot);
+    home_page.SetRunning(
+        MakeSnapshot(*boot).peer_id,
+        boot->pin_file.empty()
+            ? pp::node::KeptPinPlace{}
+            : pp::node::KeptPinPlace{boot->pin_file, pp::node::KeptPinInsideDataDir(boot->pin_file, boot->data_dir)},
+        [booted]() -> pp::node::NodeHomePage::Reach {
+          const auto reach = pp::node::TryParseObject(MakeSnapshot(*booted).reachability_json);
+          if (!reach) {
+            return {};
+          }
+          return {reach->getString("status").value_or(""), reach->getString("reason").value_or("")};
+        });
   }
 
   // A service this build lacks keeps its data and is not served; another build serves it again (NR001).
@@ -780,7 +913,6 @@ int main(int argc, char** argv) {
       !boot->config.registration.base_url.empty()) {
     heartbeat.emplace(MakeHeartbeatDeps(*boot, relay_audience));
   }
-  pp::node::StatusHttpServer status_http;
   if (auto bind = pp::node::ParseStatusHttpBind(status_addr_spec)) {
     pp::node::StatusHttpAuthConfig auth;
     auth.bearer_token = status_token;
@@ -832,7 +964,8 @@ int main(int argc, char** argv) {
       };
     }
     if (auto started = status_http.Start(
-            *bind, std::move(auth), [boot_ptr]() { return MakeSnapshot(*boot_ptr); }, std::move(actions));
+            *bind, std::move(auth), [boot_ptr]() { return MakeSnapshot(*boot_ptr); }, std::move(actions),
+            first_run ? pp::node::StatusHttpServer::PageFn(page) : pp::node::StatusHttpServer::PageFn{});
         !started) {
       root.error << "status HTTP failed: " << started.error().message;
       ShutdownNode(*boot);
@@ -854,6 +987,8 @@ int main(int argc, char** argv) {
   }
 
   NodeServicesSlot node_services;
+  // The home page reads the claim from the services on its own thread, while this loop may restart them after a claim.
+  std::mutex services_mu;
   if (auto started = node_services.Start(*boot); !started) {
     root.error << "node service failed to start: " << started.error().message;
     ledger.Stop();
@@ -861,6 +996,17 @@ int main(int argc, char** argv) {
     node_metrics.Reset();
     ShutdownNode(*boot);
     return 1;
+  }
+  if (first_run) {
+    home_page.SetClaim(
+        [&]() {
+          const std::lock_guard<std::mutex> lock(services_mu);
+          return node_services.ClaimCode();
+        },
+        [&]() {
+          const std::lock_guard<std::mutex> lock(services_mu);
+          return node_services.Owner();
+        });
   }
 
   auto schedule_probe = [&]() { boot->mesh->StartReachabilityProbe(/*try_upnp_first=*/false); };
@@ -900,6 +1046,18 @@ int main(int argc, char** argv) {
       root.error << "node service ended: " << *failed;
       exit_code = 1;
       break;
+    }
+    pp::node::Roe<bool> restarted = false;
+    {
+      const std::lock_guard<std::mutex> lock(services_mu);
+      restarted = node_services.RestartIfClaimed(*boot);
+    }
+    if (!restarted) {
+      root.error << "node services failed to start again after the claim: " << restarted.error().message;
+      exit_code = 1;
+      break;
+    } else if (*restarted) {
+      root.info << "claimed: the relay now serves as " << node_services.Owner().value_or("?") << "'s";
     }
     const auto now = std::chrono::steady_clock::now();
     if (now - last_probe > std::chrono::seconds(60)) {
@@ -942,8 +1100,11 @@ int main(int argc, char** argv) {
   if (heartbeat && relay_calls_allowed) {
     heartbeat->SendFinal(); // before the mesh stops; bounded by a short timeout
   }
-  node_services.Stop(); // before the mesh stops, like the ledger role
-  ledger.Stop();        // its protocols withdrawn, its thread joined — before the mesh stops
+  {
+    const std::lock_guard<std::mutex> lock(services_mu);
+    node_services.Stop(); // before the mesh stops, like the ledger role
+  }
+  ledger.Stop(); // its protocols withdrawn, its thread joined — before the mesh stops
   status_http.Stop();
   node_metrics.Reset();
   ShutdownNode(*boot);

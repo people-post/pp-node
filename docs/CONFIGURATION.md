@@ -11,6 +11,7 @@
 | Variable | Maps to | Notes |
 |----------|---------|--------|
 | `PP_PIN` | profile unlock | Required (or `--pin`). Secret — never bake into images. Was `PP_BROWSER_PIN`: still read, with a warning, for one release |
+| `PP_NODE_PIN_FILE` | the kept PIN file | Read when neither `--pin` nor `PP_PIN` is given. Unset: `<data dir>/pp-node-pin`. The file must be its owner's alone (mode 0600); one others can read, or an empty one, stops the start. The first-run page writes it (projects/home-node HN004); an operator who sets `PP_PIN` never needs it |
 | `PP_CONFIG` | config file path | Or `--config` (was `PP_BROWSER_CONFIG`: still read, with a warning, for one release). Without either, pp-node runs on defaults and these overlays — it never reads the desktop app's config file of the same user |
 | `PP_NODE_DATA_DIR` | `data_dir` | Volume mount path. Unset (and no `data_dir`): a `pp-node` folder beside the app's default data root, never the app's own |
 | `PP_NODE_AMP_UDP_PORT` | `mesh.amp_udp_port` | Org seed should pin **443** to match default ADP bootstrap |
@@ -37,6 +38,9 @@
 | `PP_NODE_PROFILE` | profile label | Or `--profile`. The node profile with that label, else a new one; a profile of the old layout keeps its old id as its label |
 | `PP_NODE_STATUS_ADDR` | status HTTP bind | Default `127.0.0.1:18518`; empty disables. Set `0.0.0.0:18518` (or a host IP) to expose for console/probes — ADDR alone is enough |
 | `PP_NODE_STATUS_TOKEN` | status Bearer token | Optional; when set, required for `/healthz`, `/status` and `/metrics` |
+| `PP_NODE_FIRST_RUN` | first-run mode | Or `--first-run`. With no PIN from `--pin`, `PP_PIN` or the kept PIN file, the start waits while the status server's home page (`/`) asks for one: twice for a new node, once for a node whose kept PIN was lost. The page keeps it (`PP_NODE_PIN_FILE`) and the start goes on. The page answers only clients on private addresses, for a Host that is an address, a one-label name, `.local`, `.lan` or `.home.arpa`, and takes only its own form (projects/home-node HN003). Without a status token, every route of the status server then answers home clients only. In a container whose only addresses are container-network ones, the page and the log say to give it the host's network. Off: no PIN fails the start, as a server wants. Needs a status bind; a home network needs `PP_NODE_STATUS_ADDR=0.0.0.0:18518`. The Debian unit and the home compose file turn it on; the image does not |
+| `PP_NODE_RESET` | the reset | Any value resets once (projects/home-node HN003): at that start the node moves its data and kept PIN aside into `<data dir>/reset-<UTC time>/` (kept, not deleted) and starts as a new node. The value applied is recorded, so a setting left on doesn't reset every restart; unset it, and a later value resets again. For a container screen; from a shell, `pp-node operator reset` with the node stopped |
+| `PP_NODE_RESET_FILE` | the reset file | A file there asks for the same reset at the next start, and is removed (the Pi image: its boot partition). Unset: `<data dir>/pp-node-reset` |
 | `PP_NODE_LOG_LEVEL` | log level | Or `--log-level`: `debug` \| `info` (default) \| `warning` \| `error`; `--debug` = `debug`. A server's log: unlike the desktop app's quiet default, startup, listen address, ledger role and shutdown show at `info` |
 | `PP_NODE_LEDGER_ROLE` | ledger role | Or `--ledger-role`: run a pp-ledger `relay` or `miner` on this node's mesh (one per node; a beacon runs standalone only). Unset: none |
 | `PP_NODE_RELAY_ENABLED` | `node.relay.enabled` | Same bool forms. The relay role of a build that has it (pp-node-plus): with it on, the node is a relay; default **off**. On in a build without it, the node refuses to start ([Node services](#pp-node-services-node)) |
@@ -67,7 +71,7 @@ The settings of a node's optional services, one section each (`node.<service>`; 
 | Key | Default | Bounds | What |
 |-----|---------|--------|------|
 | `node.relay.enabled` | `false` | | The relay role (pp-node-plus): with it on, the node is a relay that accounts register with. Off until enabled: a node never serves accounts unasked (NR007) |
-| `node.relay.certificate` | `<profile dir>/relay/relay.cert` when present | a file | The relay's certificate: version 2 with the Amp binding (pp-specs [`contracts/relay/CERTIFICATE_V2.md`](https://github.com/people-post/pp-specs/blob/main/contracts/relay/CERTIFICATE_V2.md)), standard base64, made by the relay's operator set for this node's key. Checked at start: one that does not read, certifies another node's key or lacks the Amp binding fails the start, saying why. None: the relay answers `relay_identity` with `relay_identity_unavailable`, so clients cannot pin it yet |
+| `node.relay.certificate` | `<profile dir>/relay/relay.cert` when present | a file | The relay's certificate: version 2 with the Amp binding (pp-specs [`contracts/relay/CERTIFICATE_V2.md`](https://github.com/people-post/pp-specs/blob/main/contracts/relay/CERTIFICATE_V2.md)), standard base64, made by the relay's operator set for this node's key. Checked at start: one that does not read, certifies another node's key or lacks the Amp binding fails the start, saying why. None: the relay answers `relay_identity` with `relay_identity_unavailable`, so clients cannot pin it yet, and it can be claimed: `claim_request` and `claim` (pp-specs [`contracts/relay/CLAIM.md`](https://github.com/people-post/pp-specs/blob/main/contracts/relay/CLAIM.md)) install the certificate the claiming app made, with the claim code the home page shows |
 | `node.mailbox.enabled` | `true` | | The mailbox, a service the relay serves; it runs only while `node.relay.enabled` is on |
 | `node.mailbox.retention_days` | 7 | 1–30 | How long a record waits at most; a sender's `ttl_s`, or an urgent record (2 min), sooner |
 | `node.mailbox.max_records` | 1000 | 1–1,000,000 | Records waiting per account; past it the mailbox takes nothing new for that account (`busy`) |
@@ -83,7 +87,7 @@ send 120 records a minute (and one not registered here 120 a minute from one Amp
 
 ### Certifying the relay (`pp-node operator`)
 
-With the node stopped and its PIN as for a start (`--pin` or `PP_PIN`; `--config`, `--profile` as usual), a
+With the node stopped and its PIN as for a start (`--pin`, `PP_PIN` or the kept PIN file; `--config`, `--profile` as usual), a
 pp-node-plus certifies its relay (projects/node-relay NR012):
 
 ```bash

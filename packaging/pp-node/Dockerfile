@@ -10,7 +10,9 @@
 # See scripts/platform/pp_node_package_linux.sh and .github/workflows/release.yml.
 #
 # A home node runs with the host's network (docker run --network host; docker-compose.home.yml): on a bridge network
-# the router and the home network are hidden from it (projects/home-node HN002).
+# the router and the home network are hidden from it (projects/home-node HN002). Its first-run mode and the place for
+# its kept PIN (/var/lib/pp-node-pin, a volume of its own) are settings the compose file gives, not this image's
+# defaults: a server without a PIN fails its start rather than wait on a page (HN003's detail).
 
 FROM debian:12-slim
 
@@ -19,7 +21,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 101 --home /var/lib/pp-node --create-home pp-node \
     && mkdir -p /etc/pp-node \
-    && chown pp-node:pp-node /etc/pp-node
+    && chown pp-node:pp-node /etc/pp-node \
+    && install -d -o pp-node -g pp-node -m 0700 /var/lib/pp-node-pin
 
 COPY --chmod=755 pp-node /usr/local/bin/pp-node
 COPY --chown=pp-node:pp-node config.json.example /etc/pp-node/config.json

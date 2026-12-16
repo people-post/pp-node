@@ -5,6 +5,7 @@
 #include "node/relay/RelayEndpoint.h"
 #include "node/relay/RelayRegistrations.h"
 #include "node/relay/RelaySettings.h"
+#include "core/net/RelayLink.h"
 #include "core/net/certificate/RelayCertificate.h"
 #include "mesh/host/MeshHost.h"
 #include "common/Error.h"
@@ -25,6 +26,8 @@
  */
 namespace pp::node::relay {
 using namespace ::pp::core;
+
+class RelayClaim;
 
 /**
  * The relay role: with it on, this pp-node-plus is a relay, a serving endpoint of its owner that accounts register
@@ -48,6 +51,11 @@ public:
     RelaySettings settings;
     /** Epoch milliseconds, for reading the certificate; empty: the system clock. */
     std::function<int64_t()> clock;
+    /**
+     * The node's typed transport key (its identity's ML-DSA key): with it, a relay with no certificate can be claimed
+     * (pp-specs contracts/relay/CLAIM.md: `claim_request`, `claim`; ClaimCode). Empty: it can't.
+     */
+    core::ByteVector transport_typed;
   };
 
   RelayService() = default;
@@ -90,6 +98,20 @@ public:
   /** Why the role ended on its own; none while it runs (or when it did not start). */
   std::optional<std::string> Failure() const;
 
+  /**
+   * While it can be claimed (started with no certificate, `transport_typed` given, no claim taken): the claim code a
+   * home node shows (CLAIM.md § The claim code), with its live secret, made or renewed as needed (30 minutes, once,
+   * memory only), and the node's advertised addresses. None otherwise.
+   */
+  std::optional<std::string> ClaimCode(core::RelayLinkForm form = core::RelayLinkForm::kText);
+  /** When the claim code's secret ends (Unix ms); 0 when there is none. */
+  int64_t ClaimCodeEnds() const;
+  /**
+   * True once after a claim took (its certificate is installed): restart the relay (Stop, Start, Serve) to serve as the
+   * claimed relay, with its owner and registrations.
+   */
+  bool TakeClaimed();
+
 private:
   bool started_ = false;
   bool signs_receipts_ = false;
@@ -101,6 +123,7 @@ private:
   /** The relay protocol in the node's advertisement, while the endpoint serves. */
   mesh::MeshRegistration advertised_;
   std::shared_ptr<const core::RelayCertificate> certificate_;
+  std::shared_ptr<RelayClaim> claim_;
   std::optional<std::string> owner_;
   std::string audience_;
   std::unique_ptr<RelayRegistrations> registrations_;

@@ -6,6 +6,7 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include "node/Names.h"
@@ -25,6 +26,11 @@ using namespace ::pp::core;
 class StatusHttpServer {
 public:
   using SnapshotFn = std::function<StatusHttpSnapshot()>;
+  /**
+   * Asked first, for every request (before the token): an answer, or nullopt to leave it to the status routes. The
+   * home page's (NodeHomePage), which checks its own clients.
+   */
+  using PageFn = std::function<std::optional<StatusHttpResponse>(const StatusHttpRequest&)>;
 
   StatusHttpServer();
   ~StatusHttpServer();
@@ -37,7 +43,7 @@ public:
    * An error (a bad host, a port in use) is returned here, with nothing left running.
    */
   Roe<void> Start(const StatusHttpBind& bind, StatusHttpAuthConfig auth, SnapshotFn snapshot,
-                  StatusHttpActions actions = {});
+                  StatusHttpActions actions = {}, PageFn page = {});
 
   /** Stops listening and waits for the requests in flight: no handler runs after it returns. */
   void Stop();

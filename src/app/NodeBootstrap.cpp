@@ -5,6 +5,8 @@
 #include "core/runtime/AppRuntimeMeshExecutors.h"
 #include "core/product/os/OsThreadName.h"
 #include "app/NodeEnvOverlay.h"
+#include "app/NodeKeptPin.h"
+#include "app/NodeReset.h"
 #include "core/product/DeploymentProfile.h"
 
 #include "core/crypto/CryptoUtil.h"
@@ -24,6 +26,7 @@
 
 #include <cstdlib>
 #include <filesystem>
+#include <optional>
 #include <utility>
 #include "node/Names.h"
 #include "node/hosting/NodeMeshServices.h"
@@ -38,7 +41,7 @@ constexpr char kDataLockFileName[] = "pp-node.lock";
 
 } // namespace
 
-Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options) {
+Roe<NodeDataDir> OpenPpNodeDataDir(const NodeBootstrapOptions& options) {
   // Only a file named for it (--config / PP_CONFIG): never the desktop app's of the same user.
   auto config = LoadNodeConfig(options.argc, options.argv);
   if (!config) {
@@ -73,6 +76,39 @@ Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options) 
     }
     return data_lock.error();
   }
+  NodeDataDir opened;
+  opened.lock = std::move(*data_lock);
+  opened.config = std::move(*config);
+  return opened;
+}
+
+Roe<std::string> ResetPpNodeData(const NodeBootstrapOptions& options) {
+  auto opened = OpenPpNodeDataDir(options);
+  if (!opened) {
+    return opened.error();
+  }
+  const std::string data_dir = AppPaths::DataDir();
+  return ResetNodeData(data_dir, KeptPinPath(data_dir), ResetFilePath(data_dir), kDataLockFileName);
+}
+
+Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options) {
+  auto opened = OpenPpNodeDataDir(options);
+  if (!opened) {
+    return opened.error();
+  }
+  auto data_lock = std::move(opened->lock);
+  auto config = std::move(opened->config);
+
+  // The reset (HN003): asked by the box, not the PIN; the node then starts as a new one.
+  if (const std::string reset_file = ResetFilePath(AppPaths::DataDir());
+      const auto why = ResetAsked(AppPaths::DataDir(), reset_file)) {
+    auto aside = ResetNodeData(AppPaths::DataDir(), KeptPinPath(AppPaths::DataDir()), reset_file, kDataLockFileName);
+    if (!aside) {
+      return Error("reset asked by " + *why + " failed: " + aside.error().message);
+    }
+    logging::getLogger("pp-node").warning << "reset asked by " << *why << ": the node's data and kept PIN moved to "
+                                          << *aside << "; it starts as a new node";
+  }
 
   auto registry = ProfileRegistry::Load(AppPaths::DataDir());
   if (!registry) {
@@ -98,9 +134,23 @@ Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options) 
   }
   AppPaths::EnsureDirs(profile_data_dir);
 
-  auto pin = PinResolver::Require(options.pin.Reveal());
-  if (!pin) {
-    return pin.error();
+  // `--pin`, then PP_PIN, then the kept PIN file (HN004); else first-run mode asks for it below, once the vault is open.
+  const std::string kept_path = KeptPinPath(AppPaths::DataDir());
+  std::string pin_file;
+  std::optional<SecretText> pin;
+  if (auto given = PinResolver::Resolve(options.pin.Reveal())) {
+    pin = std::move(*given);
+  } else {
+    auto kept = ReadKeptPin(kept_path);
+    if (!kept) {
+      return kept.error();
+    }
+    if (kept->has_value()) {
+      pin = std::move(**kept);
+      pin_file = kept_path;
+    } else if (!options.ask_pin) {
+      return Error("Profile PIN required via --pin, PP_PIN, or the kept PIN file " + kept_path);
+    }
   }
 
   auto secrets = std::make_unique<ProfileSecretsEngine>();
@@ -113,9 +163,32 @@ Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options) 
   identity->SetBackend((std::filesystem::path(profile_data_dir) / "backends" / backend_id).string(), backend_id);
   secrets->RegisterDekConsumer(identity.get());
 
-  if (auto unlocked = secrets->Unlock(*pin); !unlocked) {
-    secrets->UnregisterDekConsumer(identity.get());
-    return unlocked.error();
+  if (pin) {
+    if (auto unlocked = secrets->Unlock(*pin); !unlocked) {
+      secrets->UnregisterDekConsumer(identity.get());
+      return unlocked.error();
+    }
+  } else {
+    // First-run mode. Kept before the vault opens with it: a new vault is made with this PIN, so a PIN that could not
+    // be kept must not make one. A PIN the vault refuses is not kept.
+    const KeptPinPlace place{kept_path, KeptPinInsideDataDir(kept_path, AppPaths::DataDir())};
+    const auto try_pin = [&](const SecretText& candidate) -> Roe<void> {
+      if (auto kept = KeepPin(kept_path, candidate); !kept) {
+        return kept.error();
+      }
+      if (auto unlocked = secrets->Unlock(candidate); !unlocked) {
+        std::error_code ignored;
+        std::filesystem::remove(kept_path, ignored);
+        return unlocked.error();
+      }
+      return {};
+    };
+    auto asked = options.ask_pin(!secrets->HasVault(), place, try_pin);
+    if (!asked) {
+      secrets->UnregisterDekConsumer(identity.get());
+      return asked.error();
+    }
+    pin_file = kept_path;
   }
 
   if (const char* seed_hex = std::getenv("PP_NODE_IDENTITY_SEED"); seed_hex != nullptr && seed_hex[0] != '\0') {
@@ -136,12 +209,13 @@ Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options) 
   }
 
   NodeBootstrapResult result;
-  result.data_lock = std::move(*data_lock);
-  result.config = std::move(*config);
+  result.data_lock = std::move(data_lock);
+  result.config = std::move(config);
   result.data_dir = AppPaths::DataDir();
   result.profile_data_dir = profile_data_dir;
   result.profile_id = registry->ActiveProfileId();
   result.config_path = NodeConfigPath(options.argc, options.argv);
+  result.pin_file = std::move(pin_file);
   result.secrets = std::move(secrets);
   result.identity = std::move(identity);
   return result;

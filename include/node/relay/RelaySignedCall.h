@@ -35,7 +35,7 @@ struct SignedCallSpec {
 
 /**
  * The spec of a relay call by its op name (`register`, `revoke`, `send`, `poll_inbox`, `watch`, `stream_history`,
- * `ack_inbox`, `clear_inbox`, `device_register`, `device_unregister`, `invite-revoke`, `receipt`); null for a call this
+ * `ack_inbox`, `clear_inbox`, `device_register`, `device_unregister`, `invite-revoke`, `receipt`, `claim`); null for a call this
  * relay does not check.
  */
 const SignedCallSpec* RelaySignedCallSpec(std::string_view op);

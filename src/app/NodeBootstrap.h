@@ -4,12 +4,14 @@
 
 #include "core/crypto/ProfileSecretsEngine.h"
 #include "app/NodeConfig.h"
+#include "app/NodeKeptPin.h"
 #include "core/product/os/OsDirLock.h"
 #include "core/people/IdentityStore.h"
 #include "common/runtime/AppRuntime.h"
 #include "common/Error.h"
 #include "mesh/host/MeshHost.h"
 
+#include <functional>
 #include <memory>
 #include <string>
 #include "node/Names.h"
@@ -18,10 +20,20 @@ namespace pp::node {
 using namespace ::pp::core;
 
 struct NodeBootstrapOptions {
+  /** Tries a PIN the page was given: keeps it and opens the vault with it, or says why not. */
+  using TryPinFn = std::function<Roe<void>(const SecretText& pin)>;
+  /**
+   * First-run mode (projects/home-node HN003): asks for the PIN when none was given or kept, until `try_pin` takes one.
+   * `new_pin`: no vault yet (the PIN is set, asked twice); else the kept PIN was lost (asked once). Unset: no PIN
+   * fails the start, as on a server.
+   */
+  using AskPinFn = std::function<Roe<SecretText>(bool new_pin, const KeptPinPlace& place, const TryPinFn& try_pin)>;
+
   int argc = 0;
   char** argv = nullptr;
   SecretText pin;
   std::string profile_override;
+  AskPinFn ask_pin;
 };
 
 struct NodeBootstrapResult {
@@ -36,6 +48,8 @@ struct NodeBootstrapResult {
   std::string profile_id;
   /** The config file loaded (`--config` / PP_CONFIG); empty: defaults and env overlays only. */
   std::string config_path;
+  /** The kept PIN file the PIN came from (NodeKeptPin.h); empty: it came from `--pin` or PP_PIN. */
+  std::string pin_file;
   /** Node-owned profile vault / DEK service (holds identity DEK consumer). */
   std::unique_ptr<ProfileSecretsEngine> secrets;
   std::unique_ptr<IdentityStore> identity;
@@ -49,6 +63,16 @@ struct NodeBootstrapResult {
  * says so when it is not).
  */
 Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options);
+
+/** The config (file and env overlays) and the data folder, named and locked: what a start and a reset share. */
+struct NodeDataDir {
+  std::unique_ptr<os::OsDirLock> lock;
+  NodeConfig config;
+};
+Roe<NodeDataDir> OpenPpNodeDataDir(const NodeBootstrapOptions& options);
+
+/** `pp-node operator reset`: with the node stopped, its data and kept PIN moved aside (NodeReset.h); the folder. */
+Roe<std::string> ResetPpNodeData(const NodeBootstrapOptions& options);
 
 /** Headless node bootstrap: OpenPpNodeProfile, then the Amp mesh and dial-back. */
 Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options);

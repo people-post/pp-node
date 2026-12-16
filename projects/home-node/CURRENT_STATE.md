@@ -1,7 +1,52 @@
 # A node at home — current state
 
-**2026-12-15:** designed and accepted (HN001–HN008); hn1 (packages) built. The claim (HN005) waits on its pp-specs
-contract, with the `pp-relay-v1:` link's relay names; the first loop carries messages through the node, calls as today.
+**2026-12-16:** hn1 (packages) built. The claim's contract is accepted (pp-specs `contracts/relay/CLAIM.md`, and
+`relays` in `LINK.md`; Hongwei, 2026-12-16); pp-cpp-core v7.2.0 has its codec and client. hn2 is in
+progress (steps 1–5 built). The first loop carries messages through the node, calls as today.
+
+**hn2, step by step** (one pull request, a commit per step):
+
+1. **The kept PIN.** The PIN comes from `--pin`, `PP_PIN` or the kept PIN file, in that order. The file is written
+   once, mode 0600: in its own state folder on a systemd install, in a second named volume with compose, and in the
+   data volume on a one-volume container screen ([HN004's detail](DECISIONS.md#hn004--the-pin-is-kept-for-unattended-restarts-and-the-page-says-what-it-protects)).
+   *Done:* `src/app/NodeKeptPin.h` reads and keeps it at `PP_NODE_PIN_FILE`, else `<data dir>/pp-node-pin`; a start
+   uses it after `--pin` and `PP_PIN`, and refuses one that others can read. The page writes it in step 2; the unit
+   and compose set its place in step 4.
+2. **First-run mode.** No PIN from any of the three and no identity: the node serves the setup page on the home
+   network (the status port, bound to the LAN in this mode). It takes the PIN twice (at least six digits), keeps it,
+   and continues the start in the same process. Only clients on private addresses get answers, and a form post must
+   come from the page itself.
+   *Done:* `src/app/NodeHomePage.h`, on with `--first-run` / `PP_NODE_FIRST_RUN` (a server without a PIN still fails
+   its start; the home packages turn it on in step 4). It also asks once, and keeps again, the PIN of a node whose
+   kept PIN file was lost (HN004's detail). After the start the page shows the node running, its PeerId, and what
+   its PIN's place protects. A Host that is not a home name is refused too (a rebound name).
+3. **The reset.** A `pp-node-reset` file (its path a setting, the boot partition on a Pi image), `PP_NODE_RESET=1`
+   in a container screen, or `pp-node operator reset`. At the next start the node moves its profile and the kept PIN
+   aside into a dated folder and starts in first-run mode.
+   *Done:* `src/app/NodeReset.h`; `PP_NODE_RESET_FILE` names the file, and each `PP_NODE_RESET` value resets once
+   (the value applied is recorded, so a setting left on doesn't reset every restart). The reset file is removed
+   first; one that can't be removed resets nothing. `operator reset` works in both editions, without the PIN.
+4. **Home defaults in the packages.** The unit, image and compose file start a home node in first-run mode with the
+   relay role on.
+   *Done:* the Debian unit (first-run mode, the PIN in `StateDirectory=pp-node-pin`, the page on the LAN, a Pi
+   boot partition's `pp-node-reset` moved in; pp-node-plus's relay role on) starts at install; the compose file gets a
+   second named volume for the PIN. The image keeps a server's defaults and only makes the PIN's folder: a seed
+   without a PIN fails its start (HN003's detail). Without a status token, a first-run node's status port answers
+   home clients only. In a container with only container-network addresses, the page and the log say to give it the
+   host's network while it isn't reachable for a reason a bridge gives (the mesh's `no_router_protocol` or
+   `forward_unverified`, or none given; not a carrier or double NAT), and refuse clients from container networks (a
+   heuristic, node-side: the mesh has no bridge reason of its own).
+5. **The claim (after the core minor).** The claim code on the page, the secret's life (once, 30 minutes, memory
+   only), `claim_request` and `claim`, and the page showing the owner afterwards.
+   *Done:* `src/relay/RelayClaim.h`. While the relay role runs without a certificate, the relay answers
+   `claim_request` (its request card, as `pp-node operator request` writes it) and the signed `claim` (CLAIM.md's
+   domain, for the node's PeerId): unclaimed, then the secret (compared in constant time), then a
+   certificate that reads, names this relay's signing key and names the claiming account as its owner. It installs
+   the certificate, spends the secret and answers the relay id and the node's link; `relay_identity` shows the new
+   certificate at once, and the node restarts its services to serve as that relay. Refusals: `already_claimed`,
+   `invalid_claim_secret`, `invalid_claim_certificate`, and `busy` past 30 claim calls a minute. The running page
+   shows the claim code (renewed when the page is opened past its 30 minutes) or, once claimed, the owner as
+   `account:abcdef…uvwxyz`. The code is text until the QR library is in a third-party release.
 
 What exists that the phases build on:
 

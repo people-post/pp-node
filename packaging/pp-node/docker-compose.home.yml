@@ -1,11 +1,16 @@
 # A home node: pp-node-plus from the release images, on a home server or a Raspberry Pi with Docker (linux/amd64 or
 # linux/arm64; the image is Debian 12 based). projects/home-node HN002.
 #
-#   PP_PIN=... docker compose -f docker-compose.home.yml up -d
+#   docker compose -f docker-compose.home.yml up -d
+#   then set its PIN on its page from a device on the home network: http://<this box>:18518/
 #   docker compose -f docker-compose.home.yml pull && docker compose -f docker-compose.home.yml up -d   # update
 #
-# Updating pulls the new image and keeps the volume: the node's identity and data stay. A container manager's own
-# screens do the same with these settings: the image, the host's network, the volume and PP_PIN.
+# First-run mode (projects/home-node HN003, HN004): the page asks for the PIN once and the node keeps it in a volume of
+# its own, so a restart or an update starts it again by itself, and a copy of the data volume holds no PIN. Updating
+# pulls the new image and keeps both volumes: the node's identity and data stay. A container manager's own screens do
+# the same with these settings: the image, the host's network, the two volumes and the environment below. A screen
+# that gives one volume: leave PP_NODE_PIN_FILE out; the PIN is then kept in the data volume, and the page says that a
+# copy of it holds the PIN. Reset (a new identity, the old data kept aside): set PP_NODE_RESET=1 and restart.
 
 services:
   pp-node:
@@ -16,15 +21,21 @@ services:
     # (pp-cpp-mesh home-reach, Containers).
     network_mode: host
     environment:
-      # Until first-run mode (projects/home-node hn2) the PIN is set here; keep it, a restart needs the same one.
-      PP_PIN: ${PP_PIN:?set PP_PIN, the node's PIN}
+      PP_NODE_FIRST_RUN: "1"
+      PP_NODE_PIN_FILE: /var/lib/pp-node-pin/pin
+      # A relay for its owner's accounts once claimed (projects/node-relay NR007).
+      PP_NODE_RELAY_ENABLED: "1"
       # Amp UDP. A port below 1024 needs root's capability, which the image's user (101) does not have.
       PP_NODE_AMP_UDP_PORT: ${PP_NODE_AMP_UDP_PORT:-18517}
       PP_NODE_DATA_DIR: /var/lib/pp-node
-      # Status HTTP on the host's loopback only: curl -sS http://127.0.0.1:18518/healthz
-      PP_NODE_STATUS_ADDR: ${PP_NODE_STATUS_ADDR:-127.0.0.1:18518}
+      # The page and status on the home network; without a token they answer home clients only.
+      PP_NODE_STATUS_ADDR: ${PP_NODE_STATUS_ADDR:-0.0.0.0:18518}
+      # Each value resets once (projects/home-node HN003); empty: none.
+      PP_NODE_RESET: ${PP_NODE_RESET:-}
     volumes:
       - pp-node-data:/var/lib/pp-node
+      - pp-node-pin:/var/lib/pp-node-pin
 
 volumes:
   pp-node-data:
+  pp-node-pin:

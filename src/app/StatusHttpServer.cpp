@@ -58,6 +58,8 @@ StatusHttpRequest ToStatusRequest(const httplib::Request& req) {
   out.content_type = req.get_header_value("Content-Type");
   out.host = req.get_header_value("Host");
   out.has_origin = req.has_header("Origin");
+  out.origin = req.get_header_value("Origin");
+  out.remote_addr = req.remote_addr;
   out.body = req.body;
   return out;
 }
@@ -71,6 +73,7 @@ struct StatusHttpServer::Impl {
   StatusHttpAuthConfig auth;
   SnapshotFn snapshot;
   StatusHttpActions actions;
+  PageFn page;
   std::string bound;
   std::mutex answering; // one request at a time: the snapshot and the actions are not called concurrently
 
@@ -79,16 +82,26 @@ struct StatusHttpServer::Impl {
     StatusHttpResponse response;
     {
       std::lock_guard<std::mutex> lock(answering);
-      StatusHttpSnapshot snap;
+      std::optional<StatusHttpResponse> paged;
       try {
-        snap = snapshot ? snapshot() : StatusHttpSnapshot{};
+        paged = page ? page(request) : std::nullopt;
       } catch (...) {
-        snap = StatusHttpSnapshot{};
+        paged = StatusHttpInternalError();
       }
-      try {
-        response = HandleStatusHttpRequest(request, auth, snap, actions);
-      } catch (...) {
-        response = StatusHttpInternalError(); // a request never stops the server
+      if (paged) {
+        response = std::move(*paged);
+      } else {
+        StatusHttpSnapshot snap;
+        try {
+          snap = snapshot ? snapshot() : StatusHttpSnapshot{};
+        } catch (...) {
+          snap = StatusHttpSnapshot{};
+        }
+        try {
+          response = HandleStatusHttpRequest(request, auth, snap, actions);
+        } catch (...) {
+          response = StatusHttpInternalError(); // a request never stops the server
+        }
       }
     }
     res.status = response.status_code;
@@ -111,7 +124,7 @@ std::string StatusHttpServer::BoundEndpoint() const {
 }
 
 Roe<void> StatusHttpServer::Start(const StatusHttpBind& bind, StatusHttpAuthConfig auth, SnapshotFn snapshot,
-                                  StatusHttpActions actions) {
+                                  StatusHttpActions actions, PageFn page) {
   if (impl_) {
     return Error("status HTTP server already running");
   }
@@ -126,6 +139,7 @@ Roe<void> StatusHttpServer::Start(const StatusHttpBind& bind, StatusHttpAuthConf
   impl->auth = std::move(auth);
   impl->snapshot = std::move(snapshot);
   impl->actions = std::move(actions);
+  impl->page = std::move(page);
   // Every path and method goes to StatusHttpProtocol's handler, which checks the token first and answers what it does
   // not serve (404, 405) in JSON. GET serves HEAD too.
   auto* raw = impl.get();

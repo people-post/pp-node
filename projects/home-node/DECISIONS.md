@@ -51,6 +51,14 @@ could claim the node, so the window is short, a claim is shown, and a reset undo
 **Alternatives rejected:** a setup code printed where only the owner sees it (a headless box has no screen); setup from
 the app over the LAN (more app work in fl1, and the node still needs a status page for an owner without the app open).
 
+**Detail (hn2, 2026-12-16):** first-run mode is a setting (`--first-run`, `PP_NODE_FIRST_RUN`) that the home packages
+turn on, not the binary's default. This is the build's detail, agreed in design review; it is not a decision accepted
+by Hongwei. HN003 is about the home install; a seed or a scripted server that lost its PIN fails its start loudly rather
+than wait on a page. The page answers only clients on private addresses, for a Host that names a home host (against
+a rebound name), takes only its own form (a token, and the browser's Origin when sent), and five wrong PINs a minute.
+It is plain HTTP on the home network and says so: that is the first run's trust. The home compose file gives the
+container the host's network; on a bridge the router and the home network are hidden from the node.
+
 ## HN004 — The PIN is kept for unattended restarts, and the page says what it protects
 
 **Date:** 2026-12-15  
@@ -62,6 +70,22 @@ folder, not a running box.
 it the default and says honestly what it buys.  
 **Alternatives rejected:** a node that stays locked after a restart until its owner unlocks it (down until someone
 notices); no PIN at all for a home node (no protection for a copied data folder, and a second way to start a node).
+
+**Detail (hn2, 2026-12-16):** where the PIN is kept, per install path. This is the build's detail, agreed in
+design review; it is not a decision accepted by Hongwei. HN004's intent holds: the node comes back by itself, and the page
+is honest about what the PIN protects.
+
+- **Debian package (systemd):** in a state folder of its own beside the data folder, readable only by the service.
+  A copy of the data folder holds no PIN.
+- **Compose:** a second named volume for the PIN, the compose file's default. It survives a recreate.
+- **A container screen that gives one volume:** in the data volume. There the page says plainly that the PIN does not
+  protect a copy of the volume.
+- **A lost PIN file with an identity present** (a volume restored without it): the page asks for the PIN once and
+  keeps it again.
+
+The page states which case holds, from where the PIN file is. In every case the PIN still gates changes on the page
+(HN003); "protects a copy" is about the data at rest. A copy gives away the node's identity and its store, never the
+owner's operator key or account key, which are in the app.
 
 ## HN005 — The owner's app claims the node and is its operator
 
