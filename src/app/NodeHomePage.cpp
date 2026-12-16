@@ -216,7 +216,9 @@ std::optional<StatusHttpResponse> NodeHomePage::Handle(const StatusHttpRequest& 
     return PlainRefusal(403, "This page answers only on the node's home network.");
   }
   if (!IsHomeHost(request.host)) {
-    return PlainRefusal(403, "Open this page by the node's address or its .local name.");
+    return PlainRefusal(403,
+                        "This page answers only by the node's address (http://<its address>:18518/) or its "
+                        "\".local\" name: open it that way instead of this name.");
   }
   if (request.method == "POST" && request.path == "/setup") {
     return Post(request);
@@ -265,6 +267,9 @@ StatusHttpResponse NodeHomePage::PinForm(int status, const std::string& error) c
   }
   body += std::string("<button type=\"submit\">") + (new_pin ? "Set the PIN" : "Open the node") + "</button></form>";
   body += PinPlaceParagraph(place_);
+  body +=
+      "<p>This page is plain HTTP on the home network, so the PIN crosses that network unencrypted: set it from a "
+      "device at home.</p>";
   return HtmlResponse(status, new_pin ? "Set up this node" : "Unlock this node", body);
 }
 

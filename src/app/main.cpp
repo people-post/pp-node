@@ -579,6 +579,10 @@ pp::node::StatusHttpSnapshot MakeSnapshot(pp::node::NodeBootstrapResult& boot) {
   return snap;
 }
 
+constexpr char kOperatorResetUsage[] =
+    "\n  operator reset   With the node stopped: move its data and kept PIN aside into <data dir>/reset-<time>/;\n"
+    "                   it starts as a new node (projects/home-node HN003). Any build; no PIN.\n";
+
 /**
  * `pp-node operator …` (projects/node-relay NR012): certify this relay from the shell. The node's own options
  * (`--config`, `--profile`, `--pin`) open its profile as for a start, with the node stopped (the data folder's lock
@@ -599,14 +603,30 @@ int RunOperator(int argc, char** argv) {
 #if defined(PP_NODE_HAS_RELAY)
       std::cout << pp::node::relay::OperatorUsage();
 #endif
+      std::cout << kOperatorResetUsage;
       return 0;
     } else {
       args.emplace_back(argv[i]);
     }
   }
+  if (args.size() == 1 && args[0] == "reset") {
+    pp::node::NodeBootstrapOptions options;
+    options.argc = argc;
+    options.argv = argv;
+    options.profile_override = profile_override;
+    auto aside = pp::node::ResetPpNodeData(options);
+    if (!aside) {
+      std::cerr << "pp-node operator reset: " << aside.error().message << "\n";
+      return 1;
+    }
+    std::cout << "The node's data and kept PIN are now in " << *aside
+              << " (kept, not deleted).\nAt its next start it is a new node: a new identity and link, its PIN asked "
+                 "again (first-run mode) or given as before.\n";
+    return 0;
+  }
 #if defined(PP_NODE_HAS_RELAY)
   if (args.empty()) {
-    std::cerr << pp::node::relay::OperatorUsage();
+    std::cerr << pp::node::relay::OperatorUsage() << kOperatorResetUsage;
     return 2;
   }
   pp::node::NodeBootstrapOptions options;
@@ -637,8 +657,7 @@ int RunOperator(int argc, char** argv) {
   node.advertise_addrs = opened->config.mesh.advertise_multiaddrs;
   return pp::node::relay::RunOperatorCommand(args, node, std::cout, std::cerr);
 #else
-  (void)args;
-  std::cerr << "pp-node operator: this build has no relay role (pp-node-plus has it)\n";
+  std::cerr << "pp-node operator: this build has no relay role (pp-node-plus has it)\n" << kOperatorResetUsage;
   return 2;
 #endif
 }

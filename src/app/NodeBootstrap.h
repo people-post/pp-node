@@ -64,6 +64,16 @@ struct NodeBootstrapResult {
  */
 Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options);
 
+/** The config (file and env overlays) and the data folder, named and locked: what a start and a reset share. */
+struct NodeDataDir {
+  std::unique_ptr<os::OsDirLock> lock;
+  NodeConfig config;
+};
+Roe<NodeDataDir> OpenPpNodeDataDir(const NodeBootstrapOptions& options);
+
+/** `pp-node operator reset`: with the node stopped, its data and kept PIN moved aside (NodeReset.h); the folder. */
+Roe<std::string> ResetPpNodeData(const NodeBootstrapOptions& options);
+
 /** Headless node bootstrap: OpenPpNodeProfile, then the Amp mesh and dial-back. */
 Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options);
 

@@ -23,6 +23,9 @@ progress. The first loop carries messages through the node, calls as today.
 3. **The reset.** A `pp-node-reset` file (its path a setting, the boot partition on a Pi image), `PP_NODE_RESET=1`
    in a container screen, or `pp-node operator reset`. At the next start the node moves its profile and the kept PIN
    aside into a dated folder and starts in first-run mode.
+   *Done:* `src/app/NodeReset.h`; `PP_NODE_RESET_FILE` names the file, and each `PP_NODE_RESET` value resets once
+   (the value applied is recorded, so a setting left on doesn't reset every restart). The reset file is removed
+   first; one that can't be removed resets nothing. `operator reset` works in both editions, without the PIN.
 4. **Home defaults in the packages.** The unit, image and compose file start a home node in first-run mode with the
    relay role on.
 5. **The claim (after the core minor).** The claim code on the page, the secret's life (once, 30 minutes, memory

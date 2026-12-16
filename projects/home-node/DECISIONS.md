@@ -51,6 +51,14 @@ could claim the node, so the window is short, a claim is shown, and a reset undo
 **Alternatives rejected:** a setup code printed where only the owner sees it (a headless box has no screen); setup from
 the app over the LAN (more app work in fl1, and the node still needs a status page for an owner without the app open).
 
+**Detail (hn2, 2026-12-16):** first-run mode is a setting (`--first-run`, `PP_NODE_FIRST_RUN`) that the home packages
+turn on, not the binary's default. This is the build's detail, agreed with Architect; it is not a decision accepted by
+Hongwei. HN003 is about the home install; a seed or a scripted server that lost its PIN fails its start loudly rather
+than wait on a page. The page answers only clients on private addresses, for a Host that names a home host (against
+a rebound name), takes only its own form (a token, and the browser's Origin when sent), and five wrong PINs a minute.
+It is plain HTTP on the home network and says so: that is the first run's trust. The home compose file gives the
+container the host's network; on a bridge the router and the home network are hidden from the node.
+
 ## HN004 — The PIN is kept for unattended restarts, and the page says what it protects
 
 **Date:** 2026-12-15  

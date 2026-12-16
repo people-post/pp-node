@@ -6,6 +6,7 @@
 #include "core/product/os/OsThreadName.h"
 #include "app/NodeEnvOverlay.h"
 #include "app/NodeKeptPin.h"
+#include "app/NodeReset.h"
 #include "core/product/DeploymentProfile.h"
 
 #include "core/crypto/CryptoUtil.h"
@@ -40,7 +41,7 @@ constexpr char kDataLockFileName[] = "pp-node.lock";
 
 } // namespace
 
-Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options) {
+Roe<NodeDataDir> OpenPpNodeDataDir(const NodeBootstrapOptions& options) {
   // Only a file named for it (--config / PP_CONFIG): never the desktop app's of the same user.
   auto config = LoadNodeConfig(options.argc, options.argv);
   if (!config) {
@@ -74,6 +75,39 @@ Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options) 
                    "); stop it first, or ask it with curl …/status instead of --status");
     }
     return data_lock.error();
+  }
+  NodeDataDir opened;
+  opened.lock = std::move(*data_lock);
+  opened.config = std::move(*config);
+  return opened;
+}
+
+Roe<std::string> ResetPpNodeData(const NodeBootstrapOptions& options) {
+  auto opened = OpenPpNodeDataDir(options);
+  if (!opened) {
+    return opened.error();
+  }
+  const std::string data_dir = AppPaths::DataDir();
+  return ResetNodeData(data_dir, KeptPinPath(data_dir), ResetFilePath(data_dir), kDataLockFileName);
+}
+
+Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options) {
+  auto opened = OpenPpNodeDataDir(options);
+  if (!opened) {
+    return opened.error();
+  }
+  auto data_lock = std::move(opened->lock);
+  auto config = std::move(opened->config);
+
+  // The reset (HN003): asked by the box, not the PIN; the node then starts as a new one.
+  if (const std::string reset_file = ResetFilePath(AppPaths::DataDir());
+      const auto why = ResetAsked(AppPaths::DataDir(), reset_file)) {
+    auto aside = ResetNodeData(AppPaths::DataDir(), KeptPinPath(AppPaths::DataDir()), reset_file, kDataLockFileName);
+    if (!aside) {
+      return Error("reset asked by " + *why + " failed: " + aside.error().message);
+    }
+    logging::getLogger("pp-node").warning << "reset asked by " << *why << ": the node's data and kept PIN moved to "
+                                          << *aside << "; it starts as a new node";
   }
 
   auto registry = ProfileRegistry::Load(AppPaths::DataDir());
@@ -175,8 +209,8 @@ Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options) 
   }
 
   NodeBootstrapResult result;
-  result.data_lock = std::move(*data_lock);
-  result.config = std::move(*config);
+  result.data_lock = std::move(data_lock);
+  result.config = std::move(config);
   result.data_dir = AppPaths::DataDir();
   result.profile_data_dir = profile_data_dir;
   result.profile_id = registry->ActiveProfileId();
