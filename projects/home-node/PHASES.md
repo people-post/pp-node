@@ -6,7 +6,7 @@ per phase, a commit per step.
 - [x] **hn1 Packages** (HN001). arm64 beside amd64 on the Debian 12 baseline: tarball, Debian package, one container
   manifest. *Shows:* a release runs on a Raspberry Pi with Debian 12 and on Ubuntu 24.04, both architectures, and the image
   runs from a home server's container screens.
-- [ ] **hn2 First run and claim** (HN003–HN005). First-run mode, the setup page, the PIN kept for restarts, the claim
+- [x] **hn2 First run and claim** (HN003–HN005). First-run mode, the setup page, the PIN kept for restarts, the claim
   code and the `claim` op, the reset. Its contract lands in pp-specs first, and the app's side is fl1's. *Shows:* a
   node started from the image is set up and claimed from a browser and the app, with no shell.
 - [ ] **hn3 The owner's status** (HN006). The page after the claim: up, reachable, in use. *Shows:* the owner reads

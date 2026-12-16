@@ -1,10 +1,10 @@
 # A node at home — current state
 
 **2026-12-16:** hn1 (packages) built. The claim's contract is accepted (pp-specs `contracts/relay/CLAIM.md`, and
-`relays` in `LINK.md`; Hongwei, 2026-12-16); pp-cpp-core v7.2.0 has its codec and client. hn2 is in
-progress (steps 1–5 built). The first loop carries messages through the node, calls as today.
+`relays` in `LINK.md`; Hongwei, 2026-12-16); pp-cpp-core v7.2.0 has its codec and client. hn2 is built
+(steps 1–5; the app's side of the claim is fl1's). The first loop carries messages through the node, calls as today.
 
-**hn2, step by step** (one pull request, a commit per step):
+**hn2, step by step** (built):
 
 1. **The kept PIN.** The PIN comes from `--pin`, `PP_PIN` or the kept PIN file, in that order. The file is written
    once, mode 0600: in its own state folder on a systemd install, in a second named volume with compose, and in the
