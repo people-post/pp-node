@@ -16,6 +16,10 @@ progress. The first loop carries messages through the node, calls as today.
    network (the status port, bound to the LAN in this mode). It takes the PIN twice (at least six digits), keeps it,
    and continues the start in the same process. Only clients on private addresses get answers, and a form post must
    come from the page itself.
+   *Done:* `src/app/NodeHomePage.h`, on with `--first-run` / `PP_NODE_FIRST_RUN` (a server without a PIN still fails
+   its start; the home packages turn it on in step 4). It also asks once, and keeps again, the PIN of a node whose
+   kept PIN file was lost (HN004's detail). After the start the page shows the node running, its PeerId, and what
+   its PIN's place protects. A Host that is not a home name is refused too (a rebound name).
 3. **The reset.** A `pp-node-reset` file (its path a setting, the boot partition on a Pi image), `PP_NODE_RESET=1`
    in a container screen, or `pp-node operator reset`. At the next start the node moves its profile and the kept PIN
    aside into a dated folder and starts in first-run mode.

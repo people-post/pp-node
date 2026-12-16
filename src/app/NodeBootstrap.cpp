@@ -25,6 +25,7 @@
 
 #include <cstdlib>
 #include <filesystem>
+#include <optional>
 #include <utility>
 #include "node/Names.h"
 #include "node/hosting/NodeMeshServices.h"
@@ -99,20 +100,23 @@ Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options) 
   }
   AppPaths::EnsureDirs(profile_data_dir);
 
-  // `--pin`, then PP_PIN, then the kept PIN file (HN004).
+  // `--pin`, then PP_PIN, then the kept PIN file (HN004); else first-run mode asks for it below, once the vault is open.
+  const std::string kept_path = KeptPinPath(AppPaths::DataDir());
   std::string pin_file;
-  auto pin = PinResolver::Resolve(options.pin.Reveal());
-  if (!pin) {
-    const std::string kept_path = KeptPinPath(AppPaths::DataDir());
+  std::optional<SecretText> pin;
+  if (auto given = PinResolver::Resolve(options.pin.Reveal())) {
+    pin = std::move(*given);
+  } else {
     auto kept = ReadKeptPin(kept_path);
     if (!kept) {
       return kept.error();
     }
-    if (!kept->has_value()) {
+    if (kept->has_value()) {
+      pin = std::move(**kept);
+      pin_file = kept_path;
+    } else if (!options.ask_pin) {
       return Error("Profile PIN required via --pin, PP_PIN, or the kept PIN file " + kept_path);
     }
-    pin = std::move(**kept);
-    pin_file = kept_path;
   }
 
   auto secrets = std::make_unique<ProfileSecretsEngine>();
@@ -125,9 +129,32 @@ Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options) 
   identity->SetBackend((std::filesystem::path(profile_data_dir) / "backends" / backend_id).string(), backend_id);
   secrets->RegisterDekConsumer(identity.get());
 
-  if (auto unlocked = secrets->Unlock(*pin); !unlocked) {
-    secrets->UnregisterDekConsumer(identity.get());
-    return unlocked.error();
+  if (pin) {
+    if (auto unlocked = secrets->Unlock(*pin); !unlocked) {
+      secrets->UnregisterDekConsumer(identity.get());
+      return unlocked.error();
+    }
+  } else {
+    // First-run mode. Kept before the vault opens with it: a new vault is made with this PIN, so a PIN that could not
+    // be kept must not make one. A PIN the vault refuses is not kept.
+    const KeptPinPlace place{kept_path, KeptPinInsideDataDir(kept_path, AppPaths::DataDir())};
+    const auto try_pin = [&](const SecretText& candidate) -> Roe<void> {
+      if (auto kept = KeepPin(kept_path, candidate); !kept) {
+        return kept.error();
+      }
+      if (auto unlocked = secrets->Unlock(candidate); !unlocked) {
+        std::error_code ignored;
+        std::filesystem::remove(kept_path, ignored);
+        return unlocked.error();
+      }
+      return {};
+    };
+    auto asked = options.ask_pin(!secrets->HasVault(), place, try_pin);
+    if (!asked) {
+      secrets->UnregisterDekConsumer(identity.get());
+      return asked.error();
+    }
+    pin_file = kept_path;
   }
 
   if (const char* seed_hex = std::getenv("PP_NODE_IDENTITY_SEED"); seed_hex != nullptr && seed_hex[0] != '\0') {

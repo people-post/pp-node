@@ -4,12 +4,14 @@
 
 #include "core/crypto/ProfileSecretsEngine.h"
 #include "app/NodeConfig.h"
+#include "app/NodeKeptPin.h"
 #include "core/product/os/OsDirLock.h"
 #include "core/people/IdentityStore.h"
 #include "common/runtime/AppRuntime.h"
 #include "common/Error.h"
 #include "mesh/host/MeshHost.h"
 
+#include <functional>
 #include <memory>
 #include <string>
 #include "node/Names.h"
@@ -18,10 +20,20 @@ namespace pp::node {
 using namespace ::pp::core;
 
 struct NodeBootstrapOptions {
+  /** Tries a PIN the page was given: keeps it and opens the vault with it, or says why not. */
+  using TryPinFn = std::function<Roe<void>(const SecretText& pin)>;
+  /**
+   * First-run mode (projects/home-node HN003): asks for the PIN when none was given or kept, until `try_pin` takes one.
+   * `new_pin`: no vault yet (the PIN is set, asked twice); else the kept PIN was lost (asked once). Unset: no PIN
+   * fails the start, as on a server.
+   */
+  using AskPinFn = std::function<Roe<SecretText>(bool new_pin, const KeptPinPlace& place, const TryPinFn& try_pin)>;
+
   int argc = 0;
   char** argv = nullptr;
   SecretText pin;
   std::string profile_override;
+  AskPinFn ask_pin;
 };
 
 struct NodeBootstrapResult {

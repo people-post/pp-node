@@ -23,6 +23,12 @@ using namespace ::pp::core;
 inline constexpr char kKeptPinFileEnv[] = "PP_NODE_PIN_FILE";
 inline constexpr char kKeptPinFileName[] = "pp-node-pin";
 
+/** Where a PIN is kept, as the home page says it: the file, and whether a copy of the data folder holds it too. */
+struct KeptPinPlace {
+  std::string path;
+  bool inside_data_dir = false;
+};
+
 /** The kept PIN's path: `PP_NODE_PIN_FILE` when set, else `<data_dir>/pp-node-pin`. */
 std::string KeptPinPath(const std::string& data_dir);
 

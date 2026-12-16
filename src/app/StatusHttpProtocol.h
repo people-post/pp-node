@@ -88,6 +88,10 @@ struct StatusHttpRequest {
   std::string content_type;
   std::string host;
   bool has_origin = false;
+  /** The Origin header's value (empty when none). */
+  std::string origin;
+  /** The client's address, as the socket says (no port). */
+  std::string remote_addr;
   /** The body, as long as Content-Length said (the server caps it). */
   std::string body;
 };

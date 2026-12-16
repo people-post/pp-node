@@ -8,6 +8,8 @@
 #include "app/NodeMeshPublish.h"
 #include "app/NodeUpgradeNotice.h"
 #include "app/StatusHttpProtocol.h"
+#include "app/NodeHomePage.h"
+#include "app/NodeKeptPin.h"
 #include "app/StatusHttpServer.h"
 
 #include "core/crypto/ProfileSecretsEngine.h"
@@ -139,6 +141,8 @@ void PrintUsage(const char* argv0) {
             << "  --status-token <tok>  Optional Bearer token for /healthz, /status and /metrics.\n"
             << "                       Env: PP_NODE_STATUS_TOKEN\n"
             << "  --pin <pin>           Profile PIN (or PP_PIN, or the kept PIN file) — required\n"
+            << "  --first-run           Without a PIN, ask for it on the home page (the status server)\n"
+            << "                        and keep it (or PP_NODE_FIRST_RUN=1; projects/home-node)\n"
             << "  --ledger-role <role>  Run a pp-ledger relay or miner on this node's mesh (relay|miner;\n"
             << "                        or PP_NODE_LEDGER_ROLE)\n"
             << "  --ledger-dir <path>   Its work directory: config.json, keys, data (or PP_NODE_LEDGER_DIR;\n"
@@ -653,6 +657,7 @@ int main(int argc, char** argv) {
   // Env defaults; CLI overwrites below (CLI → env → file).
   std::string profile_override = EnvOrEmpty("PP_NODE_PROFILE");
   bool print_status = false;
+  bool first_run = pp::node::ParsePpNodeBoolEnv(EnvOrEmpty("PP_NODE_FIRST_RUN")).value_or(false);
   std::string status_addr_spec =
       std::string(pp::node::kDefaultStatusHttpBindHost) + ":" + std::to_string(pp::node::kDefaultStatusHttpBindPort);
   if (const char* env_addr = std::getenv("PP_NODE_STATUS_ADDR")) {
@@ -672,6 +677,8 @@ int main(int argc, char** argv) {
       debug_mode = true;
     } else if (std::strcmp(argv[i], "--status") == 0) {
       print_status = true;
+    } else if (std::strcmp(argv[i], "--first-run") == 0) {
+      first_run = true;
     } else if (std::strcmp(argv[i], "--status-addr") == 0 && i + 1 < argc) {
       status_addr_spec = argv[++i];
     } else if (std::strcmp(argv[i], "--status-token") == 0 && i + 1 < argc) {
@@ -726,10 +733,57 @@ int main(int argc, char** argv) {
   options.pin = pin;
   options.profile_override = profile_override;
 
+  // First-run mode (projects/home-node HN003): with no PIN given or kept, the status server serves the home page while
+  // the start waits for a PIN; then it stops, and starts again below with the node's status behind the same page.
+  pp::node::StatusHttpServer status_http;
+  pp::node::NodeHomePage home_page;
+  const auto page = [&home_page](const pp::node::StatusHttpRequest& request) { return home_page.Handle(request); };
+  if (first_run) {
+    const auto bind = pp::node::ParseStatusHttpBind(status_addr_spec);
+    if (!bind) {
+      root.error << "--first-run needs the status server: set --status-addr (e.g. 0.0.0.0:18518)";
+      return 2;
+    }
+    options.ask_pin =
+        [&](bool new_pin, const pp::node::KeptPinPlace& place,
+            const pp::node::NodeBootstrapOptions::TryPinFn& try_pin) -> pp::node::Roe<pp::node::SecretText> {
+      pp::node::StatusHttpAuthConfig auth;
+      auth.bearer_token = status_token;
+      if (auto started = status_http.Start(
+              *bind, std::move(auth), [] { return pp::node::StatusHttpSnapshot{}; }, {}, page);
+          !started) {
+        return started.error();
+      }
+      root.info << "first-run mode: " << (new_pin ? "set" : "enter") << " the node's PIN on its page, http://"
+                << status_http.BoundEndpoint() << "/ (by the box's address or .local name on the home network)";
+      if (pp::node::IsLoopbackStatusBindHost(bind->host)) {
+        root.warning << "first-run page on loopback only: set --status-addr 0.0.0.0:18518 to reach it from the home "
+                        "network";
+      }
+      auto asked = home_page.AskPin(new_pin, place, try_pin, [] { return g_stop.load(); });
+      status_http.Stop();
+      if (asked) {
+        root.info << "first-run mode: PIN set and kept at " << place.path;
+      }
+      return asked;
+    };
+  }
+
   auto boot = pp::node::BootstrapPpNode(options);
   if (!boot) {
+    if (g_stop.load()) {
+      root.info << "pp-node stopped: " << boot.error().message;
+      return 0;
+    }
     root.error << "pp-node bootstrap failed: " << boot.error().message;
     return 1;
+  }
+  if (first_run) {
+    home_page.SetRunning(
+        MakeSnapshot(*boot).peer_id,
+        boot->pin_file.empty()
+            ? pp::node::KeptPinPlace{}
+            : pp::node::KeptPinPlace{boot->pin_file, pp::node::KeptPinInsideDataDir(boot->pin_file, boot->data_dir)});
   }
 
   // A service this build lacks keeps its data and is not served; another build serves it again (NR001).
@@ -780,7 +834,6 @@ int main(int argc, char** argv) {
       !boot->config.registration.base_url.empty()) {
     heartbeat.emplace(MakeHeartbeatDeps(*boot, relay_audience));
   }
-  pp::node::StatusHttpServer status_http;
   if (auto bind = pp::node::ParseStatusHttpBind(status_addr_spec)) {
     pp::node::StatusHttpAuthConfig auth;
     auth.bearer_token = status_token;
@@ -832,7 +885,8 @@ int main(int argc, char** argv) {
       };
     }
     if (auto started = status_http.Start(
-            *bind, std::move(auth), [boot_ptr]() { return MakeSnapshot(*boot_ptr); }, std::move(actions));
+            *bind, std::move(auth), [boot_ptr]() { return MakeSnapshot(*boot_ptr); }, std::move(actions),
+            first_run ? pp::node::StatusHttpServer::PageFn(page) : pp::node::StatusHttpServer::PageFn{});
         !started) {
       root.error << "status HTTP failed: " << started.error().message;
       ShutdownNode(*boot);
