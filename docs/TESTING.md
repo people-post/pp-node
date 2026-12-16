@@ -7,7 +7,7 @@ in CI (`ctest`); the smokes are this repo's `scripts/test/pp_node_*`, run by the
 repo (`--suite …` below), which builds or finds this repo at its pin (`PP_NODE_ROOT` for a checkout). The hard-lab
 and mix smokes below (force, link, discovery, NAT, mix) are the app's too, beside its driver. The hard lab's app-side
 rows (`B-HARD-*`) stay listed here with the lab they share. The node lab is this repo's own: [§ The node lab](#the-node-lab); run it with `tools/lab/run.sh build/src/app/node`
-([tools/lab/README.md](../tools/lab/README.md)).
+([tools/lab/README.md](../tools/lab/README.md)). How much one node serves under load: [STRESS_LAB.md](STRESS_LAB.md).
 
 ## The node lab
 

@@ -1,7 +1,7 @@
 # pp-node monitoring
 
 `grafana-dashboard.json` — a Grafana dashboard for a pp-node fleet, built on the
-node's `/metrics` series.
+node's `/metrics` series ([docs/METRICS.md](../../../docs/METRICS.md)).
 Regenerate it after changing series:
 
 ```bash

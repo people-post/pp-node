@@ -273,11 +273,13 @@ ts("Relay requests",
      H + " circuit {{op}} {{result}}")], unit="ops", w=12)
 end_row(8)
 
-row("Runtime")
-ts("Owner-thread queue depth", [(f"pp_runtime_queue_depth{{{SEL}}}", H + " {{owner}}")])
-ts("Task wait p95",
-   [(f"histogram_quantile(0.95, sum by (host_name, deployment_environment, owner, le) (rate(pp_runtime_task_wait_seconds_bucket{{{SEL}}}[$__rate_interval])))",
-     H + " {{owner}}")], unit="s")
+row("Services")
+ts("Relay calls", [(f"sum by (host_name, deployment_environment, op, outcome) (rate(pp_relay_calls_total{{{SEL}}}[$__rate_interval]))",
+                    H + " {{op}} {{outcome}}")], unit="ops")
+ts("Mailbox", [(f"pp_mailbox_records{{{SEL}}}", H + " records"),
+               (f"pp_mailbox_accounts{{{SEL}}}", H + " accounts"),
+               (f"pp_mailbox_watches{{{SEL}}}", H + " watches"),
+               (f"pp_relay_registrations{{{SEL}}}", H + " registrations")])
 ts("DHT", [(f"pp_dht_records{{{SEL}}}", H + " records"),
            (f"sum by (host_name, deployment_environment) (rate(pp_dht_inbound_requests_total{{{SEL}}}[$__rate_interval]))", H + " requests/s")])
 end_row(8)

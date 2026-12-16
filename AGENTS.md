@@ -31,6 +31,7 @@ All pinned in [`cmake/PpPins.cmake`](cmake/PpPins.cmake):
 - [docs/CONFIGURATION.md](docs/CONFIGURATION.md): config file, env overlays, the relay identity.
 - [docs/RELEASE.md](docs/RELEASE.md): the two tag lines, candidates and releases, internal builds, artifacts.
 - [docs/TESTING.md](docs/TESTING.md): the test tiers and the purposes (`N-*`); `docs/services/` describes each service.
+- [docs/METRICS.md](docs/METRICS.md): the `/metrics` series (a contract); [docs/STRESS_LAB.md](docs/STRESS_LAB.md): one node under load, measured.
 - `projects/`: home-node, node-lab, node-relay, node-services ([index](projects/README.md)).
 
 ## Build, test and checks
