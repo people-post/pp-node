@@ -68,8 +68,10 @@ public:
   struct Reach {
     /** "reachable" or another status word; empty: not known yet. */
     std::string status;
-    /** Why not reachable (`no_router_protocol`, `double_nat`, …); empty: none given. */
+    /** Why not reached directly (`no_router_protocol`, `double_nat`, …); empty: none given. */
     std::string reason;
+    /** The verdict's path: `direct`, `mapped`, `relayed`, `unreachable`; empty or `unknown`: not known yet. */
+    std::string path;
   };
 
   /**

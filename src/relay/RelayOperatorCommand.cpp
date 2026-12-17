@@ -36,6 +36,7 @@ struct Args {
   std::optional<std::string> account;
   std::optional<std::string> from;
   std::vector<std::string> addrs;
+  std::vector<std::string> relays;
   bool new_relay_id = false;
   std::string error;
 };
@@ -66,6 +67,10 @@ Args Parse(const std::vector<std::string>& args) {
     } else if (a == "--addr") {
       if (auto addr = value()) {
         parsed.addrs.push_back(*addr);
+      }
+    } else if (a == "--relay") {
+      if (auto relay = value()) {
+        parsed.relays.push_back(*relay);
       }
     } else if (a == "--new-relay-id") {
       parsed.new_relay_id = true;
@@ -429,14 +434,22 @@ int Link(const Args& args, const OperatorNode& node, std::ostream& out, std::ost
     return 1;
   }
   const std::vector<std::string>& given = args.addrs.empty() ? node.advertise_addrs : args.addrs;
-  const NodeRelayLink link{
-      .peer_id = node.peer_id, .relay_id = (*certificate)->relay_id, .addrs = RelayDialHints(node.peer_id, given)};
+  const NodeRelayLink link{.peer_id = node.peer_id,
+                           .relay_id = (*certificate)->relay_id,
+                           .addrs = RelayDialHints(node.peer_id, given),
+                           .relays = RelayLinkRelays(node.peer_id, args.relays)};
   auto text = EncodeRelayLink(link);
   if (!text) {
     err << text.error().message << "\n";
     return 1;
   }
-  if (link.addrs.empty()) {
+  if (link.relays.size() < args.relays.size()) {
+    err << "left out " << (args.relays.size() - link.relays.size())
+        << " relay(s): not a PeerId, this relay's own, a repeat, or past the fourth\n";
+  }
+  if (link.addrs.empty() && !link.relays.empty()) {
+    // reached through its relays: no address needed
+  } else if (link.addrs.empty()) {
     err << "no address in the link: an app finds this relay only if the mesh already knows its PeerId; add "
            "--addr <public multiaddr> (or set mesh.advertise_multiaddrs)\n";
   } else if (link.addrs.size() < given.size()) {
@@ -460,8 +473,10 @@ std::string OperatorUsage() {
          "  self-certify --operator-key <file> [--owner account:…] [--new-relay-id]\n"
          "                               one person, one key: sign the next certificate and install it\n"
          "                               (the key file is made the first time; keep it off the machine)\n"
-         "  link [--addr <multiaddr>]…   this relay's link for the app (Add a relay), from its certificate;\n"
-         "                               the hints default to mesh.advertise_multiaddrs\n"
+         "  link [--addr <multiaddr>]… [--relay <PeerId>]…\n"
+         "                               this relay's link for the app (Add a relay), from its certificate;\n"
+         "                               the hints default to mesh.advertise_multiaddrs; --relay names a relay\n"
+         "                               holding its reservation (a running node's page and claim code name them)\n"
          "  offers                       the offers this relay holds, as its owner signed them\n"
          "  payments [--account <id>]    paid time, quotes, and where each ledger is read from\n"
          "  payments reread <network> <pay_to> --from <height>\n"

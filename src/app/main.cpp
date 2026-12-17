@@ -6,6 +6,7 @@
 #include "app/NodeMetrics.h"
 #include "app/NodeServiceAsks.h"
 #include "app/NodeMeshPublish.h"
+#include "app/NodeReach.h"
 #include "app/NodeUpgradeNotice.h"
 #include "app/StatusHttpProtocol.h"
 #include "app/NodeHomePage.h"
@@ -520,6 +521,12 @@ std::shared_ptr<pp::node::RelayPins> OpenNodeRelayPins(const pp::node::NodeBoots
   return pins;
 }
 
+/** The directory listing as the mesh has it now: the configured addresses, else the verified public ones, and relays. */
+pp::node::MeshListing CurrentMeshListing(const pp::node::NodeBootstrapResult& boot) {
+  return pp::node::MeshListingFor(boot.config.mesh.advertise_multiaddrs, boot.mesh->AdvertisedAddresses(),
+                                  boot.mesh->AdvertisedRelays());
+}
+
 pp::node::NodeHeartbeatDeps MakeHeartbeatDeps(pp::node::NodeBootstrapResult& boot,
                                               std::shared_ptr<pp::node::IRelayAudience> audience) {
   pp::node::NodeHeartbeatDeps deps;
@@ -559,7 +566,8 @@ pp::node::NodeHeartbeatDeps MakeHeartbeatDeps(pp::node::NodeBootstrapResult& boo
         pp::node::HttpTimeout{.total_s = timeout_s, .connect_s = std::min(timeout_s, 5L)});
   };
   deps.reregister = [node, audience]() {
-    return pp::node::PublishOrRenewMeshNodeListing(node->config, *node->identity, "", audience);
+    return pp::node::PublishOrRenewMeshNodeListing(node->config, *node->identity, "", CurrentMeshListing(*node),
+                                                   audience);
   };
   deps.unix_ms = []() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
@@ -576,6 +584,9 @@ constexpr std::chrono::steady_clock::duration kPublishRetryInitial = std::chrono
 constexpr std::chrono::steady_clock::duration kPublishRetryMax = std::chrono::minutes(5);
 /** After a refusal asking again will not change: the registration is tried again once a day. */
 constexpr std::chrono::steady_clock::duration kPublishRetryRefused = std::chrono::hours(24);
+/** How often the listing is compared with the one published, and the least time between two publishes of a change. */
+constexpr std::chrono::steady_clock::duration kListingCheckEvery = std::chrono::seconds(5);
+constexpr std::chrono::steady_clock::duration kListingRepublishMin = std::chrono::minutes(1);
 
 /**
  * The wait before the next registration try after `error`: once a day after a permanent refusal (426, a relay older
@@ -896,7 +907,8 @@ int main(int argc, char** argv) {
           if (!reach) {
             return {};
           }
-          return {reach->getString("status").value_or(""), reach->getString("reason").value_or("")};
+          return {reach->getString("status").value_or(""), reach->getString("reason").value_or(""),
+                  reach->getString("path").value_or("")};
         });
   }
 
@@ -920,7 +932,7 @@ int main(int argc, char** argv) {
   }
 
   if (print_status) {
-    boot->mesh->RunReachabilityProbeBlocking(/*try_upnp_first=*/false);
+    boot->mesh->RunReachabilityProbeBlocking(); // waits for the climb the mesh started
     auto snap = MakeSnapshot(*boot);
     auto root_obj = pp::node::TryParseObject(snap.reachability_json);
     pp::node::Object out = root_obj ? std::move(*root_obj) : pp::node::Object{};
@@ -1044,21 +1056,27 @@ int main(int argc, char** argv) {
         });
   }
 
-  auto schedule_probe = [&]() { boot->mesh->StartReachabilityProbe(/*try_upnp_first=*/false); };
-  schedule_probe();
-
   // The relay's node floor: below it, no registration and no heartbeat there (one ERROR); the mesh runs on.
   pp::node::NodeCompatFloor node_floor = MakeNodeCompatFloor(*boot, relay_pins);
   bool relay_calls_allowed = node_floor.RelayCallsAllowed();
 
-  // Publish/renew mesh_node listing when advertise multiaddrs configured; a failed first
-  // publish is retried with backoff below until the node is registered.
+  // Publish/renew the mesh_node listing (mesh_publish): its addresses and its relays. A failed first publish is
+  // retried with backoff below until the node is registered; a changed listing is published again (home-node hn5).
+  pp::node::MeshListing published_listing;
+  auto publish_listing = [&]() -> pp::node::Roe<bool> {
+    pp::node::MeshListing listing = CurrentMeshListing(*boot);
+    auto published =
+        pp::node::PublishOrRenewMeshNodeListing(boot->config, *boot->identity, "", listing, relay_audience);
+    if (published) {
+      published_listing = std::move(listing); // an empty one too: a listing that appears later is published
+    }
+    return published;
+  };
   std::chrono::steady_clock::duration publish_retry_delay = kPublishRetryInitial;
   auto publish_retry_due = std::chrono::steady_clock::now();
   bool publish_pending = !relay_calls_allowed;
   if (relay_calls_allowed) {
-    if (auto published = pp::node::PublishOrRenewMeshNodeListing(boot->config, *boot->identity, "", relay_audience);
-        !published) {
+    if (auto published = publish_listing(); !published) {
       NotePublishFailure(root, "mesh directory publish skipped/failed: ", published.error());
       publish_pending = true;
       publish_retry_delay = NextPublishRetryDelay(publish_retry_delay, published.error(), true);
@@ -1067,8 +1085,11 @@ int main(int argc, char** argv) {
   }
 
   root.info << "pp-node running (SIGINT/SIGTERM to stop)";
-  auto last_probe = std::chrono::steady_clock::now();
   auto last_mesh_publish = std::chrono::steady_clock::now();
+  auto last_listing_check = last_mesh_publish;
+  // HN007: no new media relay work while the node is reached only through a public node; as configured otherwise.
+  auto last_reach_check = last_mesh_publish;
+  bool media_relay_serving = boot->config.mesh.capabilities.media_relay;
   // MeshPump drives the mesh (the only driver); this loop only schedules node chores.
   int exit_code = 0;
   while (!g_stop.load()) {
@@ -1095,10 +1116,6 @@ int main(int argc, char** argv) {
       root.info << "claimed: the relay now serves as " << node_services.Owner().value_or("?") << "'s";
     }
     const auto now = std::chrono::steady_clock::now();
-    if (now - last_probe > std::chrono::seconds(60)) {
-      last_probe = now;
-      schedule_probe();
-    }
     if (const bool allowed = node_floor.RelayCallsAllowed(); allowed != relay_calls_allowed) {
       relay_calls_allowed = allowed;
       if (allowed) { // the floor no longer excludes this node: register there again now
@@ -1108,8 +1125,7 @@ int main(int argc, char** argv) {
       }
     }
     if (relay_calls_allowed && publish_pending && now >= publish_retry_due) {
-      if (auto published = pp::node::PublishOrRenewMeshNodeListing(boot->config, *boot->identity, "", relay_audience);
-          published) {
+      if (auto published = publish_listing(); published) {
         publish_pending = false;
         last_mesh_publish = now;
       } else {
@@ -1123,9 +1139,34 @@ int main(int argc, char** argv) {
     }
     if (relay_calls_allowed && !publish_pending && now - last_mesh_publish > std::chrono::hours(12)) {
       last_mesh_publish = now;
-      if (auto published = pp::node::PublishOrRenewMeshNodeListing(boot->config, *boot->identity, "", relay_audience);
-          !published) {
+      if (auto published = publish_listing(); !published) {
         NotePublishFailure(root, "mesh directory renew failed: ", published.error());
+      }
+    }
+    if (now - last_reach_check >= kListingCheckEvery) {
+      last_reach_check = now;
+      const pp::node::mesh::ReachPath path = boot->mesh->OperatorSnapshot().reachability.verdict.path;
+      const bool serve =
+          pp::node::MediaRelayServesOn(boot->config.mesh.capabilities.media_relay, pp::node::mesh::ReachPathKey(path));
+      if (serve != media_relay_serving && boot->mesh->SetMediaRelayServeInbound(serve)) {
+        media_relay_serving = serve;
+        root.info << (serve ? "media relay: serving again (reached directly)"
+                            : "media relay: no new sessions while reached only through a public node (HN007)");
+      }
+    }
+    // A listing that changed (a mapping found or lost, relays parked or dropped) goes to the directory again, at most
+    // once a minute; a failure retries with backoff like the first publish.
+    if (boot->config.mesh.mesh_publish && relay_calls_allowed && !publish_pending &&
+        now - last_listing_check >= kListingCheckEvery && now - last_mesh_publish >= kListingRepublishMin) {
+      last_listing_check = now;
+      if (CurrentMeshListing(*boot) != published_listing) {
+        last_mesh_publish = now;
+        if (auto published = publish_listing(); !published) {
+          NotePublishFailure(root, "mesh directory publish of a changed listing failed: ", published.error());
+          publish_pending = true;
+          publish_retry_delay = NextPublishRetryDelay(kPublishRetryInitial, published.error(), true);
+          publish_retry_due = now + publish_retry_delay;
+        }
       }
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(250));

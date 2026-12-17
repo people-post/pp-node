@@ -13,7 +13,7 @@ per phase, a commit per step.
   the node's state on their phone's browser.
 - [ ] **hn4 The Pi image** (HN002, decided after the loop is walked once). Built per release with its update channel,
   written with Raspberry Pi Imager. *Shows:* fl2 for a person with no shell and no box but a Pi.
-- [ ] **hn5 Reachable at home** (HN007, HN008; after pp-cpp-mesh's home-reach project). Mapping and reservation turned
+- [x] **hn5 Reachable at home** (HN007, HN008; after pp-cpp-mesh's home-reach project). Mapping and reservation turned
   on, media relay off on the relayed rung, the relays in the node's link (a pp-specs contract change), the three
   answers on the page. *Shows:* fl3: a node behind an ordinary home router is
-  reached by a friend's app.
+  reached by a friend's app (the app's side: reading the link's relays, with its next pins).

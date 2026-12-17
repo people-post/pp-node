@@ -53,6 +53,7 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
             .transport_typed = options.transport_typed,
             .addrs =
                 [&mesh]() { return ClaimLinkAddresses(mesh.AdvertisedListenMultiaddrs(), mesh.AdvertisedAddresses()); },
+            .relays = [&mesh]() { return mesh.AdvertisedRelays(); },
             .clock = options.clock});
   }
   calls_.Add("relay_identity", [certificate = certificate_, claim = claim_](const std::string&, const Object&) {
@@ -216,7 +217,8 @@ std::optional<std::string> RelayService::ClaimCode(const core::RelayLinkForm for
     return std::nullopt;
   }
   return RelayClaimCode(*claim_, audience_,
-                        ClaimCodeAddresses(mesh_->AdvertisedListenMultiaddrs(), mesh_->AdvertisedAddresses()), form);
+                        ClaimCodeAddresses(mesh_->AdvertisedListenMultiaddrs(), mesh_->AdvertisedAddresses()),
+                        mesh_->AdvertisedRelays(), form);
 }
 
 int64_t RelayService::ClaimCodeEnds() const {

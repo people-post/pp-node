@@ -52,6 +52,33 @@
    `account:abcdef…uvwxyz`. The code is drawn as a QR (its QR form: fewer addresses, pp-cpp-third-party's
    qrcodegen) above its text form to copy.
 
+**hn5, step by step** (built, one pull request):
+
+1. **The mesh with the relayed rung.** pp-cpp-mesh v14.2.0 and pp-cpp-mesh-types v2.6.0 (home-reach minor B). A
+   serving node that finds neither direct nor mapped parks on two relays from its hop policy and renews them; its
+   verdict is `relayed` and names them (the ops JSON's `relays`), else `unreachable` with `no_public_node`; its DHT
+   record names them. *Done:* the pins, nothing else changed (the node parks once the mesh climbs: step 4).
+2. **Its relays in the directory row.** pp-cpp-core v7.7.0 (`RegistrationPublishOpts::relays`: `relays`, and
+   `multiaddrs` even when empty). The node sends both lists (`MeshListingFor`): its configured addresses, else the
+   public ones it advertises, and `MeshHost::AdvertisedRelays()`. A node with relays and no address claims no serving
+   capability (`MeshNodePublishOpts`). It publishes again when either list changes, at most once a minute; with
+   neither, nothing. `mesh_publish` keeps its default (on with configured addresses). *Done.*
+3. **The relays in the node's link and claim code** (pp-specs LINK.md's `relays`, CLAIM.md). The claim code and the
+   link answered to the claim name `MeshHost::AdvertisedRelays()` (best first; the QR form 2); `operator link` takes
+   `--relay <PeerId>` for a node stopped. *Done.*
+4. **The ladder turned on.** The mesh climbs on its own schedule (`start_reachability_probe`: every 30 min, sooner to
+   renew a mapping, on network changes; the relayed rung parks only then), with router mapping (`router_mapping`:
+   PCP, NAT-PMP, UPnP-IGD, tried only when the node is not reached at its own address, so a server with a public
+   address maps nothing). No switch: a mapping is deleted on stop. The node's own 60 s probe is gone; `--status` waits
+   for the mesh's climb. *Done.*
+5. **No media relay on the relayed rung (HN007).** Every 5 s the run loop reads the verdict; while it is `relayed` the
+   media relay takes no new sessions (`SetMediaRelayServeInbound(false)`, `MediaRelayServesOn`), and serves as
+   configured again on any other path. *Done.*
+6. **The three answers on the page and in the status (HN008).** `ReachWordsFor` (NodeReach) turns the verdict's path
+   and reason into "Reachable directly." (direct, mapped), "Reachable through a public node." (relayed) or "Not
+   reachable.", the reason in a sentence and one thing to try; the page shows them, `/status` has them as `reach`.
+   *Done.*
+
 What exists that the phases build on:
 
 - **Packages (hn1):** both editions for amd64 and arm64, built in the Debian 12 builder (`PP_NODE_BUILDER=debian12`
@@ -63,5 +90,5 @@ What exists that the phases build on:
 - **Certifying:** `pp-node operator request | install | self-certify | link` from a shell (NR012).
 - **Status:** `/healthz`, `/status`, `/metrics` on `127.0.0.1:18518`, with an optional bearer token
   (`StatusHttpServer`).
-- **Reachability:** the mesh's dial-back probe, run without UPnP (`StartReachabilityProbe(false)`); pp-node builds
-  without the mesh's UPnP.
+- **Reachability:** the mesh's climb (hn5 step 4): dial-back, router mapping (PCP, NAT-PMP, UPnP-IGD), the relayed
+  rung.

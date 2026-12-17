@@ -18,8 +18,9 @@ foreach(_target pp_common pp_crypto pp_mesh_types pp_amp_link)
   endif()
 endforeach()
 
-# Its tests and lab are pp-cpp-mesh's CI's: off when another project adds it (pp-specs cpp-source-layout CS014). UPnP
-# stays at the mesh's default, off (turning it on is a product decision). Its -Werror follows the build's
+# Its tests and lab are pp-cpp-mesh's CI's: off when another project adds it (pp-specs cpp-source-layout CS014). Router
+# mapping's UPnP-IGD stays at the mesh's default (PP_MESH_WITH_UPNP: on for desktop and server builds); the node maps
+# its port when it is not reached at its own address (home-node hn5). Its -Werror follows the build's
 # PP_WARNINGS_AS_ERRORS by its own default (since v13.7.0).
 
 pp_pin_make_available(pp-cpp-mesh)

@@ -78,6 +78,8 @@ struct RelayClaimContext {
   core::ByteVector transport_typed;
   /** The addresses the link names (ClaimLinkAddresses). */
   std::function<std::vector<std::string>()> addrs;
+  /** The relays holding the node's reservations, best first (MeshHost::AdvertisedRelays): the link names them. */
+  std::function<std::vector<std::string>()> relays;
   /** Unix ms; the system clock when unset. */
   std::function<int64_t()> clock;
 };
@@ -104,10 +106,12 @@ std::vector<std::string> ClaimLinkAddresses(const std::vector<std::string>& list
 void AddClaimCalls(RelayCallRouter& calls, std::shared_ptr<RelayClaim> claim, RelayClaimContext context);
 
 /**
- * The claim code (CLAIM.md § The claim code) for `peer_id` at `addrs`, with `claim`'s live secret; none once claimed.
+ * The claim code (CLAIM.md § The claim code) for `peer_id` at `addrs` and through `relays` (the relays holding its
+ * reservations, best first), with `claim`'s live secret; none once claimed.
  */
 std::optional<std::string> RelayClaimCode(RelayClaim& claim, const std::string& peer_id,
                                           const std::vector<std::string>& addrs,
+                                          const std::vector<std::string>& relays = {},
                                           core::RelayLinkForm form = core::RelayLinkForm::kText);
 
 } // namespace pp::node::relay

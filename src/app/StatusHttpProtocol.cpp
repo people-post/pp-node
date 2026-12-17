@@ -1,4 +1,5 @@
 #include "app/StatusHttpProtocol.h"
+#include "app/NodeReach.h"
 
 #include "common/metrics/MetricsRegistry.h"
 
@@ -239,6 +240,20 @@ StatusHttpResponse HandleStatusHttpRequest(const StatusHttpRequest& request, con
       }
     }
     reach.set("host_running", snap.host_running);
+    { // HN008: the owner's words for the verdict beside the mesh's keys
+      const ReachWords words =
+          ReachWordsFor(reach.getString("path").value_or(""), reach.getString("reason").value_or(""));
+      Object said;
+      said.set("answer", words.answer);
+      said.set("text", words.text);
+      if (!words.reason.empty()) {
+        said.set("reason", words.reason);
+      }
+      if (!words.to_try.empty()) {
+        said.set("try", words.to_try);
+      }
+      reach.set("reach", said);
+    }
     if (!snap.edition.empty()) {
       reach.set("edition", snap.edition);
       std::vector<Value> services;
