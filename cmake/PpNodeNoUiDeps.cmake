@@ -135,7 +135,7 @@ function(pp_node_assert_no_ui_dependencies root_target)
 endfunction()
 
 # pp-node's first-party closure: foundation (headless *_core), common, the node's lib peers
-# (people / net), pp-cpp-mesh (not its test harness), headless domain modules, the node app's own
+# (people / payment codec / net), pp-cpp-mesh (not its test harness), headless domain modules, the node app's own
 # sources and what a node hosts (pp_node_hosting), the Amp / common / crypto siblings and pp-ledger (the ledger
 # role). Any other pp_* target
 # reachable from root_target fails configure — widening the node is a deliberate edit here.
@@ -144,7 +144,7 @@ endfunction()
 set(PP_NODE_LINK_ALLOWLIST
   "^pp_app_node$"
   "^pp_node_hosting$"
-  "^pp_core_(types|base|error|error_curl|runtime|diagnostics|sockets|tls|crypto|product|platform|product_data|people|people_types|people_card|net|net_cert|net_registration|http)$"
+  "^pp_core_(types|base|error|error_curl|runtime|diagnostics|sockets|tls|crypto|product|platform|product_data|people|people_types|people_card|net|net_cert|net_registration|http|payment_codec)$"
   "^pp_mesh(_(types|shared|reachability|dht|discovery|circuit|media_relay|host|reach|connectivity|media_plane|live))?$"
   "^pp_(common|crypto)$"
   "^pp_amp_"

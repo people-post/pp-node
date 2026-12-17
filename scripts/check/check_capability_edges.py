@@ -68,6 +68,8 @@ GROUPS: dict[str, list[str]] = {
     "people": ["lib/people", "domain/peers", "common/directory", "core/people"],
     # The org's backend client: registration, directory, blobs, push. Deployment-specific.
     "net": ["lib/net", "domain/registration", "core/net"],
+    # pp-cpp-core's payment codecs: the payment reference and request (core v7.6.0: net builds on it).
+    "payment": ["core/payment"],
     # Public posts and the content store they share with attachments. Never above messaging.
     "social": ["lib/posts", "lib/content"],
     # Secure delivery: sessions, envelopes and their codecs, the control lane, the outbox, the relay's
@@ -99,7 +101,8 @@ GROUPS: dict[str, list[str]] = {
 ALLOWED: dict[str, set[str]] = {
     "base": set(),
     "people": {"base"},
-    "net": {"base", "people"},
+    "payment": {"base", "people"},
+    "net": {"base", "people", "payment"},
     "social": {"base", "people"},
     "delivery": {"base", "people", "net"},
     "pricing": {"base", "people", "net", "delivery"},
@@ -108,13 +111,13 @@ ALLOWED: dict[str, set[str]] = {
     # Realtime rides delivery, not chat: call history reaches the records through delivery's store port.
     "calls": {"base", "people", "net", "delivery", "pricing", "media"},
     "broadcast": {"base", "people", "net", "delivery", "pricing", "media", "calls"},
-    "node": {"base", "people", "net"},
-    "relay": {"base", "people", "net"},
-    "mailbox": {"base", "people", "net", "relay"},
+    "node": {"base", "people", "payment", "net"},
+    "relay": {"base", "people", "payment", "net"},
+    "mailbox": {"base", "people", "payment", "net", "relay"},
     "ledger": {"base"},
     "product": {"base"},
     # pp-node-plus is built from the same sources; the default pp-node links no add-on (apps/node/).
-    "node_app": {"base", "product", "people", "net", "node", "relay", "mailbox", "ledger"},
+    "node_app": {"base", "product", "people", "payment", "net", "node", "relay", "mailbox", "ledger"},
     "app": set(GROUPS),
 }
 
