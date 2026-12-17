@@ -93,6 +93,7 @@ tests/node_upgrade_notice_test.cpp
 tests/node_compat_floor_test.cpp
 tests/node_home_page_test.cpp
 tests/node_kept_pin_test.cpp
+tests/node_mesh_publish_test.cpp
 tests/node_reset_test.cpp
 tests/node_third_party_notices_test.cpp
 ${CMAKE_CURRENT_BINARY_DIR}/NodeThirdPartyNotices.cpp
@@ -100,6 +101,7 @@ NodeCompatFloor.cpp
 NodeHeartbeat.cpp
 NodeHomePage.cpp
 NodeKeptPin.cpp
+NodeMeshPublish.cpp
 NodeReset.cpp
 NodeUpgradeNotice.cpp
 StatusHttpProtocol.cpp
@@ -119,6 +121,8 @@ NodeServiceAsks.cpp
     pp_core_base
     pp_core_tls
     pp_core_net
+    pp_core_net_registration
+    pp_mesh_host
     pp_core_sockets
     pp::http
     qrcodegen

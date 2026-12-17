@@ -58,10 +58,11 @@
    serving node that finds neither direct nor mapped parks on two relays from its hop policy and renews them; its
    verdict is `relayed` and names them (the ops JSON's `relays`), else `unreachable` with `no_public_node`; its DHT
    record names them. *Done:* the pins, nothing else changed.
-2. **Its relays in the directory row** (after a pp-cpp-core minor that sends `relays`, and `multiaddrs` even when
-   empty). The node sends both lists: its configured addresses, else the public ones it advertises, and
-   `MeshHost::AdvertisedRelays()`. A node with relays and no address claims no serving capability. It publishes
-   again when either list changes. `mesh_publish` keeps its default (on with configured addresses).
+2. **Its relays in the directory row.** pp-cpp-core v7.7.0 (`RegistrationPublishOpts::relays`: `relays`, and
+   `multiaddrs` even when empty). The node sends both lists (`MeshListingFor`): its configured addresses, else the
+   public ones it advertises, and `MeshHost::AdvertisedRelays()`. A node with relays and no address claims no serving
+   capability (`MeshNodePublishOpts`). It publishes again when either list changes, at most once a minute; with
+   neither, nothing. `mesh_publish` keeps its default (on with configured addresses). *Done.*
 3. Then the rest of hn5 ([PHASES](PHASES.md)): mapping turned on, no media relay on the relayed rung (HN007), the
    relays in the node's link and claim code, the three answers on the page (HN008).
 

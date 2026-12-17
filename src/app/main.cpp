@@ -497,6 +497,12 @@ std::shared_ptr<pp::node::RelayPins> OpenNodeRelayPins(const pp::node::NodeBoots
   return pins;
 }
 
+/** The directory listing as the mesh has it now: the configured addresses, else the verified public ones, and relays. */
+pp::node::MeshListing CurrentMeshListing(const pp::node::NodeBootstrapResult& boot) {
+  return pp::node::MeshListingFor(boot.config.mesh.advertise_multiaddrs, boot.mesh->AdvertisedAddresses(),
+                                  boot.mesh->AdvertisedRelays());
+}
+
 pp::node::NodeHeartbeatDeps MakeHeartbeatDeps(pp::node::NodeBootstrapResult& boot,
                                               std::shared_ptr<pp::node::IRelayAudience> audience) {
   pp::node::NodeHeartbeatDeps deps;
@@ -536,7 +542,8 @@ pp::node::NodeHeartbeatDeps MakeHeartbeatDeps(pp::node::NodeBootstrapResult& boo
         pp::node::HttpTimeout{.total_s = timeout_s, .connect_s = std::min(timeout_s, 5L)});
   };
   deps.reregister = [node, audience]() {
-    return pp::node::PublishOrRenewMeshNodeListing(node->config, *node->identity, "", audience);
+    return pp::node::PublishOrRenewMeshNodeListing(node->config, *node->identity, "", CurrentMeshListing(*node),
+                                                   audience);
   };
   deps.unix_ms = []() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
@@ -553,6 +560,9 @@ constexpr std::chrono::steady_clock::duration kPublishRetryInitial = std::chrono
 constexpr std::chrono::steady_clock::duration kPublishRetryMax = std::chrono::minutes(5);
 /** After a refusal asking again will not change: the registration is tried again once a day. */
 constexpr std::chrono::steady_clock::duration kPublishRetryRefused = std::chrono::hours(24);
+/** How often the listing is compared with the one published, and the least time between two publishes of a change. */
+constexpr std::chrono::steady_clock::duration kListingCheckEvery = std::chrono::seconds(5);
+constexpr std::chrono::steady_clock::duration kListingRepublishMin = std::chrono::minutes(1);
 
 /**
  * The wait before the next registration try after `error`: once a day after a permanent refusal (426, a relay older
@@ -1028,14 +1038,23 @@ int main(int argc, char** argv) {
   pp::node::NodeCompatFloor node_floor = MakeNodeCompatFloor(*boot, relay_pins);
   bool relay_calls_allowed = node_floor.RelayCallsAllowed();
 
-  // Publish/renew mesh_node listing when advertise multiaddrs configured; a failed first
-  // publish is retried with backoff below until the node is registered.
+  // Publish/renew the mesh_node listing (mesh_publish): its addresses and its relays. A failed first publish is
+  // retried with backoff below until the node is registered; a changed listing is published again (home-node hn5).
+  pp::node::MeshListing published_listing;
+  auto publish_listing = [&]() -> pp::node::Roe<bool> {
+    pp::node::MeshListing listing = CurrentMeshListing(*boot);
+    auto published =
+        pp::node::PublishOrRenewMeshNodeListing(boot->config, *boot->identity, "", listing, relay_audience);
+    if (published) {
+      published_listing = std::move(listing); // an empty one too: a listing that appears later is published
+    }
+    return published;
+  };
   std::chrono::steady_clock::duration publish_retry_delay = kPublishRetryInitial;
   auto publish_retry_due = std::chrono::steady_clock::now();
   bool publish_pending = !relay_calls_allowed;
   if (relay_calls_allowed) {
-    if (auto published = pp::node::PublishOrRenewMeshNodeListing(boot->config, *boot->identity, "", relay_audience);
-        !published) {
+    if (auto published = publish_listing(); !published) {
       NotePublishFailure(root, "mesh directory publish skipped/failed: ", published.error());
       publish_pending = true;
       publish_retry_delay = NextPublishRetryDelay(publish_retry_delay, published.error(), true);
@@ -1046,6 +1065,7 @@ int main(int argc, char** argv) {
   root.info << "pp-node running (SIGINT/SIGTERM to stop)";
   auto last_probe = std::chrono::steady_clock::now();
   auto last_mesh_publish = std::chrono::steady_clock::now();
+  auto last_listing_check = last_mesh_publish;
   // MeshPump drives the mesh (the only driver); this loop only schedules node chores.
   int exit_code = 0;
   while (!g_stop.load()) {
@@ -1085,8 +1105,7 @@ int main(int argc, char** argv) {
       }
     }
     if (relay_calls_allowed && publish_pending && now >= publish_retry_due) {
-      if (auto published = pp::node::PublishOrRenewMeshNodeListing(boot->config, *boot->identity, "", relay_audience);
-          published) {
+      if (auto published = publish_listing(); published) {
         publish_pending = false;
         last_mesh_publish = now;
       } else {
@@ -1100,9 +1119,23 @@ int main(int argc, char** argv) {
     }
     if (relay_calls_allowed && !publish_pending && now - last_mesh_publish > std::chrono::hours(12)) {
       last_mesh_publish = now;
-      if (auto published = pp::node::PublishOrRenewMeshNodeListing(boot->config, *boot->identity, "", relay_audience);
-          !published) {
+      if (auto published = publish_listing(); !published) {
         NotePublishFailure(root, "mesh directory renew failed: ", published.error());
+      }
+    }
+    // A listing that changed (a mapping found or lost, relays parked or dropped) goes to the directory again, at most
+    // once a minute; a failure retries with backoff like the first publish.
+    if (boot->config.mesh.mesh_publish && relay_calls_allowed && !publish_pending &&
+        now - last_listing_check >= kListingCheckEvery && now - last_mesh_publish >= kListingRepublishMin) {
+      last_listing_check = now;
+      if (CurrentMeshListing(*boot) != published_listing) {
+        last_mesh_publish = now;
+        if (auto published = publish_listing(); !published) {
+          NotePublishFailure(root, "mesh directory publish of a changed listing failed: ", published.error());
+          publish_pending = true;
+          publish_retry_delay = NextPublishRetryDelay(kPublishRetryInitial, published.error(), true);
+          publish_retry_due = now + publish_retry_delay;
+        }
       }
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(250));
