@@ -196,9 +196,8 @@ TEST_F(RelayOffersTest, IssuedAtMayBeAtMostFiveMinutesAhead) {
   EXPECT_EQ(Set(OfferJson(kNow + 5 * kMinute)).status, 200);
 }
 
-TEST_F(RelayOffersTest, OffersToAnyoneAndPricedOffersAreNotTakenYet) {
+TEST_F(RelayOffersTest, OffersToAnyoneAreNotTaken) {
   EXPECT_EQ(Set(OfferJson(kNow, 0, nullptr, nullptr, std::nullopt, RelayOfferWho::Anyone)).code, "invalid_request");
-  EXPECT_EQ(Set(OfferJson(kNow, 100)).code, "invalid_request");
   EXPECT_TRUE(Served().empty());
 }
 
