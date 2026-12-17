@@ -62,6 +62,8 @@ Roe<void> WriteWhole(const std::string& path, const std::string& text, const fs:
   return {};
 }
 
+// POSIX modes. Windows' std::filesystem models only read-only or not, so there a file is as private as the folder it
+// is in (the profile folder's ACL, the user's own); the tests check the modes on POSIX only.
 constexpr fs::perms kPrivate = fs::perms::owner_read | fs::perms::owner_write;
 constexpr fs::perms kPublic = kPrivate | fs::perms::group_read | fs::perms::others_read;
 

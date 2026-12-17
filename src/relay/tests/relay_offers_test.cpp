@@ -247,8 +247,10 @@ TEST_F(RelayOffersTest, TheKeptOwnerKeyIsTheClaimingAccountsOnly) {
   ASSERT_TRUE(relay::KeepRelayOwnerKey(relay_dir, owner_.id, owner_.public_key));
   EXPECT_EQ(relay::KeptRelayOwnerKey(relay_dir, owner_.id), owner_.public_key);
   EXPECT_FALSE(relay::KeptRelayOwnerKey(relay_dir, stranger_.id));
+#if !defined(_WIN32) // POSIX modes: Windows' std::filesystem only emulates them (read-only or not)
   EXPECT_EQ(fs::status(fs::path(relay_dir) / relay::kRelayOwnerKeyFileName).permissions() & fs::perms::all,
             fs::perms::owner_read | fs::perms::owner_write);
+#endif
 }
 
 } // namespace
