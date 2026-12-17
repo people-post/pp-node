@@ -79,6 +79,12 @@ public:
   bool TakesMail(const std::string& account_id) const;
   /** The account's registration while it holds. */
   std::optional<Registration> Find(const std::string& account_id) const;
+  /**
+   * Whether `account_id` may ask for a quote (pp-specs PAYMENT.md § The quote call): registered here, the owner, or
+   * with a usable invite in `body` (checked as at registration); else the refusal (`invite_required`, or
+   * `relay_upgrade_required` for an invite this relay can't read).
+   */
+  std::optional<RelayAnswer> CheckPayer(const std::string& account_id, const Object& body) const;
 
   /**
    * The provider receipt revokes this relay holds, the highest `revoked_at` per (provider, account), kept 30 days: for

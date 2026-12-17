@@ -7,6 +7,7 @@ add_executable(pp_node_relay_test
   relay_identity_test.cpp
   relay_offers_test.cpp
   relay_payment_watcher_test.cpp
+  relay_payments_test.cpp
   relay_operator_test.cpp
   relay_receipts_test.cpp
   relay_registration_store_test.cpp

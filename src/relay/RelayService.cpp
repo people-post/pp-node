@@ -120,6 +120,23 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
                              .known_networks = options.payment_networks,
                              .clock = options.clock});
     offers_->AddCalls(calls_);
+    // Quotes, and the watcher that credits them (idle, it reads nothing). Its ledgers are the node app's (RP003).
+    payment_watcher_ = std::make_shared<PaymentWatcher>(
+        payment_store_, PaymentWatcher::Options{.ledger = options.payment_ledger, .clock = options.clock});
+    payments_ = std::make_unique<RelayPayments>(
+        payment_store_, payment_watcher_,
+        RelayPayments::Options{
+            .audience = audience_,
+            .owner = owner_,
+            .offer = [offers = offers_.get()]() { return offers->InForce(core::RelayOfferWho::Friends); },
+            .check_payer = [registrations = registrations_.get()](
+                               const std::string& account_id,
+                               const Object& body) { return registrations->CheckPayer(account_id, body); },
+            .quote_ms = options.settings.payment_quote_hours * 60 * 60 * 1000,
+            .clock = options.clock,
+            .random = {}});
+    payments_->AddCalls(calls_);
+    payment_watcher_->Start();
   }
   mesh_ = &mesh;
   options_ = std::move(options);
@@ -148,6 +165,11 @@ void RelayService::Stop() {
   metrics_.Reset();
   upkeep_.Stop();
   signs_receipts_ = false;
+  if (payment_watcher_) {
+    payment_watcher_->Stop(); // before the mesh: its ledger reads use it
+  }
+  payments_.reset();
+  payment_watcher_.reset();
   offers_.reset();
   payment_store_.reset();
   registrations_.reset();

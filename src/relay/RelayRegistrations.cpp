@@ -275,6 +275,19 @@ struct RelayRegistrations::State {
       }
       return RelayRefusal("invite_required", "an invite from this relay's owner is needed");
     }
+    auto invite = UsableInvite(account_id, *invite_json, now);
+    if (auto* refused = std::get_if<RelayAnswer>(&invite)) {
+      return std::move(*refused);
+    }
+    const auto& usable = std::get<RelayInvite>(invite);
+    return Admission{.expires_at = std::min(now + kRegistrationLifetimeMs, usable.expires_at),
+                     .admitted_at = usable.issued_at,
+                     .admitted_until = usable.expires_at};
+  }
+
+  /** The owner's invite for `account_id`, as at registration (NODE_RELAY_RECORDS.md § Invite), or its refusal. */
+  std::variant<RelayInvite, RelayAnswer> UsableInvite(const std::string& account_id, const Object& invite_json,
+                                                      const int64_t now) const {
     const auto owner = Holding(*options.owner);
     if (!owner) {
       return RelayRefusal("invite_required", "this relay's owner has not registered here yet");
@@ -291,14 +304,31 @@ struct RelayRegistrations::State {
     // newer invite_version, an unknown signature algorithm or an unknown critical entry is "update needed",
     // `relay_upgrade_required`; every other refusal `invite_required`.
     auto invite =
-        ReceiveRelayInvite(*invite_json, *relay_id, *options.owner, account_id, owner->public_key, *revoked_at, now);
+        ReceiveRelayInvite(invite_json, *relay_id, *options.owner, account_id, owner->public_key, *revoked_at, now);
     if (!invite) {
       return AppError::IsNewerFormat(invite.error()) ? RelayRefusal("relay_upgrade_required", invite.error().message)
                                                      : RelayRefusal("invite_required", invite.error().message);
     }
-    return Admission{.expires_at = std::min(now + kRegistrationLifetimeMs, invite->expires_at),
-                     .admitted_at = invite->issued_at,
-                     .admitted_until = invite->expires_at};
+    return std::move(invite.value());
+  }
+
+  // PAYMENT.md § The quote call: registered here, the owner, or a usable invite in the body.
+  std::optional<RelayAnswer> CheckPayer(const std::string& account_id, const Object& body) const {
+    if (!options.owner) {
+      return RelayRefusal("invite_required", "this relay names no owner, so it admits no one yet");
+    }
+    if (account_id == *options.owner || Holding(account_id)) {
+      return std::nullopt;
+    }
+    const Object* invite_json = body.getObject("invite");
+    if (!invite_json) {
+      return RelayRefusal("invite_required", "not registered here, and no invite from this relay's owner");
+    }
+    auto invite = UsableInvite(account_id, *invite_json, Now());
+    if (auto* refused = std::get_if<RelayAnswer>(&invite)) {
+      return std::move(*refused);
+    }
+    return std::nullopt;
   }
 
   RelayAnswer Register(const std::string& peer_id, const Object& body) const {
@@ -615,6 +645,10 @@ bool RelayRegistrations::TakesMail(const std::string& account_id) const {
 
 std::optional<Registration> RelayRegistrations::Find(const std::string& account_id) const {
   return state_->Holding(account_id);
+}
+
+std::optional<RelayAnswer> RelayRegistrations::CheckPayer(const std::string& account_id, const Object& body) const {
+  return state_->CheckPayer(account_id, body);
 }
 
 std::vector<core::ProviderReceiptRevoke> RelayRegistrations::ReceiptRevokes() const {

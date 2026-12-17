@@ -85,8 +85,11 @@ TEST(RelaySettingsTest, PaymentSettingsAreCheckedAndGoTogether) {
   EXPECT_NE(s.error().message.find("go together"), std::string::npos);
 
   env.vars["PP_NODE_RELAY_PAYMENT_GENESIS"] = genesis;
+  EXPECT_FALSE(static_cast<bool>(relay::RelaySettings::Read(nullptr, env.Lookup()))) << "no network id";
+  env.vars["PP_NODE_RELAY_PAYMENT_NETWORK"] = "pp-test-net";
   s = relay::RelaySettings::Read(nullptr, env.Lookup());
   ASSERT_TRUE(static_cast<bool>(s)) << s.error().message;
+  EXPECT_EQ(s->payment_network, "pp-test-net");
   EXPECT_EQ(s->payment_ledger, node);
   EXPECT_EQ(s->payment_genesis, genesis);
 

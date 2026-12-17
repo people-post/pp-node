@@ -15,6 +15,7 @@ pp_node_add_library(pp_node_relay
     RegistrationStore.cpp
     RelayIdentity.cpp
     RelayOffers.cpp
+    RelayPayments.cpp
     RelayOperator.cpp
     RelayOperatorCommand.cpp
     RelayRegistrations.cpp

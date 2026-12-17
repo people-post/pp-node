@@ -108,6 +108,8 @@ public:
   Roe<std::optional<PaymentQuote>> Quote(const std::string& reference);
   /** The account's kept quotes, newest first. */
   Roe<std::vector<PaymentQuote>> Quotes(const std::string& account_id);
+  /** How many quotes the relay keeps, all accounts together. */
+  Roe<int64_t> QuoteCount();
 
   /** Each (network, `pay_to`) with a reference open at `now_ms`. */
   Roe<std::vector<PaymentTarget>> OpenTargets(int64_t now_ms);

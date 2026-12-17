@@ -250,6 +250,15 @@ Roe<std::vector<PaymentQuote>> PaymentStore::Quotes(const std::string& account_i
   return quotes;
 }
 
+Roe<int64_t> PaymentStore::QuoteCount() {
+  const std::lock_guard<std::mutex> lock(mu_);
+  Stmt s(db_, "SELECT COUNT(*) FROM quotes");
+  if (!s.ok() || s.Step() != SQLITE_ROW) {
+    return DbError(db_, "cannot count the quotes");
+  }
+  return s.ColInt(0);
+}
+
 Roe<std::vector<PaymentTarget>> PaymentStore::OpenTargets(const int64_t now_ms) {
   const std::lock_guard<std::mutex> lock(mu_);
   Stmt s(db_,

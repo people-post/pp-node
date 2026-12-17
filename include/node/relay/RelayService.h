@@ -3,7 +3,9 @@
 #include "node/relay/RelayCalls.h"
 #include "node/relay/Periodic.h"
 #include "node/relay/RelayEndpoint.h"
+#include "node/relay/PaymentWatcher.h"
 #include "node/relay/RelayOffers.h"
+#include "node/relay/RelayPayments.h"
 #include "node/relay/RelayRegistrations.h"
 #include "node/relay/RelaySettings.h"
 #include "core/net/RelayLink.h"
@@ -62,6 +64,8 @@ public:
      * on another is refused. Empty: none, so the relay takes free offers only.
      */
     std::function<std::vector<std::string>()> payment_networks;
+    /** The ledger of a payment network, for the watcher and quotes (RP003); empty: none, so no quote is made. */
+    PaymentWatcher::Resolve payment_ledger;
   };
 
   RelayService() = default;
@@ -136,6 +140,8 @@ private:
   std::shared_ptr<RegistrationStore> registration_store_;
   std::shared_ptr<PaymentStore> payment_store_;
   std::unique_ptr<RelayOffers> offers_;
+  std::shared_ptr<PaymentWatcher> payment_watcher_;
+  std::unique_ptr<RelayPayments> payments_;
   Periodic upkeep_;
   ScopedMetricsCollector metrics_;
 };

@@ -91,7 +91,7 @@ pp-node-plus, the edition we ship with the relay, has the ledger too.
   start; idle, it reads nothing.
 - **Ledger network:** the offer's `pay_to` network, learnt from its card (pp-ledger's `pp-ledger-network-card` v1:
   `networkId`, genesis hash, nodes), read with pp-ledger's library. Sources, in order: the settings
-  `relay.payment_ledger` and `relay.payment_genesis`, then the cards in `relay.payment_networks`
+  `relay.payment_network`, `relay.payment_ledger` and `relay.payment_genesis`, then the cards in `relay.payment_networks`
   ([RP003](DECISIONS.md#rp003--the-ledger-network-comes-from-a-network-card-or-the-settings)). The watcher reads the
   card's nodes with pp-ledger's client over this node's own Amp, as the ledger role does. Neither: the relay can't
   take payment on that network.
@@ -128,8 +128,9 @@ pp-node-plus, the edition we ship with the relay, has the ledger too.
 
 | Setting | Default | What |
 |---------|---------|------|
-| `relay.payment_ledger` | none | A ledger node to read: a multiaddr with its PeerId; with `relay.payment_genesis`, it stands for a card |
-| `relay.payment_genesis` | none | That network's genesis hash (hex) |
+| `relay.payment_network` | none | A ledger network's id; with the next two it stands for a card (all three or none), over the folder's card for it |
+| `relay.payment_ledger` | none | A node of it to read: a multiaddr with its PeerId |
+| `relay.payment_genesis` | none | Its genesis hash (64 hex digits) |
 | `relay.payment_networks` | `<profile dir>/networks` | The folder of network cards (`*.json`, one card each), put there by a package or an operator; two cards for one network that disagree on its genesis are both refused |
 | `relay.payment_quote_hours` | 24 | How long a quote lasts, 1 to 168 |
 

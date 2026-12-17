@@ -31,11 +31,12 @@ struct RelaySettings {
   std::string certificate;
 
   /**
-   * Paying the relay (projects/relay-payment RP003). `payment_ledger` / PP_NODE_RELAY_PAYMENT_LEDGER: a ledger node to
-   * read (a multiaddr ending in /p2p/<PeerId>), with `payment_genesis` / PP_NODE_RELAY_PAYMENT_GENESIS, its network's
-   * genesis hash (64 hex digits): together they stand for a network card, and win over the folder's. One without the
-   * other is an error.
+   * Paying the relay (projects/relay-payment RP003). `payment_network` / PP_NODE_RELAY_PAYMENT_NETWORK: a ledger
+   * network's id; `payment_ledger` / PP_NODE_RELAY_PAYMENT_LEDGER: a node of it to read (a multiaddr ending in
+   * /p2p/<PeerId>); `payment_genesis` / PP_NODE_RELAY_PAYMENT_GENESIS: its genesis hash (64 hex digits). Together they
+   * stand for a network card, and win over the folder's card for that network; set all three or none.
    */
+  std::string payment_network;
   std::string payment_ledger;
   std::string payment_genesis;
   /**

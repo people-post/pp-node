@@ -35,7 +35,7 @@ struct SignedCallSpec {
 
 /**
  * The spec of a relay call by its op name (`register`, `revoke`, `send`, `poll_inbox`, `watch`, `stream_history`,
- * `ack_inbox`, `clear_inbox`, `device_register`, `device_unregister`, `invite-revoke`, `receipt`, `claim`); null for a call this
+ * `ack_inbox`, `clear_inbox`, `device_register`, `device_unregister`, `invite-revoke`, `receipt`, `claim`, `pay-quote`); null for a call this
  * relay does not check.
  */
 const SignedCallSpec* RelaySignedCallSpec(std::string_view op);
@@ -67,7 +67,8 @@ struct SignedCallCheck {
  *   2. `audience` not `audience` (this relay's PeerId): `wrong_audience` (401);
  *   3. the fields and `ext_b64` (malformed: 400), the typed blobs' algorithm ids (unknown: `relay_upgrade_required`);
  *   4. the window (`timestamp` more than kSignedCallWindowMs from `now_ms`: 401);
- *   5. the caller's key (`key`: its refusal as given; registration: the body's own key, which names the account);
+ *   5. the caller's key (`key`: its refusal as given; registration and `pay-quote`: the body's own key, which names
+ *      the account);
  *   6. the signature over the bytes built with `audience` (401);
  *   7. an unknown critical entry: `relay_upgrade_required`. Unknown body keys and non-critical entries are ignored.
  */
