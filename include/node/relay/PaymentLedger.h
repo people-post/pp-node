@@ -31,6 +31,8 @@ struct LedgerTransfer {
   uint64_t amount = 0;
   /** As its sender signed it: raw bytes. */
   std::string meta;
+  /** Unix seconds from which its block is final: set in a read through the tip (TailTo), 0 otherwise. */
+  int64_t final_at_s = 0;
 };
 
 /** One page of transfers to an account, read from a height on. */
@@ -67,6 +69,17 @@ public:
   virtual Roe<LedgerTransfersPage> TransfersTo(uint64_t account, uint64_t from, const std::string& after) = 0;
   /** Whether the account exists; an error when the node can't say. */
   virtual Roe<bool> AccountExists(uint64_t account) = 0;
+  /**
+   * Transfers to `account` from `from` up to the ledger's tip, final or not, each with its block's `final_at_s`
+   * (pp-specs PAYMENT.md § Admitted before it is final; pp-ledger TX_TO_ACCOUNT version 2). An error from a ledger that
+   * can't read ahead of finality (a node before pp-ledger lib-v4.5.0): then nobody is admitted early.
+   */
+  virtual Roe<LedgerTransfersPage> TailTo(uint64_t account, uint64_t from, const std::string& after) {
+    (void)account;
+    (void)from;
+    (void)after;
+    return Error("this ledger is read up to its final height only");
+  }
 };
 
 } // namespace pp::node::relay

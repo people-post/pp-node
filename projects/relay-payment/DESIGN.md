@@ -121,6 +121,18 @@ pp-node-plus, the edition we ship with the relay, has the ledger too.
   while the relay is free). On a priced
   relay, `register` and `receipt` from any account but the owner need `paid_until` after now, else `payment_required`
   (402). A registration's end, and a receipt's, is at most `paid_until`.
+- **Admitted before it is final** (pp-specs FL012, PAYMENT.md § Admitted before it is final): after each read of the
+  final blocks, the watcher reads on to the ledger's tip (pp-ledger's version 2 read, `throughTip`, lib-v4.5.0) from
+  the final cursor, never moving it. Transfers there that meet the counting's conditions (type, token, a kept
+  reference) are *seen*, summed per reference, each reference with the newest `finalAt` among its seen blocks. While
+  received + seen ≥ amount, the account is admitted until that `finalAt` + 1 h: the paid-time check takes the later of
+  paid time and admission, so a registration or receipt made under admission ends by then. Nothing is credited on
+  sight; the credit comes when the block is final, and moves the transfer from seen to received. Seen transfers are
+  read again each time, so a dropped block (or a `rewound` tail) needs no undoing, and a resend in a later block takes
+  that block's `finalAt` ([RP008](DECISIONS.md#rp008--seen-transfers-are-kept-in-memory-and-read-again-each-time)).
+  A ledger node that refuses the read through the tip admits nobody early; the log says so once.
+- The quote's answer carries `seen` and `admitted_until` on a pending or kept-ended quote (`admitted_until` only while
+  admitted), as pp-cpp-core v7.8.0 writes them.
 - A relay that becomes priced keeps today's registrations until their next receipt renewal, as the contract says
   (§ Pricing a relay that already has friends): nothing is ended at `offer-set`.
 - `periods` 0 (the status) answers `free` on a free relay and for the owner; `none` with no kept quote; else the newest

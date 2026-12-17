@@ -386,3 +386,116 @@ TEST_F(RelayPaymentsTest, NoQuoteWhileThePayToAccountIsMissing) {
 }
 
 } // namespace
+
+// PAYMENT.md § Admitted before it is final: a whole payment seen in a block not yet final admits the account until an
+// hour past that block's finality; the quote says so; the credit comes at finality, once, and admission is over then.
+TEST_F(RelayPaymentsTest, APaymentSeenBeforeItIsFinalAdmitsUntilAnHourPastItsFinality) {
+  Price(kPrice, now_);
+  const auto quote = core::RelayPayQuoteFromJson(Ask(stranger_, 1, Invite(stranger_)).body).value();
+  const int64_t final_at_s = now_ / 1000 + 3600;
+  ledger_->AddBlockFinalAt({Pay(quote.reference, kPrice)}, final_at_s);
+  watcher_->ReadOnce();
+
+  const auto seen = core::RelayPayQuoteFromJson(Ask(stranger_, 0, Invite(stranger_)).body).value();
+  EXPECT_EQ(seen.state, RelayPayState::kPending) << "nothing is credited on sight";
+  EXPECT_EQ(seen.received, 0u);
+  EXPECT_EQ(seen.seen, kPrice);
+  const int64_t admitted_until = final_at_s * 1000 + relay::kAdmittedPastFinalMs;
+  EXPECT_EQ(seen.admitted_until, admitted_until);
+  EXPECT_EQ(seen.paid_until, 0);
+  EXPECT_EQ(store_->PaidUntil(stranger_.id).value(), 0);
+  ASSERT_EQ(Register(stranger_, Invite(stranger_)).status, 200) << "admitted";
+  EXPECT_EQ(registrations_->Find(stranger_.id)->expires_at_ms, admitted_until) << "no later than the admission";
+
+  ledger_->FinalizeAll();
+  watcher_->ReadOnce();
+  const auto credited = core::RelayPayQuoteFromJson(Ask(stranger_, 0, Invite(stranger_)).body).value();
+  EXPECT_EQ(credited.state, RelayPayState::kCredited);
+  EXPECT_EQ(credited.seen, 0u) << "a credited quote carries neither";
+  EXPECT_EQ(credited.admitted_until, 0);
+  EXPECT_EQ(credited.paid_until, now_ + relay::kPeriodMs) << "credited once, at finality";
+}
+
+// Counted and seen together reach the amount: a part paid and final, the rest seen. A part alone admits nobody.
+TEST_F(RelayPaymentsTest, CountedAndSeenTogetherMustReachTheAmount) {
+  Price(kPrice, now_);
+  const auto quote = core::RelayPayQuoteFromJson(Ask(stranger_, 1, Invite(stranger_)).body).value();
+  ledger_->AddBlock({Pay(quote.reference, 100)});
+  ledger_->FinalizeAll();
+  ledger_->AddBlockFinalAt({Pay(quote.reference, 150)}, now_ / 1000 + 3600);
+  watcher_->ReadOnce();
+  auto status = core::RelayPayQuoteFromJson(Ask(stranger_, 0, Invite(stranger_)).body).value();
+  EXPECT_EQ(status.received, 100u);
+  EXPECT_EQ(status.seen, 150u);
+  EXPECT_EQ(status.admitted_until, 0) << "250 of 300";
+  EXPECT_EQ(Register(stranger_, Invite(stranger_)).code, "payment_required");
+
+  ledger_->AddBlockFinalAt({Pay(quote.reference, 50)}, now_ / 1000 + 3700);
+  watcher_->ReadOnce();
+  status = core::RelayPayQuoteFromJson(Ask(stranger_, 0, Invite(stranger_)).body).value();
+  EXPECT_EQ(status.seen, 200u);
+  EXPECT_EQ(status.admitted_until, (now_ / 1000 + 3700) * 1000 + relay::kAdmittedPastFinalMs)
+      << "the newest seen block's finality";
+  EXPECT_EQ(Register(stranger_, Invite(stranger_)).status, 200);
+}
+
+// A dropped block needs no undoing: the transfer is no longer seen, admission ends, and nothing was credited. A resend
+// in a later block is seen there, at its own finality.
+TEST_F(RelayPaymentsTest, ADroppedBlockEndsAdmissionAndAResendIsSeenAtItsNewPlace) {
+  Price(kPrice, now_);
+  const auto quote = core::RelayPayQuoteFromJson(Ask(stranger_, 1, Invite(stranger_)).body).value();
+  const uint64_t height = ledger_->AddBlockFinalAt({Pay(quote.reference, kPrice)}, now_ / 1000 + 3600);
+  watcher_->ReadOnce();
+  ASSERT_GT(core::RelayPayQuoteFromJson(Ask(stranger_, 0, Invite(stranger_)).body).value().admitted_until, 0);
+
+  ledger_->DropFrom(height);
+  watcher_->ReadOnce();
+  auto status = core::RelayPayQuoteFromJson(Ask(stranger_, 0, Invite(stranger_)).body).value();
+  EXPECT_EQ(status.seen, 0u);
+  EXPECT_EQ(status.admitted_until, 0);
+  EXPECT_EQ(Register(stranger_, Invite(stranger_)).code, "payment_required");
+  EXPECT_EQ(store_->PaidUntil(stranger_.id).value(), 0) << "nothing to take back";
+
+  ledger_->AddBlock();
+  ledger_->AddBlockFinalAt({Pay(quote.reference, kPrice)}, now_ / 1000 + 4000);
+  watcher_->ReadOnce();
+  status = core::RelayPayQuoteFromJson(Ask(stranger_, 0, Invite(stranger_)).body).value();
+  EXPECT_EQ(status.seen, kPrice) << "seen once, at its new place";
+  EXPECT_EQ(status.admitted_until, (now_ / 1000 + 4000) * 1000 + relay::kAdmittedPastFinalMs);
+}
+
+// Admission ends at its time when the payment never becomes final; a registration made under it runs out by itself.
+TEST_F(RelayPaymentsTest, AdmissionEndsAtItsTime) {
+  Price(kPrice, now_);
+  const auto quote = core::RelayPayQuoteFromJson(Ask(stranger_, 1, Invite(stranger_)).body).value();
+  ledger_->AddBlockFinalAt({Pay(quote.reference, kPrice)}, now_ / 1000 + 3600);
+  watcher_->ReadOnce();
+  ASSERT_EQ(Register(stranger_, Invite(stranger_)).status, 200);
+  now_ += 2 * kHour + 1; // past the finality time and its hour; the ledger never made the block final
+  watcher_->ReadOnce();
+  const auto status = core::RelayPayQuoteFromJson(Ask(stranger_, 0, Invite(stranger_)).body).value();
+  EXPECT_EQ(status.seen, kPrice);
+  EXPECT_EQ(status.admitted_until, 0);
+  EXPECT_EQ(Register(stranger_, Invite(stranger_)).code, "payment_required");
+  EXPECT_EQ(Renew(stranger_).code, "registration_expired") << "the one made under admission ran out at its time";
+}
+
+// A ledger node that can't read ahead of finality: nobody is admitted early and no `seen`; credit at finality as before.
+TEST_F(RelayPaymentsTest, ALedgerThatCantReadAheadAdmitsNobodyEarly) {
+  ledger_->reads_tail = false;
+  Price(kPrice, now_);
+  const auto quote = core::RelayPayQuoteFromJson(Ask(stranger_, 1, Invite(stranger_)).body).value();
+  ledger_->AddBlockFinalAt({Pay(quote.reference, kPrice)}, now_ / 1000 + 3600);
+  watcher_->ReadOnce();
+  auto status = core::RelayPayQuoteFromJson(Ask(stranger_, 0, Invite(stranger_)).body).value();
+  EXPECT_EQ(status.seen, 0u);
+  EXPECT_EQ(status.admitted_until, 0);
+  EXPECT_EQ(Register(stranger_, Invite(stranger_)).code, "payment_required");
+  EXPECT_TRUE(watcher_->Available(kNetwork).available) << "it still takes payment";
+
+  ledger_->FinalizeAll();
+  watcher_->ReadOnce();
+  status = core::RelayPayQuoteFromJson(Ask(stranger_, 0, Invite(stranger_)).body).value();
+  EXPECT_EQ(status.state, RelayPayState::kCredited);
+  EXPECT_EQ(Register(stranger_, Invite(stranger_)).status, 200);
+}

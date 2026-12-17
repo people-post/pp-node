@@ -98,7 +98,10 @@ The owner's app may set the relay's offer, free or priced (pp-specs [`contracts/
 projects/relay-payment). A priced offer names a ledger network and the account paid; the relay takes it only on a
 network it can read (a card in `payment_networks`, or the three `payment_*` settings). Then each friend's app asks for
 a quote, pays it on the ledger with the quote's reference, and the relay credits the paid time once the transfer is in
-a final block. On a priced relay, registering and renewing a receipt need paid time from every account but the owner's,
+a final block. Before that, a payment seen whole in blocks not yet final admits the account until an hour past the
+newest such block's finality (pp-specs PAYMENT.md § Admitted before it is final): it may register, and what it is given
+ends by then; nothing is credited until the block is final. A ledger node before pp-ledger lib-v4.5.0 can't read ahead,
+and then nobody is admitted early. On a priced relay, registering and renewing a receipt need paid time from every account but the owner's,
 and end no later than it. The relay reads the ledger only while a reference is open, every 20 seconds; it stops taking
 payment on a network that is not the one its card names, or whose history is in doubt (the log says why, and
 `operator payments reread` restarts it).

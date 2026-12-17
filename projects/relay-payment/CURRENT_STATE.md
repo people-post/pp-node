@@ -1,6 +1,6 @@
 # Paying a relay — current state
 
-**2026-12-17:** steps 1 to 5 are built; the lab run waits for a lib-v4 ledger network.
+**2026-12-17:** steps 1 to 6 are merged (#97); admission before finality is built on its own branch.
 
 - Step 1: `PaymentStore` (`<profile dir>/relay/payments.db`), `RelayOffers` with `offers` and `offer-set` in the
   contract's check order, and the owner's key kept at the claim (`relay-owner-key.json`, RP002). A priced offer is
@@ -26,6 +26,11 @@
   pp-ledger network from pp-ledger's smoke library, one pp-node relay, the lab client's `offer_set` and `pay_quote`, a
   real transfer by `pp-client`. It takes about an hour: pp-ledger's shortest finality is 1 h, and the watcher counts
   only final transfers. The devnet is for the end-to-end demo only.
+- Step 7 (built), admission before finality (PHASES 6), in its own pull request after the first: pp-ledger lib-v4.5.0, pp-cpp-core
+  v7.8.0 and pp-specs v1.7.0 pinned. The watcher reads on to the tip after each final read (`PaymentLedger::TailTo`);
+  the store keeps seen transfers in memory (RP008) and answers `AdmittedUntil`; the paid-time check takes the later of
+  paid time and admission; `pay-quote` answers `seen` and `admitted_until`. Tested on the fake ledger: admission and
+  its end, counted and seen together, a dropped block, a resend, a ledger that can't read ahead, the credit at finality.
 
 Left: `/status`'s payment section goes with the owner's status page (home-node hn3), which reads the services the
 same way.

@@ -15,3 +15,6 @@ a commit per step.
    extended once the payment is final, and refused without it", in-process.
 5. **Operators and the lab.** Settings, `operator offers` / `operator payments`, `/status` and `/metrics`, docs; the
    node lab's N-RELAY-PAY on a local ledger network (the devnet for the end-to-end demo).
+6. **Admitted before it is final** (pp-specs FL012; pp-ledger lib-v4.5.0, pp-cpp-core v7.8.0). The tail read, seen
+   transfers, admission until an hour past finality, `seen` and `admitted_until` in the quote. *Shows:* a friend
+   registers within a minute of paying, and the credit still comes only at finality.

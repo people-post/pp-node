@@ -4,6 +4,7 @@
 #include "node/relay/PaymentLedger.h"
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -70,6 +71,23 @@ struct PaymentTarget {
   uint64_t pay_to = 0;
   bool operator==(const PaymentTarget&) const = default;
 };
+
+/** What a reference has in blocks not yet final (PAYMENT.md § Admitted before it is final). */
+struct PaymentSeen {
+  /** The sum of its seen transfers. */
+  uint64_t amount = 0;
+  /** Unix seconds: the newest finality time among the blocks that hold them. */
+  int64_t final_at_s = 0;
+};
+
+/** Admission lasts this long past the newest seen block's finality: the credit takes over before it ends. */
+inline constexpr int64_t kAdmittedPastFinalMs = 60LL * 60 * 1000;
+
+/**
+ * Until when `quote` admits its account on `seen` (Unix ms), 0 when it doesn't: not credited, its received and seen
+ * together reach its amount, and the hour past the newest seen block's finality is still ahead of `now_ms`.
+ */
+int64_t AdmittedUntil(const PaymentQuote& quote, const PaymentSeen& seen, int64_t now_ms);
 
 /** A quote a page credited. */
 struct PaymentCredit {
@@ -145,14 +163,35 @@ public:
   /** Drops references past their keep time with their counted transfers, then cursors with no open reference. */
   Roe<void> Tidy(int64_t now_ms);
 
+  /**
+   * What the tail shows for `target` (its transfers past the final cursor, read through the tip), in place of what it
+   * showed before: the native `T_DEFAULT` transfers whose `meta` is a reference open for `target`, summed per
+   * reference with the newest finality time. By reference, so a resend in a later block moves it there. Kept in
+   * memory only: after a restart the next read sees the tail again. Count takes what it counts off what is seen.
+   */
+  Roe<void> PutSeen(const PaymentTarget& target, const std::vector<LedgerTransfer>& tail);
+  /** Forgets what was seen for `target`: its tail can't be read, so nobody is admitted early on it. */
+  void ClearSeen(const PaymentTarget& target);
+  /** What is seen for `reference`; none when nothing is. */
+  std::optional<PaymentSeen> Seen(const std::string& reference) const;
+  /** Until when the account is admitted on what is seen (Unix ms; AdmittedUntil over its kept quotes), 0 if not. */
+  Roe<int64_t> AdmittedUntil(const std::string& account_id, int64_t now_ms);
+
   const std::string& Path() const { return path_; }
 
 private:
   PaymentStore(sqlite3* db, std::string path);
 
+  struct SeenEntry {
+    PaymentTarget target;
+    PaymentSeen seen;
+  };
+
   mutable std::mutex mu_;
   sqlite3* db_ = nullptr;
   std::string path_;
+  /** By reference: what its tail showed (PutSeen); in memory. */
+  std::map<std::string, SeenEntry> seen_;
 };
 
 } // namespace pp::node::relay
