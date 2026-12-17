@@ -44,30 +44,12 @@ public:
 
   Roe<relay::LedgerTransfersPage> TransfersTo(const uint64_t account, const uint64_t from,
                                               const std::string& after) override {
-    auto reader = Reader();
-    if (!reader) {
-      return reader.error();
-    }
-    auto page = (*reader)->TransfersTo(account, from, after);
-    if (!page) {
-      return page.error();
-    }
-    relay::LedgerTransfersPage out{.network_id = page->network_id,
-                                   .genesis_hash = page->genesis_hash,
-                                   .finalized_height = page->finalized_height,
-                                   .rewound = page->rewound,
-                                   .transfers = {},
-                                   .next_height = page->next_height,
-                                   .last_hash = page->last_hash};
-    for (const auto& t : page->transfers) {
-      out.transfers.push_back(relay::LedgerTransfer{.height = t.height,
-                                                    .index = t.index,
-                                                    .is_transfer = t.is_transfer,
-                                                    .token_id = t.token_id,
-                                                    .amount = t.amount,
-                                                    .meta = t.meta});
-    }
-    return out;
+    return Read(account, from, after, false);
+  }
+
+  Roe<relay::LedgerTransfersPage> TailTo(const uint64_t account, const uint64_t from,
+                                         const std::string& after) override {
+    return Read(account, from, after, true);
   }
 
   Roe<bool> AccountExists(const uint64_t account) override {
@@ -87,6 +69,35 @@ public:
   }
 
 private:
+  Roe<relay::LedgerTransfersPage> Read(const uint64_t account, const uint64_t from, const std::string& after,
+                                       const bool through_tip) {
+    auto reader = Reader();
+    if (!reader) {
+      return reader.error();
+    }
+    auto page = (*reader)->TransfersTo(account, from, after, through_tip);
+    if (!page) {
+      return page.error();
+    }
+    relay::LedgerTransfersPage out{.network_id = page->network_id,
+                                   .genesis_hash = page->genesis_hash,
+                                   .finalized_height = page->finalized_height,
+                                   .rewound = page->rewound,
+                                   .transfers = {},
+                                   .next_height = page->next_height,
+                                   .last_hash = page->last_hash};
+    for (const auto& t : page->transfers) {
+      out.transfers.push_back(relay::LedgerTransfer{.height = t.height,
+                                                    .index = t.index,
+                                                    .is_transfer = t.is_transfer,
+                                                    .token_id = t.token_id,
+                                                    .amount = t.amount,
+                                                    .meta = t.meta,
+                                                    .final_at_s = t.final_at});
+    }
+    return out;
+  }
+
   Roe<ledger::ChainReader*> Reader() {
     const std::lock_guard<std::mutex> lock(mu_);
     if (closed_) {

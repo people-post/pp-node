@@ -27,6 +27,11 @@ using namespace ::pp::core;
  * it; its ledger node doesn't answer (3 failed reads in a row); the node serves another network or genesis than the
  * card's; or the history is in doubt (a rewind below a read cursor, or the node says so). Each has a reason, logged
  * when it starts. Reading again re-checks it: nothing is pinned from what a node says.
+ *
+ * After the final read, each pass reads the tail too: the blocks past the final cursor up to the tip (PAYMENT.md
+ * § Admitted before it is final), into PaymentStore::PutSeen. The tail is read afresh from the final cursor every
+ * pass, so a block the ledger dropped is simply no longer seen. A ledger that can't read ahead (a node before
+ * pp-ledger lib-v4.5.0) admits nobody early; it is logged once and takes nothing else away.
  */
 class PaymentWatcher {
 public:
@@ -80,6 +85,8 @@ private:
     std::string last_failure;
     /** Set when reading found a reason to stop crediting. */
     std::optional<std::string> stopped;
+    /** Why its tail can't be read (nobody admitted early); none while it can. */
+    std::optional<std::string> no_tail;
   };
 
   int64_t Now() const;
@@ -88,6 +95,10 @@ private:
   Roe<std::optional<std::string>> ReadTarget(PaymentLedger& ledger, const PaymentTarget& target,
                                              const LedgerStatus& status, int64_t now);
   Roe<PaymentCursor> StartFrom(PaymentLedger& ledger, uint64_t pay_to, const LedgerStatus& status);
+  /** Reads `target`'s tail from its final cursor into the store's seen; clears it when the tail can't be read. */
+  void ReadTail(PaymentLedger& ledger, const PaymentTarget& target);
+  void TailUnread(const std::string& network, const std::string& why);
+  void TailRead(const std::string& network);
   void Failed(const std::string& network, const std::string& why);
   void Stopped(const std::string& network, const std::string& why);
   void Succeeded(const std::string& network);

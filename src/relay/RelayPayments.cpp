@@ -7,6 +7,7 @@
 
 #include <sodium.h>
 
+#include <algorithm>
 #include <mutex>
 #include <utility>
 
@@ -37,7 +38,7 @@ struct RelayPayments::State {
     return answer;
   }
 
-  static RelayAnswer Answer(const PaymentQuote& q, const int64_t paid_until, const int64_t now) {
+  RelayAnswer Answer(const PaymentQuote& q, const int64_t paid_until, const int64_t now) const {
     core::RelayPayQuote quote;
     quote.state = q.credited_ms           ? core::RelayPayState::kCredited
                   : now > q.expires_at_ms ? core::RelayPayState::kExpired
@@ -50,6 +51,13 @@ struct RelayPayments::State {
     quote.periods = q.periods;
     quote.reference = q.reference;
     quote.expires_at = q.expires_at_ms;
+    // PAYMENT.md § Admitted before it is final: what is seen, and the admission it gives, on a quote not credited.
+    if (!q.credited_ms) {
+      if (const auto seen = store->Seen(q.reference)) {
+        quote.seen = seen->amount;
+        quote.admitted_until = AdmittedUntil(q, *seen, now);
+      }
+    }
     return Answer(quote);
   }
 
@@ -146,7 +154,10 @@ std::function<std::optional<int64_t>(const std::string&)> RelayPayments::PaidTim
       return std::nullopt;
     }
     auto paid = state->store->PaidUntil(account_id);
-    return paid ? *paid : int64_t{0};
+    // Admitted on a payment seen and not yet final (PAYMENT.md § Admitted before it is final): served as paid time
+    // until the admission ends, so what is issued under it ends by then too.
+    auto admitted = state->store->AdmittedUntil(account_id, state->Now());
+    return std::max(paid ? *paid : int64_t{0}, admitted ? *admitted : int64_t{0});
   };
 }
 

@@ -52,8 +52,9 @@ public:
   void AddCalls(RelayCallRouter& router) const;
 
   /**
-   * The account's paid time while the offer in force has a price (0 for none, or when it can't be read); none while
-   * the relay is free: RelayRegistrations::SetPaidTime.
+   * The account's paid time while the offer in force has a price, or its admission on a payment seen and not yet
+   * final when that ends later (0 for neither, or when they can't be read); none while the relay is free:
+   * RelayRegistrations::SetPaidTime.
    */
   std::function<std::optional<int64_t>(const std::string& account_id)> PaidTime() const;
 

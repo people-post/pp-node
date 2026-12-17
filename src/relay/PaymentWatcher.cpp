@@ -103,8 +103,42 @@ void PaymentWatcher::ReadNetwork(const std::string& network, const std::vector<u
       Stopped(network, **read);
       return;
     }
+    ReadTail(*ledger, PaymentTarget{.network = network, .pay_to = pay_to});
   }
   Succeeded(network);
+}
+
+void PaymentWatcher::ReadTail(PaymentLedger& ledger, const PaymentTarget& target) {
+  auto held = store_->Cursor(target);
+  if (!held || !*held) {
+    store_->ClearSeen(target);
+    return;
+  }
+  PaymentCursor at = **held;
+  std::vector<LedgerTransfer> tail;
+  for (int i = 0; i < options_.max_pages; ++i) {
+    auto page = ledger.TailTo(target.pay_to, at.next_height, at.last_hash);
+    if (!page) {
+      store_->ClearSeen(target);
+      TailUnread(target.network, page.error().message);
+      return;
+    }
+    if (auto wrong = WrongChain(ledger, page->network_id, page->genesis_hash); wrong || page->rewound) {
+      // The final read just checked the history; a tail that moves under it is read again next pass.
+      store_->ClearSeen(target);
+      return;
+    }
+    tail.insert(tail.end(), page->transfers.begin(), page->transfers.end());
+    if (page->next_height == at.next_height) {
+      break; // at the tip
+    }
+    at = PaymentCursor{.next_height = page->next_height, .last_hash = page->last_hash};
+  }
+  if (auto put = store_->PutSeen(target, tail); !put) {
+    Log().error << "relay payments: " << put.error().message;
+    return;
+  }
+  TailRead(target.network);
 }
 
 Roe<std::optional<std::string>> PaymentWatcher::ReadTarget(PaymentLedger& ledger, const PaymentTarget& target,
@@ -249,7 +283,26 @@ void PaymentWatcher::Succeeded(const std::string& network) {
   if (n.stopped || n.failures >= kFailuresBeforeUnavailable) {
     Log().info << "relay payments: taking payment on " << network << " again";
   }
-  n = NetworkState{};
+  n = NetworkState{.no_tail = n.no_tail};
+}
+
+void PaymentWatcher::TailUnread(const std::string& network, const std::string& why) {
+  const std::lock_guard<std::mutex> lock(mu_);
+  auto& n = networks_[network];
+  if (!n.no_tail) {
+    Log().warning << "relay payments: can't read " << network << " ahead of finality (" << why
+                  << "): nobody is admitted before a payment is final";
+  }
+  n.no_tail = why;
+}
+
+void PaymentWatcher::TailRead(const std::string& network) {
+  const std::lock_guard<std::mutex> lock(mu_);
+  auto& n = networks_[network];
+  if (n.no_tail) {
+    Log().info << "relay payments: reading " << network << " ahead of finality again";
+  }
+  n.no_tail.reset();
 }
 
 } // namespace pp::node::relay

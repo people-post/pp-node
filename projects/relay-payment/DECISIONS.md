@@ -85,3 +85,14 @@ time (the owner's excepted), and a registration's or a receipt's end is at most 
 **Rationale:** The contract's § Pricing a relay that already has friends: each friend's next renewal is where paying
 starts, within a week. Capping what is issued, rather than ending what was, keeps every registration the relay already
 answered for.
+
+## RP008 — Seen transfers are kept in memory and read again each time
+
+**Date:** 2026-12-17  
+**Status:** Proposed  
+**Decision:** Transfers seen in blocks not yet final are kept in the store's memory only, per reference, and replaced
+by each read to the tip for that `pay_to`. A failed tail read, another network or genesis, or a `rewound` tail clears
+them; a credit at finality removes what it counted. Nothing seen is written to `payments.db`.  
+**Rationale:** What is not final may still go, so it is not the relay's record. Reading it again each time makes a
+dropped block need no undoing and a resend land at its new block. After a restart, the first read refills it; until
+then an account is not admitted, which costs it a wait of one read, never a credit.

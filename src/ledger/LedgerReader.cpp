@@ -195,8 +195,8 @@ Roe<ChainStatus> ChainReader::Status() {
   return out;
 }
 
-Roe<ChainTransfersPage> ChainReader::TransfersTo(const uint64_t account, const uint64_t from,
-                                                 const std::string& after) {
+Roe<ChainTransfersPage> ChainReader::TransfersTo(const uint64_t account, const uint64_t from, const std::string& after,
+                                                 const bool through_tip) {
   const std::lock_guard<std::mutex> lock(impl_->mu);
   auto client = impl_->Current();
   if (!client) {
@@ -206,6 +206,7 @@ Roe<ChainTransfersPage> ChainReader::TransfersTo(const uint64_t account, const u
   request.accountId = account;
   request.fromHeight = from;
   request.afterHash = after;
+  request.throughTip = through_tip;
   auto page = (*client)->fetchTransfersTo(request);
   if (!page) {
     impl_->Next();
@@ -227,7 +228,8 @@ Roe<ChainTransfersPage> ChainReader::TransfersTo(const uint64_t account, const u
                                           .is_transfer = t.type == ::pp::ledger::Ledger::T_DEFAULT,
                                           .token_id = t.tokenId,
                                           .amount = t.amount,
-                                          .meta = t.meta});
+                                          .meta = t.meta,
+                                          .final_at = t.finalAt});
   }
   return out;
 }

@@ -28,6 +28,8 @@ public:
   struct Block {
     std::string hash;
     std::vector<std::pair<uint64_t, LedgerTransfer>> to; // (account, transfer)
+    /** Unix seconds from which it is final (its header's `finalAt`). */
+    int64_t final_at_s = 0;
   };
 
   FakeLedger() { blocks.push_back(Block{.hash = genesis, .to = {}}); }
@@ -76,6 +78,45 @@ public:
     return page;
   }
 
+  /** pp-ledger's version 2 read: up to the tip, each transfer with its block's finality time. */
+  Roe<LedgerTransfersPage> TailTo(const uint64_t account, const uint64_t from, const std::string& after) override {
+    ++reads;
+    if (fail) {
+      return Error("connection refused");
+    }
+    if (!reads_tail) {
+      return Error("the node does not read version 2"); // a node before pp-ledger lib-v4.5.0
+    }
+    LedgerTransfersPage page{.network_id = network, .genesis_hash = genesis, .finalized_height = finalized};
+    page.next_height = from;
+    if (from > 0) {
+      if (from - 1 >= blocks.size()) {
+        page.rewound = true; // its block from - 1 was dropped
+        return page;
+      }
+      if (!after.empty() && after != blocks[from - 1].hash) {
+        page.rewound = true;
+        return page;
+      }
+      page.last_hash = blocks[from - 1].hash;
+    }
+    if (from >= blocks.size()) {
+      return page;
+    }
+    const uint64_t end = std::min<uint64_t>(blocks.size(), from + page_blocks);
+    for (uint64_t h = from; h < end; ++h) {
+      for (auto [to, t] : blocks[h].to) {
+        if (to == account) {
+          t.final_at_s = blocks[h].final_at_s;
+          page.transfers.push_back(t);
+        }
+      }
+    }
+    page.next_height = end;
+    page.last_hash = blocks[end - 1].hash;
+    return page;
+  }
+
   Roe<bool> AccountExists(const uint64_t account) override {
     ++reads;
     if (fail) {
@@ -98,6 +139,14 @@ public:
     return height;
   }
   void FinalizeAll() { finalized = blocks.size() - 1; }
+  /** Adds a block that is final from `final_at_s` (Unix seconds); returns its height. */
+  uint64_t AddBlockFinalAt(const std::vector<LedgerTransfer>& transfers, const int64_t final_at_s) {
+    const uint64_t height = AddBlock(transfers);
+    blocks[height].final_at_s = final_at_s;
+    return height;
+  }
+  /** The ledger drops its blocks from `height` on (none of them final). */
+  void DropFrom(const uint64_t height) { blocks.resize(height); }
 
   std::string card_network = kNetwork;
   std::string card_genesis = Hash('G');
@@ -106,6 +155,8 @@ public:
   std::optional<uint64_t> finalized = 0;
   std::optional<std::string> doubt;
   bool fail = false;
+  /** False: a node before pp-ledger lib-v4.5.0, which refuses the read through the tip. */
+  bool reads_tail = true;
   uint64_t missing_account = 0;
   uint64_t page_blocks = 1000;
   int reads = 0;

@@ -4,8 +4,8 @@
 pp-node-plus with the relay role reads the local ledger network (node.relay.payment_network, _ledger, _genesis). The
 owner O self-certifies the relay, registers, and sets an offer to friends at PRICE a month, paid to PAY_TO. A friend F
 with O's invite: register answers payment_required; pay-quote answers a quote (amount = price, a reference); the
-payer pays it with one ledger transfer whose meta is the reference; the relay credits F's paid time once the transfer
-is final; F registers with the invite, its registration ending no later than its paid time. /metrics and
+payer pays it with one ledger transfer whose meta is the reference; while it is not yet final the quote shows it seen
+and F is admitted (it registers, ending by admitted_until); the relay credits F's paid time once the transfer is final; F registers with the invite, its registration ending no later than its paid time. /metrics and
 `operator payments` say the same."""
 
 import json
@@ -211,12 +211,20 @@ def main():
         pay(reference, PRICE)
         print(f"  paid {PRICE} with meta {reference}", flush=True)
         status = {}
+        admitted = {}
         end = time.monotonic() + CREDIT_TIMEOUT_S
         while time.monotonic() < end:
             status = f.do("pay_quote", node=relay, periods=0, invite=invite).get("quote") or {}
             if status.get("state") == "credited":
                 break
+            if not admitted and ms(status.get("admitted_until")) > 0:
+                admitted = status
+                early = f.do("relay_register", node=relay, invite=invite)
+                expect("seen before it is final, F is admitted: it registers, ending by admitted_until",
+                       str(status.get("seen")) == str(PRICE) and early.get("ok")
+                       and 0 < early.get("until", 0) <= ms(status.get("admitted_until")), [status, early])
             time.sleep(15)
+        expect("F was admitted before the credit (the quote's seen and admitted_until)", bool(admitted), status)
         paid_until = ms(status.get("paid_until"))
         expect(f"the relay credits F once the transfer is final (within {CREDIT_TIMEOUT_S} s): about 30 days",
                status.get("state") == "credited" and paid_until >= before + 29 * 24 * 3600 * 1000, status)

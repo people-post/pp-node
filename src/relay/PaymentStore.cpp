@@ -378,6 +378,7 @@ Roe<std::vector<PaymentCredit>> PaymentStore::Count(const PaymentTarget& target,
                                                     const PaymentCursor& next, const int64_t now_ms) {
   const std::lock_guard<std::mutex> lock(mu_);
   std::vector<PaymentCredit> credits;
+  std::vector<std::pair<std::string, uint64_t>> counted; // (reference, amount): no longer seen once counted
   auto done = sqlite::Transaction(db_, kWhat, [&]() -> Roe<void> {
     const std::string pay_to = Dec(target.pay_to);
     for (const auto& t : transfers) {
@@ -416,6 +417,7 @@ Roe<std::vector<PaymentCredit>> PaymentStore::Count(const PaymentTarget& target,
       if (sqlite3_changes(db_) == 0) {
         continue; // counted before
       }
+      counted.emplace_back(t.meta, t.amount);
       const uint64_t received = t.amount > std::numeric_limits<uint64_t>::max() - before
                                     ? std::numeric_limits<uint64_t>::max()
                                     : before + t.amount;
@@ -466,6 +468,14 @@ Roe<std::vector<PaymentCredit>> PaymentStore::Count(const PaymentTarget& target,
   if (!done) {
     return done.error();
   }
+  for (const auto& [reference, amount] : counted) {
+    if (auto it = seen_.find(reference); it != seen_.end()) {
+      it->second.seen.amount -= std::min(it->second.seen.amount, amount);
+      if (it->second.seen.amount == 0) {
+        seen_.erase(it);
+      }
+    }
+  }
   return credits;
 }
 
@@ -486,6 +496,77 @@ Roe<void> PaymentStore::Tidy(const int64_t now_ms) {
     }
     return {};
   });
+}
+
+Roe<void> PaymentStore::PutSeen(const PaymentTarget& target, const std::vector<LedgerTransfer>& tail) {
+  const std::lock_guard<std::mutex> lock(mu_);
+  std::map<std::string, PaymentSeen> by_reference;
+  for (const auto& t : tail) {
+    if (!t.is_transfer || t.token_id != 0) {
+      continue;
+    }
+    Stmt open(db_, "SELECT 1 FROM quotes WHERE reference = ? AND network = ? AND pay_to = ? AND credited_ms IS NULL");
+    if (!open.ok()) {
+      return DbError(db_, "cannot read a quote");
+    }
+    const int rc = open.Text(1, t.meta).Text(2, target.network).Text(3, Dec(target.pay_to)).Step();
+    if (rc == SQLITE_DONE) {
+      continue; // not a reference open for this account
+    }
+    if (rc != SQLITE_ROW) {
+      return DbError(db_, "cannot read a quote");
+    }
+    PaymentSeen& seen = by_reference[t.meta];
+    seen.amount = t.amount > std::numeric_limits<uint64_t>::max() - seen.amount ? std::numeric_limits<uint64_t>::max()
+                                                                                : seen.amount + t.amount;
+    seen.final_at_s = std::max(seen.final_at_s, t.final_at_s);
+  }
+  std::erase_if(seen_, [&](const auto& e) { return e.second.target == target; });
+  for (auto& [reference, seen] : by_reference) {
+    seen_[reference] = SeenEntry{.target = target, .seen = seen};
+  }
+  return {};
+}
+
+void PaymentStore::ClearSeen(const PaymentTarget& target) {
+  const std::lock_guard<std::mutex> lock(mu_);
+  std::erase_if(seen_, [&](const auto& e) { return e.second.target == target; });
+}
+
+std::optional<PaymentSeen> PaymentStore::Seen(const std::string& reference) const {
+  const std::lock_guard<std::mutex> lock(mu_);
+  if (auto it = seen_.find(reference); it != seen_.end()) {
+    return it->second.seen;
+  }
+  return std::nullopt;
+}
+
+Roe<int64_t> PaymentStore::AdmittedUntil(const std::string& account_id, const int64_t now_ms) {
+  auto quotes = Quotes(account_id);
+  if (!quotes) {
+    return quotes.error();
+  }
+  int64_t until = 0;
+  for (const PaymentQuote& q : *quotes) {
+    if (const auto seen = Seen(q.reference)) {
+      until = std::max(until, relay::AdmittedUntil(q, *seen, now_ms));
+    }
+  }
+  return until;
+}
+
+int64_t AdmittedUntil(const PaymentQuote& quote, const PaymentSeen& seen, const int64_t now_ms) {
+  if (quote.credited_ms || seen.amount == 0 || now_ms > quote.expires_at_ms + kReferenceKeepMs) {
+    return 0;
+  }
+  const uint64_t together = seen.amount > std::numeric_limits<uint64_t>::max() - quote.received
+                                ? std::numeric_limits<uint64_t>::max()
+                                : quote.received + seen.amount;
+  if (together < quote.amount) {
+    return 0;
+  }
+  const int64_t until = seen.final_at_s * 1000 + kAdmittedPastFinalMs;
+  return until > now_ms ? until : 0;
 }
 
 } // namespace pp::node::relay

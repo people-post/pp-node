@@ -51,6 +51,8 @@ struct ChainTransfer {
   uint64_t token_id = 0;
   uint64_t amount = 0;
   std::string meta;
+  /** Unix seconds from which its block is final (a read through the tip; 0 in a final-only read). */
+  int64_t final_at = 0;
 };
 
 struct ChainTransfersPage {
@@ -77,8 +79,13 @@ public:
   ChainReader& operator=(const ChainReader&) = delete;
 
   Roe<ChainStatus> Status();
-  /** Final transfers to `account` from `from` on; `after` (raw) is block from-1's hash, empty on a first read. */
-  Roe<ChainTransfersPage> TransfersTo(uint64_t account, uint64_t from, const std::string& after);
+  /**
+   * Final transfers to `account` from `from` on; `after` (raw) is block from-1's hash, empty on a first read.
+   * `through_tip`: up to the tip, each with its block's `final_at` (pp-ledger TX_TO_ACCOUNT version 2, lib-v4.5.0;
+   * a node before it refuses the read).
+   */
+  Roe<ChainTransfersPage> TransfersTo(uint64_t account, uint64_t from, const std::string& after,
+                                      bool through_tip = false);
   /** Whether the account exists; an error when the node can't say (a node before pp-ledger lib-v4.4.0 can't). */
   Roe<bool> AccountExists(uint64_t account);
 
