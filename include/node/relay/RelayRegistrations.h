@@ -79,12 +79,26 @@ public:
   bool TakesMail(const std::string& account_id) const;
   /** The account's registration while it holds. */
   std::optional<Registration> Find(const std::string& account_id) const;
+  /**
+   * Whether `account_id` may ask for a quote (pp-specs PAYMENT.md § The quote call): registered here, the owner, or
+   * with a usable invite in `body` (checked as at registration); else the refusal (`invite_required`, or
+   * `relay_upgrade_required` for an invite this relay can't read).
+   */
+  std::optional<RelayAnswer> CheckPayer(const std::string& account_id, const Object& body) const;
 
   /**
    * The provider receipt revokes this relay holds, the highest `revoked_at` per (provider, account), kept 30 days: for
    * the provider's other services on this node (PROVIDER_RECEIPT.md § Revoke: carried in-process).
    */
   std::vector<core::ProviderReceiptRevoke> ReceiptRevokes() const;
+
+  /**
+   * The account's paid time on a priced relay (Unix ms, 0 for none); none while the relay is free. With it, `register`
+   * and `receipt` need paid time from every account but the owner and end no later than it (`payment_required`
+   * otherwise; pp-specs PAYMENT.md § Registering with a priced relay).
+   */
+  using PaidTime = std::function<std::optional<int64_t>(const std::string& account_id)>;
+  void SetPaidTime(PaidTime paid_time);
 
   /** Told when the owner revokes an invite: the invitee, and whether its waiting mail goes now. */
   using OnInviteRevoked = std::function<void(const std::string& invitee, bool delete_mail)>;

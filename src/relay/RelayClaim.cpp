@@ -255,6 +255,11 @@ void AddClaimCalls(RelayCallRouter& calls, std::shared_ptr<RelayClaim> claim, Re
     if (RelayCertificateOwner(**certificate) != check.call->account_id) {
       return RelayRefusal("invalid_claim_certificate", "the certificate's owner is not account_id");
     }
+    // The owner's key first, so a relay serving the certificate always has it: what the owner signs to this relay (its
+    // offers) is checked with it (projects/relay-payment RP002). A key kept for a claim that then fails is unused.
+    if (auto kept = KeepRelayOwnerKey(ctx->work_dir, check.call->account_id, Text(body, "public_key_b64")); !kept) {
+      return RelayError(500, kept.error().message);
+    }
     auto installed = InstallRelayCertificate(Text(body, "certificate_b64"), ctx->work_dir, ctx->peer_id, at);
     if (!installed) {
       return RelayError(500, installed.error().message);

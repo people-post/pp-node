@@ -1,6 +1,6 @@
 include(PpCoreTesting)
 
-add_executable(pp_node_ledger_test ledger_role_test.cpp)
+add_executable(pp_node_ledger_test ledger_reader_test.cpp ledger_role_test.cpp)
 target_link_libraries(pp_node_ledger_test PRIVATE
   pp_node_ledger
   pp_mesh_testing

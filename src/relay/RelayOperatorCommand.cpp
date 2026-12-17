@@ -5,10 +5,15 @@
 #include "relay/RelayIdentity.h"
 #include "core/net/certificate/RelayOwnership.h"
 #include "relay/RelayOperator.h"
+#include "node/relay/PaymentStore.h"
+#include "core/net/certificate/NodeRelayRecords.h"
 
 #include "common/ValueJson.h"
 #include "core/people/card/Card.h"
 
+#include <charconv>
+#include <chrono>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -28,6 +33,8 @@ struct Args {
   std::optional<std::string> name;
   std::optional<std::string> operator_key;
   std::optional<std::string> owner;
+  std::optional<std::string> account;
+  std::optional<std::string> from;
   std::vector<std::string> addrs;
   bool new_relay_id = false;
   std::string error;
@@ -52,6 +59,10 @@ Args Parse(const std::vector<std::string>& args) {
       parsed.operator_key = value();
     } else if (a == "--owner") {
       parsed.owner = value();
+    } else if (a == "--account") {
+      parsed.account = value();
+    } else if (a == "--from") {
+      parsed.from = value();
     } else if (a == "--addr") {
       if (auto addr = value()) {
         parsed.addrs.push_back(*addr);
@@ -103,6 +114,178 @@ void SayInstalled(const InstalledCertificate& installed, const std::string& rela
     out << "This relay has a new relay id: give contacts its new link (clients that pinned the old id refuse it).\n";
   }
   out << "Start (or restart) the node: it serves it as relay_identity.\n";
+}
+
+/** Unix ms as `YYYY-MM-DDTHH:MM:SSZ`. */
+std::string UtcText(const int64_t ms) {
+  using namespace std::chrono;
+  const sys_time<milliseconds> at{milliseconds(ms)};
+  const auto day = floor<days>(at);
+  const year_month_day date(day);
+  const hh_mm_ss time(floor<seconds>(at - day));
+  char text[32];
+  std::snprintf(text, sizeof(text), "%04d-%02u-%02uT%02d:%02d:%02dZ", static_cast<int>(date.year()),
+                static_cast<unsigned>(date.month()), static_cast<unsigned>(date.day()),
+                static_cast<int>(time.hours().count()), static_cast<int>(time.minutes().count()),
+                static_cast<int>(time.seconds().count()));
+  return text;
+}
+
+std::optional<uint64_t> ParseU64(const std::string& text) {
+  uint64_t value = 0;
+  const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+  if (ec != std::errc() || end != text.data() + text.size() || text.empty()) {
+    return std::nullopt;
+  }
+  return value;
+}
+
+/**
+ * The payment store, if the relay has one: none is made here (a relay that never held an offer has nothing to show).
+ * The node is stopped, so nothing else has it open.
+ */
+Roe<std::unique_ptr<PaymentStore>> OpenPayments(const OperatorNode& node, std::ostream& out) {
+  if (!fs::exists(fs::path(node.relay_dir) / PaymentStore::kFileName)) {
+    out << "no payments kept: this relay has held no offer\n";
+    return std::unique_ptr<PaymentStore>();
+  }
+  return PaymentStore::Open(node.relay_dir);
+}
+
+/** `offers`: the offers this relay holds, as its owner signed them. */
+int Offers(const OperatorNode& node, std::ostream& out, std::ostream& err) {
+  auto store = OpenPayments(node, out);
+  if (!store) {
+    err << store.error().message << "\n";
+    return 1;
+  }
+  if (!*store) {
+    return 0;
+  }
+  auto held = (*store)->Offers();
+  if (!held) {
+    err << held.error().message << "\n";
+    return 1;
+  }
+  if (held->empty()) {
+    out << "no offer: the relay is free to everyone it admits\n";
+    return 0;
+  }
+  for (const HeldOffer& h : *held) {
+    out << (h.who == 2 ? "anyone" : "friends") << ": issued " << UtcText(h.issued_at_ms);
+    const auto parsed = TryParseObject(h.record);
+    auto offer = parsed ? core::RelayOfferFromJson(*parsed) : Roe<core::RelayOffer>(Error("not JSON"));
+    if (!offer) {
+      out << "; unreadable (" << offer.error().message << ")\n";
+    } else if (!core::RelayOfferIsPriced(*offer)) {
+      out << "; free\n";
+    } else {
+      out << "; " << offer->price_minor << " " << offer->currency << " a month";
+      if (auto pay_to = core::RelayOfferPayment(*offer)) {
+        out << ", paid to account " << pay_to->account << " on " << pay_to->network_id;
+      }
+      out << "\n";
+    }
+    out << "  limits: " << (offer ? std::to_string(offer->retention_days) : std::string("?")) << " days, "
+        << (offer ? std::to_string(offer->max_records) : std::string("?")) << " records, "
+        << (offer ? std::to_string(offer->max_bytes) : std::string("?")) << " bytes\n";
+    out << "  " << h.record << "\n";
+  }
+  return 0;
+}
+
+std::string QuoteState(const PaymentQuote& q, const int64_t now) {
+  if (q.credited_ms) {
+    return "credited " + UtcText(*q.credited_ms);
+  }
+  return q.expires_at_ms > now ? "pending until " + UtcText(q.expires_at_ms) : "ended " + UtcText(q.expires_at_ms);
+}
+
+/** `payments reread <network> <pay_to> --from <height>`: moves a cursor back (after the ledger's history was doubted). */
+int Reread(const Args& args, PaymentStore& store, std::ostream& out, std::ostream& err) {
+  const auto pay_to = args.positional.size() == 3 ? ParseU64(args.positional[2]) : std::nullopt;
+  const auto from = args.from ? ParseU64(*args.from) : std::nullopt;
+  if (!pay_to || !from) {
+    err << "usage: pp-node operator payments reread <network> <pay_to account> --from <height>\n";
+    return 2;
+  }
+  const PaymentTarget target{.network = args.positional[1], .pay_to = *pay_to};
+  auto held = store.Cursor(target);
+  if (!held) {
+    err << held.error().message << "\n";
+    return 1;
+  }
+  if (!*held) {
+    err << "no cursor for account " << *pay_to << " on " << target.network
+        << ": no reference to it is open, so there is nothing to read\n";
+    return 1;
+  }
+  // From a block with no hash before it: the first read checks no link, as a new cursor's (transfers counted before
+  // are not counted again: each is counted once per network and genesis).
+  if (auto put = store.PutCursor(target, PaymentCursor{.next_height = *from, .last_hash = {}}); !put) {
+    err << put.error().message << "\n";
+    return 1;
+  }
+  out << "account " << *pay_to << " on " << target.network << ": reading from block " << *from << " (was "
+      << (*held)->next_height << ") at the next start\n";
+  return 0;
+}
+
+/** `payments [--account <id>]`: paid time, quotes and where the relay reads each ledger. */
+int Payments(const Args& args, const OperatorNode& node, std::ostream& out, std::ostream& err) {
+  const bool reread = !args.positional.empty() && args.positional[0] == "reread";
+  if (!args.positional.empty() && !reread) {
+    err << "unknown payments command " << args.positional[0] << "\n" << OperatorUsage();
+    return 2;
+  }
+  auto store = OpenPayments(node, out);
+  if (!store) {
+    err << store.error().message << "\n";
+    return 1;
+  }
+  if (!*store) {
+    return reread ? 1 : 0;
+  }
+  if (reread) {
+    return Reread(args, **store, out, err);
+  }
+  const int64_t now = Now(node);
+  auto paid = (*store)->Paid();
+  auto quotes = args.account ? (*store)->Quotes(*args.account) : (*store)->AllQuotes();
+  auto cursors = (*store)->Cursors();
+  if (!paid || !quotes || !cursors) {
+    err << (!paid ? paid.error() : !quotes ? quotes.error() : cursors.error()).message << "\n";
+    return 1;
+  }
+  out << "paid time:\n";
+  int shown = 0;
+  for (const auto& [account, until] : *paid) {
+    if (!args.account || *args.account == account) {
+      out << "  " << account << " until " << UtcText(until) << (until <= now ? " (over)" : "") << "\n";
+      ++shown;
+    }
+  }
+  if (shown == 0) {
+    out << "  none\n";
+  }
+  out << "quotes:\n";
+  for (const PaymentQuote& q : *quotes) {
+    out << "  " << q.reference << " " << q.account_id << ": " << q.periods << " period(s), " << q.received << " of "
+        << q.amount << " to account " << q.pay_to << " on " << q.network << "; " << QuoteState(q, now) << "\n";
+  }
+  if (quotes->empty()) {
+    out << "  none\n";
+  }
+  if (!args.account) {
+    out << "reading:\n";
+    for (const auto& [target, cursor] : *cursors) {
+      out << "  account " << target.pay_to << " on " << target.network << " from block " << cursor.next_height << "\n";
+    }
+    if (cursors->empty()) {
+      out << "  nothing (no reference open)\n";
+    }
+  }
+  return 0;
 }
 
 int Request(const Args& args, const OperatorNode& node, std::ostream& out, std::ostream& err) {
@@ -279,6 +462,11 @@ std::string OperatorUsage() {
          "                               (the key file is made the first time; keep it off the machine)\n"
          "  link [--addr <multiaddr>]…   this relay's link for the app (Add a relay), from its certificate;\n"
          "                               the hints default to mesh.advertise_multiaddrs\n"
+         "  offers                       the offers this relay holds, as its owner signed them\n"
+         "  payments [--account <id>]    paid time, quotes, and where each ledger is read from\n"
+         "  payments reread <network> <pay_to> --from <height>\n"
+         "                               read that account's transfers again from <height>, after the ledger's\n"
+         "                               history was in doubt (nothing is counted twice)\n"
          "An operator app reads the request and writes the certificate the same way.\n";
 }
 
@@ -300,6 +488,12 @@ int RunOperatorCommand(const std::vector<std::string>& args, const OperatorNode&
   }
   if (parsed.command == "link") {
     return Link(parsed, node, out, err);
+  }
+  if (parsed.command == "offers") {
+    return Offers(node, out, err);
+  }
+  if (parsed.command == "payments") {
+    return Payments(parsed, node, out, err);
   }
   err << (parsed.command.empty() ? std::string("no command") : "unknown command " + parsed.command) << "\n"
       << OperatorUsage();

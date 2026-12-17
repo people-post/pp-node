@@ -47,6 +47,8 @@ int StatusOf(const std::string_view code) {
       // The registrar cannot sign for its provider now (Hongwei, 2026-12-01): temporary, as relay_identity_unavailable.
       {"registrar_unavailable", 503},
       {"busy", 503},
+      // PAYMENT.md § Refusals: the relay has a price but cannot take payment now.
+      {"payment_unavailable", 503},
       // CLAIM.md § Refusals.
       {"already_claimed", 409},
       {"invalid_claim_secret", 403},

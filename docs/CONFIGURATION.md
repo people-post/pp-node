@@ -72,6 +72,11 @@ The settings of a node's optional services, one section each (`node.<service>`; 
 |-----|---------|--------|------|
 | `node.relay.enabled` | `false` | | The relay role (pp-node-plus): with it on, the node is a relay that accounts register with. Off until enabled: a node never serves accounts unasked (NR007) |
 | `node.relay.certificate` | `<profile dir>/relay/relay.cert` when present | a file | The relay's certificate: version 2 with the Amp binding (pp-specs [`contracts/relay/CERTIFICATE_V2.md`](https://github.com/people-post/pp-specs/blob/main/contracts/relay/CERTIFICATE_V2.md)), standard base64, made by the relay's operator set for this node's key. Checked at start: one that does not read, certifies another node's key or lacks the Amp binding fails the start, saying why. None: the relay answers `relay_identity` with `relay_identity_unavailable`, so clients cannot pin it yet, and it can be claimed: `claim_request` and `claim` (pp-specs [`contracts/relay/CLAIM.md`](https://github.com/people-post/pp-specs/blob/main/contracts/relay/CLAIM.md)) install the certificate the claiming app made, with the claim code the home page shows |
+| `node.relay.payment_network` | none | a network id | A ledger network the relay reads payments on; with the next two it stands for a network card (all three or none), over the folder's card for that network |
+| `node.relay.payment_ledger` | none | a multiaddr with `/p2p/` | A node of that network to read from |
+| `node.relay.payment_genesis` | none | 64 hex digits | That network's genesis hash |
+| `node.relay.payment_networks` | `<profile dir>/networks` | a folder | Network cards (`*.json`, one each) for the ledger networks the relay can read; two cards for one network that disagree on its genesis are both refused, and the start log names what was not read |
+| `node.relay.payment_quote_hours` | 24 | 1–168 | How long a quote for payment lasts |
 | `node.mailbox.enabled` | `true` | | The mailbox, a service the relay serves; it runs only while `node.relay.enabled` is on |
 | `node.mailbox.retention_days` | 7 | 1–30 | How long a record waits at most; a sender's `ttl_s`, or an urgent record (2 min), sooner |
 | `node.mailbox.max_records` | 1000 | 1–1,000,000 | Records waiting per account; past it the mailbox takes nothing new for that account (`busy`) |
@@ -83,7 +88,20 @@ A value of the wrong type or out of bounds fails the start, naming the key; a ke
 What is past its time (mail, registrations, challenges) is deleted every 10 minutes and at each start. A sender may
 send 120 records a minute (and one not registered here 120 a minute from one Amp peer), as the HTTPS relay allows.
 `/metrics` adds `pp_relay_calls_total{op,outcome}`, `pp_relay_registrations`, `pp_mailbox_records`,
-`pp_mailbox_bytes`, `pp_mailbox_accounts` and `pp_mailbox_watches`.
+`pp_mailbox_bytes`, `pp_mailbox_accounts` and `pp_mailbox_watches`; a relay with an owner adds
+`pp_relay_offer_price_minor`, `pp_relay_pay_quotes{state}`, `pp_relay_pay_open_accounts` and
+`pp_relay_pay_network_available{network}`.
+
+### Paying the relay
+
+The owner's app may set the relay's offer, free or priced (pp-specs [`contracts/relay/PAYMENT.md`](https://github.com/people-post/pp-specs/blob/main/contracts/relay/PAYMENT.md);
+projects/relay-payment). A priced offer names a ledger network and the account paid; the relay takes it only on a
+network it can read (a card in `payment_networks`, or the three `payment_*` settings). Then each friend's app asks for
+a quote, pays it on the ledger with the quote's reference, and the relay credits the paid time once the transfer is in
+a final block. On a priced relay, registering and renewing a receipt need paid time from every account but the owner's,
+and end no later than it. The relay reads the ledger only while a reference is open, every 20 seconds; it stops taking
+payment on a network that is not the one its card names, or whose history is in doubt (the log says why, and
+`operator payments reread` restarts it).
 
 ### Certifying the relay (`pp-node operator`)
 
@@ -96,6 +114,9 @@ pp-node-plus operator self-certify --operator-key ~/relay-operator.json --owner 
 pp-node-plus operator request --out relay.ppcard                           # for the operator app, or another signer
 pp-node-plus operator install relay.ppcert                                  # what it signed
 pp-node-plus operator link --addr /ip4/203.0.113.7/udp/443/adp/2            # the link for the app's "Add a relay"
+pp-node-plus operator offers                                               # the offers the relay holds
+pp-node-plus operator payments [--account account:…]                       # paid time, quotes, where each ledger is read
+pp-node-plus operator payments reread <network> <pay_to> --from <height>   # read again from a block (after a rewind)
 ```
 
 `request` writes the relay's public keys as a card (`.ppcard`, one `relay-host` entry; pp-specs
@@ -120,6 +141,14 @@ files are pp-specs [`contracts/relay/OPERATOR_FILES.md`](https://github.com/peop
 owner's account card, registered at the relay, lists the relay in `owned_relays`; the start log says whether it can.
 Otherwise registration answers without a receipt, as before, and a renewal `registrar_unavailable`. Nothing to
 configure.
+
+**Payments.** `offers` prints each offer the relay holds (to friends, or to anyone): when it was issued, its price and
+where it is paid, its limits, and the record as the owner signed it. `payments` prints each account's paid time, the
+quotes kept (pending, credited or ended) and, for each account paid on a ledger, the block the relay reads from next;
+`--account` narrows it to one account. When the ledger's history was in doubt, the relay stops counting on that
+network; once a person has looked, `payments reread` sets where it reads from, and the next start reads from that
+block without checking the one before. A transfer already counted is never counted again. Neither changes the offer:
+that stays the owner's app's, which holds the key.
 
 
 ## pp-node relay identity

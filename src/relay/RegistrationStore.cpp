@@ -2,6 +2,8 @@
 
 #include "core/net/certificate/ProviderReceipt.h"
 
+#include "relay/RelaySqlite.h"
+
 #include <sqlite3.h>
 
 #include <chrono>
@@ -65,50 +67,16 @@ constexpr const char* kRegistrationColumns =
     "account_id, registration_id, public_key, kem_public_key, kem_binding, nickname, account_card, registered_at_ms, "
     "expires_at_ms, collect_only, admitted_at_ms, admitted_until_ms";
 
-class Stmt {
-public:
-  Stmt(sqlite3* db, const char* sql) { rc_ = sqlite3_prepare_v2(db, sql, -1, &stmt_, nullptr); }
-  ~Stmt() { sqlite3_finalize(stmt_); }
-  Stmt(const Stmt&) = delete;
-  Stmt& operator=(const Stmt&) = delete;
-  bool ok() const { return rc_ == SQLITE_OK && stmt_; }
-  Stmt& Text(int i, const std::string& v) {
-    sqlite3_bind_text(stmt_, i, v.data(), static_cast<int>(v.size()), SQLITE_TRANSIENT);
-    return *this;
-  }
-  Stmt& Int(int i, int64_t v) {
-    sqlite3_bind_int64(stmt_, i, v);
-    return *this;
-  }
-  int Step() { return sqlite3_step(stmt_); }
-  int64_t ColInt(int i) const { return sqlite3_column_int64(stmt_, i); }
-  std::string ColText(int i) const {
-    const auto* p = reinterpret_cast<const char*>(sqlite3_column_text(stmt_, i));
-    return p ? std::string(p, static_cast<size_t>(sqlite3_column_bytes(stmt_, i))) : std::string();
-  }
+using sqlite::Stmt;
 
-private:
-  sqlite3_stmt* stmt_ = nullptr;
-  int rc_ = SQLITE_ERROR;
-};
+constexpr const char* kWhat = "registration store";
 
-Error DbError(sqlite3* db, const std::string& what) {
-  return Error("registration store: " + what + ": " + sqlite3_errmsg(db));
+Error DbError(sqlite3* db, const std::string& doing) {
+  return sqlite::DbError(db, kWhat, doing);
 }
 
 Roe<void> Exec(sqlite3* db, const char* sql) {
-  char* message = nullptr;
-  if (sqlite3_exec(db, sql, nullptr, nullptr, &message) != SQLITE_OK) {
-    std::string text = message ? message : "error";
-    sqlite3_free(message);
-    return Error("registration store: " + text);
-  }
-  return {};
-}
-
-void Restrict(const std::filesystem::path& path, const std::filesystem::perms perms) {
-  std::error_code ec;
-  std::filesystem::permissions(path, perms, std::filesystem::perm_options::replace, ec);
+  return sqlite::Exec(db, kWhat, sql);
 }
 
 Registration ReadRegistration(const Stmt& s) {
@@ -146,58 +114,13 @@ int64_t RegistrationStore::Now() const {
 }
 
 Roe<std::unique_ptr<RegistrationStore>> RegistrationStore::Open(const std::string& dir, Clock clock) {
-  namespace fs = std::filesystem;
-  std::error_code ec;
-  const bool made = !fs::exists(dir, ec);
-  fs::create_directories(dir, ec);
-  if (ec) {
-    return Error("registration store: cannot create " + dir + ": " + ec.message());
+  auto db = sqlite::OpenStore(kWhat, dir, kFileName, kSchemaVersion,
+                              [](sqlite3* db, const int from) { return Exec(db, from == 1 ? kSchema1To2 : kSchema); });
+  if (!db) {
+    return db.error();
   }
-  if (made) {
-    Restrict(dir, fs::perms::owner_all);
-  }
-  const std::string path = (fs::path(dir) / kFileName).string();
-  sqlite3* db = nullptr;
-  if (sqlite3_open_v2(path.c_str(), &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr) != SQLITE_OK) {
-    Error error = db ? DbError(db, "cannot open " + path) : Error("registration store: cannot open " + path);
-    sqlite3_close(db);
-    return error;
-  }
-  Restrict(path, fs::perms::owner_read | fs::perms::owner_write);
-  std::unique_ptr<RegistrationStore> store(new RegistrationStore(db, path, std::move(clock)));
-  sqlite3_busy_timeout(db, 5000);
-  int version = 0;
-  {
-    Stmt s(db, "PRAGMA user_version");
-    if (!s.ok() || s.Step() != SQLITE_ROW) {
-      return DbError(db, "cannot read the schema version of " + path);
-    }
-    version = static_cast<int>(s.ColInt(0));
-  }
-  if (version > kSchemaVersion) {
-    return Error("registration store: " + path + " is from a newer pp-node (schema " + std::to_string(version) +
-                 ", this one " + std::to_string(kSchemaVersion) +
-                 "); it is left as it is: run that build, or move the file aside");
-  }
-  if (auto r = Exec(db, "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;"); !r) {
-    return r.error();
-  }
-  if (version < kSchemaVersion) {
-    if (auto r = Exec(db, "BEGIN IMMEDIATE"); !r) {
-      return r.error();
-    }
-    auto created = Exec(db, version == 1 ? kSchema1To2 : kSchema);
-    if (created) {
-      created = Exec(db, ("PRAGMA user_version=" + std::to_string(kSchemaVersion)).c_str());
-    }
-    if (!created) {
-      (void)Exec(db, "ROLLBACK");
-      return created.error();
-    }
-    if (auto r = Exec(db, "COMMIT"); !r) {
-      return r.error();
-    }
-  }
+  const std::string path = (std::filesystem::path(dir) / kFileName).string();
+  std::unique_ptr<RegistrationStore> store(new RegistrationStore(*db, path, std::move(clock)));
   if (auto expired = store->Expire(); !expired) {
     return expired.error();
   }

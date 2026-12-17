@@ -169,6 +169,19 @@ const std::map<std::string, SignedCallSpec, std::less<>>& Specs() {
           return BuildRelayClaimSignBytes(audience, Text(body, "account_id"), Text(body, "public_key_b64"),
                                           Text(body, "secret"), Text(body, "certificate_b64"), *ts, ext);
         }};
+    // A quote or the status (PAYMENT.md § The quote call): the body's own typed key names the account, as at
+    // registration (no KEM key); u64 periods, i64 timestamp.
+    specs["pay-quote"] =
+        SignedCallSpec{.domain = kRelayPayQuoteDomain,
+                       .caller_key = {},
+                       .bytes = [](const Object& body, const std::string& audience, const pp::ExtArea& ext) {
+                         const auto ts = Timestamp(body);
+                         const auto periods = body.getNonNegInt("periods");
+                         if (!ts || !periods || !Has(body, {"public_key"})) {
+                           return core::ByteVector{};
+                         }
+                         return BuildRelayPayQuoteSignBytes(audience, Text(body, "public_key"), *periods, *ts, ext);
+                       }};
     specs["device_register"] = Device("push_token", &BuildRelayApiDeviceRegisterSignBytes);
     specs["device_unregister"] = Device("binding_id", &BuildRelayApiDeviceUnregisterSignBytes);
     return specs;
@@ -239,10 +252,13 @@ SignedCallCheck CheckSignedCall(const SignedCallSpec& spec, const Object& body, 
     if (auto refused = AlgorithmRefusal(own, "public_key")) {
       return Refused(std::move(*refused));
     }
-    const core::TypedRead kem =
-        core::ReadTypedBlobB64(crypto::BlobKind::kKemPublicKey, Text(body, "kem_public_key_b64"), "KEM key");
-    if (auto refused = AlgorithmRefusal(kem, "kem_public_key_b64")) {
-      return Refused(std::move(*refused));
+    // Registration carries a KEM key (its bytes need one); `pay-quote` doesn't.
+    if (body.entries().contains("kem_public_key_b64")) {
+      const core::TypedRead kem =
+          core::ReadTypedBlobB64(crypto::BlobKind::kKemPublicKey, Text(body, "kem_public_key_b64"), "KEM key");
+      if (auto refused = AlgorithmRefusal(kem, "kem_public_key_b64")) {
+        return Refused(std::move(*refused));
+      }
     }
     auto id = AccountIdFromMlDsaPublicKey(own.raw);
     if (!id) {

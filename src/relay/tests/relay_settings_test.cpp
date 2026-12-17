@@ -67,3 +67,47 @@ TEST(RelaySettingsTest, AWrongValueNamesItsKeyAndUnknownKeysAreNamed) {
   ASSERT_TRUE(static_cast<bool>(relay::RelaySettings::Read(&section, {}, &unknown)));
   EXPECT_EQ(unknown, std::vector<std::string>{"retention_days"}) << "the mailbox's key, in the wrong section";
 }
+
+// projects/relay-payment RP003: a ledger node and its genesis stand for a network card, set together.
+TEST(RelaySettingsTest, PaymentSettingsAreCheckedAndGoTogether) {
+  const auto none = relay::RelaySettings::Read(nullptr, {});
+  ASSERT_TRUE(static_cast<bool>(none));
+  EXPECT_TRUE(none->payment_ledger.empty());
+  EXPECT_TRUE(none->payment_networks.empty());
+  EXPECT_EQ(none->payment_quote_hours, 24);
+
+  const std::string node = "/dns4/ledger.example.org/udp/8519/adp/2/p2p/12D3KooWExample";
+  const std::string genesis(64, 'a');
+  FakeEnv env;
+  env.vars["PP_NODE_RELAY_PAYMENT_LEDGER"] = node;
+  auto s = relay::RelaySettings::Read(nullptr, env.Lookup());
+  ASSERT_FALSE(static_cast<bool>(s)) << "a node without its genesis";
+  EXPECT_NE(s.error().message.find("go together"), std::string::npos);
+
+  env.vars["PP_NODE_RELAY_PAYMENT_GENESIS"] = genesis;
+  EXPECT_FALSE(static_cast<bool>(relay::RelaySettings::Read(nullptr, env.Lookup()))) << "no network id";
+  env.vars["PP_NODE_RELAY_PAYMENT_NETWORK"] = "pp-test-net";
+  s = relay::RelaySettings::Read(nullptr, env.Lookup());
+  ASSERT_TRUE(static_cast<bool>(s)) << s.error().message;
+  EXPECT_EQ(s->payment_network, "pp-test-net");
+  EXPECT_EQ(s->payment_ledger, node);
+  EXPECT_EQ(s->payment_genesis, genesis);
+
+  env.vars["PP_NODE_RELAY_PAYMENT_GENESIS"] = genesis.substr(1);
+  EXPECT_FALSE(static_cast<bool>(relay::RelaySettings::Read(nullptr, env.Lookup())));
+  env.vars["PP_NODE_RELAY_PAYMENT_GENESIS"] = genesis;
+  env.vars["PP_NODE_RELAY_PAYMENT_LEDGER"] = "/dns4/ledger.example.org/udp/8519/adp/2";
+  EXPECT_FALSE(static_cast<bool>(relay::RelaySettings::Read(nullptr, env.Lookup()))) << "no PeerId";
+
+  Object section;
+  section.set("payment_quote_hours", int64_t{169});
+  EXPECT_FALSE(static_cast<bool>(relay::RelaySettings::Read(&section, {})));
+  section.set("payment_quote_hours", int64_t{1});
+  section.set("payment_networks", "/var/lib/pp-node/networks");
+  std::vector<std::string> unknown;
+  s = relay::RelaySettings::Read(&section, {}, &unknown);
+  ASSERT_TRUE(static_cast<bool>(s));
+  EXPECT_EQ(s->payment_quote_hours, 1);
+  EXPECT_EQ(s->payment_networks, "/var/lib/pp-node/networks");
+  EXPECT_TRUE(unknown.empty());
+}

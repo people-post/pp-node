@@ -264,6 +264,8 @@ TEST_F(RelayClaimTest, AClaimInstallsTheCertificateOnce) {
   ASSERT_TRUE(claim_->Certificate());
   EXPECT_EQ(claim_->Certificate()->relay_id, took->link.relay_id);
   EXPECT_EQ(RelayCertificateOwner(*claim_->Certificate()), AccountOf(account_));
+  // The owner's key is kept beside it: what the owner's offers are checked with (projects/relay-payment RP002).
+  EXPECT_EQ(relay::KeptRelayOwnerKey(relay_dir_, AccountOf(account_)), Base64Encode(account_.typed_public_key));
   EXPECT_EQ(claim_->Secret(), "") << "spent";
   EXPECT_TRUE(claim_->TakeClaimed()) << "the node restarts its services once";
   EXPECT_FALSE(claim_->TakeClaimed());
