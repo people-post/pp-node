@@ -38,6 +38,8 @@ namespace {
 
 constexpr int64_t kNow = 1796169600000; // 2026-12-02
 const std::string kAddr = "/ip4/192.168.1.20/udp/4001/quic-v1";
+/** A relay holding the node's reservation (a PeerId; LINK.md's `relays`). */
+const std::string kRelay = "QmXsqpSGJBw3c6nzQT4oiftb7ucmEr93tfi3QsjRLPDzjR";
 
 relay::OperatorKey KeyOf(const uint8_t seed) {
   relay::OperatorKey key;
@@ -100,6 +102,7 @@ protected:
                                                   .peer_id = peer_id_,
                                                   .transport_typed = transport_typed_,
                                                   .addrs = [] { return std::vector<std::string>{kAddr}; },
+                                                  .relays = [] { return std::vector<std::string>{kRelay}; },
                                                   .clock = [this] { return now_; }});
     client_ = NodeClaimClient{std::make_shared<RouterTransport>(router_, "QmApp"), peer_id_};
   }
@@ -171,8 +174,27 @@ TEST_F(RelayClaimTest, TheClaimCodeNamesTheNodeTheSecretAndItsAddresses) {
   ASSERT_EQ(code->addrs.size(), 1u);
   EXPECT_EQ(code->addrs[0], kAddr + "/p2p/" + peer_id_);
 
+  EXPECT_TRUE(code->relays.empty()) << "a node holding no reservation names no relay";
+
   claim_->Took(nullptr);
   EXPECT_FALSE(relay::RelayClaimCode(*claim_, peer_id_, {kAddr})) << "no code once claimed";
+}
+
+// LINK.md § Writing it: a relayed node's code names its relays (not itself, no repeat), the QR form at most 2.
+TEST_F(RelayClaimTest, ARelayedNodesClaimCodeNamesItsRelays) {
+  const std::string second = "QmUBEvo8jpbUmBmHoohRWos7oCbfjuvMiRUamViEsyBU57";
+  const std::string third = "QmShU9imVAwranYipSPry9aZBT6QXQ6pCw8A3fYg4uzeSX";
+  const auto text = relay::RelayClaimCode(*claim_, peer_id_, {kAddr}, {kRelay, peer_id_, kRelay, second, third});
+  ASSERT_TRUE(text);
+  const auto code = FindNodeClaimCode(*text);
+  ASSERT_TRUE(code) << code.error().message;
+  EXPECT_EQ(code->relays, (std::vector<std::string>{kRelay, second, third}));
+
+  const auto qr = relay::RelayClaimCode(*claim_, peer_id_, {kAddr}, {kRelay, second, third}, core::RelayLinkForm::kQr);
+  ASSERT_TRUE(qr);
+  const auto qr_code = FindNodeClaimCode(*qr);
+  ASSERT_TRUE(qr_code) << qr_code.error().message;
+  EXPECT_EQ(qr_code->relays, (std::vector<std::string>{kRelay, second}));
 }
 
 // `claim_request`: the node's request card, read as an operator reads one.
@@ -259,6 +281,7 @@ TEST_F(RelayClaimTest, AClaimInstallsTheCertificateOnce) {
   EXPECT_EQ(took->link.peer_id, peer_id_);
   ASSERT_EQ(took->link.addrs.size(), 1u);
   EXPECT_EQ(took->link.addrs[0], kAddr + "/p2p/" + peer_id_);
+  EXPECT_EQ(took->link.relays, std::vector<std::string>{kRelay}) << "a relayed node's link names its relays";
 
   EXPECT_TRUE(Installed());
   ASSERT_TRUE(claim_->Certificate());

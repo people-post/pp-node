@@ -107,8 +107,10 @@ fingerprint: read it to the operators, who compare it before they sign. `install
 kind `relay-certificate`) or in its text form (`#` lines, then base64).
 
 `link` prints the relay's link, `pp-relay-v1:…` (pp-specs [`contracts/relay/LINK.md`](https://github.com/people-post/pp-specs/blob/main/contracts/relay/LINK.md)),
-alone on stdout: its relay id and PeerId from the installed certificate, and up to four address hints, `--addr` or
-else `mesh.advertise_multiaddrs`. Paste it into the app, or make a QR code of it.
+alone on stdout: its relay id and PeerId from the installed certificate, up to four address hints, `--addr` or
+else `mesh.advertise_multiaddrs`, and up to four `--relay <PeerId>`: relays holding the node's reservations, for a node
+reached through them. Paste it into the app, or make a QR code of it. A running node names its relays itself, in its
+claim code and in the link it answers to the claim.
 
 `--owner` names the relay's owner in its certificate: that account registers without an invite and signs the invites
 that admit everyone else (projects/node-relay NR008); a later run keeps it. `self-certify` makes the operator key the first time (refused inside the node's data folder; move it off the machine

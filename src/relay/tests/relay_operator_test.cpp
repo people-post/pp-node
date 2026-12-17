@@ -251,6 +251,14 @@ TEST_F(RelayOperatorTest, TheLinkNamesThisRelayAndItsAddresses) {
   EXPECT_TRUE(FindRelayLink(out_.str())->addrs.empty());
   EXPECT_NE(err_.str().find("--addr"), std::string::npos) << "says how to add one";
   EXPECT_EQ(Run({"link", "--addr"}), 2) << "--addr needs a value";
+
+  const std::string relay = "QmXsqpSGJBw3c6nzQT4oiftb7ucmEr93tfi3QsjRLPDzjR";
+  ASSERT_EQ(Run({"link", "--relay", relay, "--relay", node_.peer_id}), 0) << err_.str();
+  link = FindRelayLink(out_.str());
+  ASSERT_TRUE(link);
+  EXPECT_EQ(link->relays, std::vector<std::string>{relay}) << "its own PeerId is no relay";
+  EXPECT_NE(err_.str().find("left out 1 relay"), std::string::npos);
+  EXPECT_EQ(err_.str().find("--addr"), std::string::npos) << "reached through its relay: no address asked";
 }
 
 TEST_F(RelayOperatorTest, UsageErrorsAreExitTwo) {

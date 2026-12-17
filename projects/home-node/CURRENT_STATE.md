@@ -57,14 +57,19 @@
 1. **The mesh with the relayed rung.** pp-cpp-mesh v14.2.0 and pp-cpp-mesh-types v2.6.0 (home-reach minor B). A
    serving node that finds neither direct nor mapped parks on two relays from its hop policy and renews them; its
    verdict is `relayed` and names them (the ops JSON's `relays`), else `unreachable` with `no_public_node`; its DHT
-   record names them. *Done:* the pins, nothing else changed.
+   record names them. *Done:* the pins, nothing else changed (the node parks once the mesh climbs: step 4).
 2. **Its relays in the directory row.** pp-cpp-core v7.7.0 (`RegistrationPublishOpts::relays`: `relays`, and
    `multiaddrs` even when empty). The node sends both lists (`MeshListingFor`): its configured addresses, else the
    public ones it advertises, and `MeshHost::AdvertisedRelays()`. A node with relays and no address claims no serving
    capability (`MeshNodePublishOpts`). It publishes again when either list changes, at most once a minute; with
    neither, nothing. `mesh_publish` keeps its default (on with configured addresses). *Done.*
-3. Then the rest of hn5 ([PHASES](PHASES.md)): mapping turned on, no media relay on the relayed rung (HN007), the
-   relays in the node's link and claim code, the three answers on the page (HN008).
+3. **The relays in the node's link and claim code** (pp-specs LINK.md's `relays`, CLAIM.md). The claim code and the
+   link answered to the claim name `MeshHost::AdvertisedRelays()` (best first; the QR form 2); `operator link` takes
+   `--relay <PeerId>` for a node stopped. *Done.*
+4. The ladder turned on: the mesh climbs on its own schedule (every 30 min, on network changes; the relayed rung needs
+   it), with router mapping (PCP, NAT-PMP, UPnP-IGD) unless the operator turns it off; the node's own 60 s probe goes.
+5. No media relay on the relayed rung (HN007).
+6. The three answers on the page and in the status (HN008).
 
 What exists that the phases build on:
 

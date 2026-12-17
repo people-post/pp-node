@@ -99,13 +99,16 @@ bool RelayClaim::TakeClaimed() {
 }
 
 std::optional<std::string> RelayClaimCode(RelayClaim& claim, const std::string& peer_id,
-                                          const std::vector<std::string>& addrs, core::RelayLinkForm form) {
+                                          const std::vector<std::string>& addrs, const std::vector<std::string>& relays,
+                                          core::RelayLinkForm form) {
   std::string secret = claim.Secret();
   if (secret.empty()) {
     return std::nullopt;
   }
-  core::NodeClaimCode code{
-      .peer_id = peer_id, .secret = std::move(secret), .addrs = core::RelayDialHints(peer_id, addrs), .relays = {}};
+  core::NodeClaimCode code{.peer_id = peer_id,
+                           .secret = std::move(secret),
+                           .addrs = core::RelayDialHints(peer_id, addrs),
+                           .relays = core::RelayLinkRelays(peer_id, relays)};
   auto text = core::EncodeNodeClaimCode(code, form);
   if (!text) {
     return std::nullopt;
@@ -264,7 +267,7 @@ void AddClaimCalls(RelayCallRouter& calls, std::shared_ptr<RelayClaim> claim, Re
         .peer_id = ctx->peer_id,
         .relay_id = installed->certificate->relay_id,
         .addrs = core::RelayDialHints(ctx->peer_id, ctx->addrs ? ctx->addrs() : std::vector<std::string>{}),
-        .relays = {}};
+        .relays = core::RelayLinkRelays(ctx->peer_id, ctx->relays ? ctx->relays() : std::vector<std::string>{})};
     RelayAnswer answer;
     answer.body.set("relay_id", installed->certificate->relay_id.ToString());
     if (auto text = core::EncodeRelayLink(link)) {

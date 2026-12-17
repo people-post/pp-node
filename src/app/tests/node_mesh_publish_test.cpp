@@ -9,7 +9,7 @@
 namespace pp::node {
 namespace {
 
-const std::string kRelay = "/ip4/203.0.113.7/udp/8622/adp/2/p2p/12D3KooWRelay";
+const std::string kRelay = "QmXsqpSGJBw3c6nzQT4oiftb7ucmEr93tfi3QsjRLPDzjR"; // a PeerId
 
 TEST(NodeMeshPublishTest, TheConfiguredAddressesAreListedAsTheOperatorWroteThem) {
   const MeshListing listing =
