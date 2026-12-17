@@ -191,7 +191,7 @@ TEST(NodeHomePageTest, ABridgeIsSuspectedFromContainerAddressesOnly) {
 
 TEST(NodeHomePageTest, OnABridgeThePageSaysSoAndRefusesTheBridgesClients) {
   NodeHomePage page("tok");
-  NodeHomePage::Reach reach{"unreachable", "no_router_protocol"};
+  NodeHomePage::Reach reach{"unreachable", "no_router_protocol", "unreachable"};
   page.SetRunning("QmPeer", KeptPinPlace{}, [&reach] { return reach; });
   page.SetBridgeSuspected(true);
   auto proxied = Get();
@@ -202,18 +202,38 @@ TEST(NodeHomePageTest, OnABridgeThePageSaysSoAndRefusesTheBridgesClients) {
   home.host = "127.0.0.1:18518";
   auto shown = page.Handle(home);
   EXPECT_NE(shown->body.find("bridge network"), std::string::npos);
-  EXPECT_NE(shown->body.find("Not reachable from the internet yet (unreachable: no_router_protocol)"),
-            std::string::npos);
+  EXPECT_NE(shown->body.find("Not reachable."), std::string::npos);
+  EXPECT_NE(shown->body.find("answered no request to open a port"), std::string::npos) << "the reason in a sentence";
+  EXPECT_NE(shown->body.find("To try: Turn on UPnP"), std::string::npos) << "one thing to try";
+  EXPECT_NE(shown->body.find("devices on this home network"), std::string::npos);
   reach.reason = "forward_unverified";
   EXPECT_NE(page.Handle(home)->body.find("bridge network"), std::string::npos) << "a forward to the host: unverified";
   reach.reason = "";
   EXPECT_NE(page.Handle(home)->body.find("bridge network"), std::string::npos) << "no reason given";
   reach.reason = "carrier_nat";
   EXPECT_EQ(page.Handle(home)->body.find("bridge network"), std::string::npos) << "not the bridge's doing";
-  reach = {"reachable", ""};
+  reach = {"reachable", "", "mapped"};
   shown = page.Handle(home);
   EXPECT_EQ(shown->body.find("bridge network"), std::string::npos) << "reachable anyway: no hint";
-  EXPECT_NE(shown->body.find("Reachable from the internet."), std::string::npos);
+  EXPECT_NE(shown->body.find("Reachable directly."), std::string::npos) << "mapped is direct to the owner";
+  EXPECT_EQ(shown->body.find("To try"), std::string::npos) << "nothing to try";
+}
+
+// HN008: through a public node, with why it is not direct and one thing to try; checking before the first verdict.
+TEST(NodeHomePageTest, ThePageGivesOneOfThreeAnswersWithItsReason) {
+  NodeHomePage page("tok");
+  NodeHomePage::Reach reach{"blocked", "carrier_nat", "relayed"};
+  page.SetRunning("QmPeer", KeptPinPlace{}, [&reach] { return reach; });
+  auto home = Get();
+  home.remote_addr = "127.0.0.1";
+  home.host = "127.0.0.1:18518";
+  auto shown = page.Handle(home);
+  EXPECT_NE(shown->body.find("Reachable through a public node."), std::string::npos);
+  EXPECT_NE(shown->body.find("carrier NAT"), std::string::npos);
+  EXPECT_NE(shown->body.find("To try: Ask the provider"), std::string::npos);
+  EXPECT_EQ(shown->body.find("devices on this home network"), std::string::npos) << "it is reached";
+  reach = {};
+  EXPECT_NE(page.Handle(home)->body.find("Checking how the node can be reached."), std::string::npos);
 }
 
 TEST(NodeHomePageTest, EveryPageHasItsOwnToken) {

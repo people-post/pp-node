@@ -52,7 +52,7 @@
    `account:abcdef…uvwxyz`. The code is drawn as a QR (its QR form: fewer addresses, pp-cpp-third-party's
    qrcodegen) above its text form to copy.
 
-**hn5, step by step** (in progress, one draft pull request):
+**hn5, step by step** (built, one pull request):
 
 1. **The mesh with the relayed rung.** pp-cpp-mesh v14.2.0 and pp-cpp-mesh-types v2.6.0 (home-reach minor B). A
    serving node that finds neither direct nor mapped parks on two relays from its hop policy and renews them; its
@@ -74,7 +74,10 @@
 5. **No media relay on the relayed rung (HN007).** Every 5 s the run loop reads the verdict; while it is `relayed` the
    media relay takes no new sessions (`SetMediaRelayServeInbound(false)`, `MediaRelayServesOn`), and serves as
    configured again on any other path. *Done.*
-6. The three answers on the page and in the status (HN008).
+6. **The three answers on the page and in the status (HN008).** `ReachWordsFor` (NodeReach) turns the verdict's path
+   and reason into "Reachable directly." (direct, mapped), "Reachable through a public node." (relayed) or "Not
+   reachable.", the reason in a sentence and one thing to try; the page shows them, `/status` has them as `reach`.
+   *Done.*
 
 What exists that the phases build on:
 

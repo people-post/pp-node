@@ -44,7 +44,10 @@ know.
   seeds (relayed), else unreachable with a reason. A server reached at its public address maps nothing. A relayed node
   names its relays in its directory row, its DHT record, its claim code and its link. While relayed, its media relay
   takes no new sessions (home-node HN007: call media would cross the public node twice; `pp_node_capability{service=
-  "media_relay"}` reads 0); reached directly again, it serves as configured.
+  "media_relay"}` reads 0); reached directly again, it serves as configured. The home page and `/status` say it in
+  the owner's words (home-node HN008): `/status`'s `reach` has `answer` (`direct`, covering the direct and mapped
+  paths; `public_node`; `not_reachable`; `checking`), `text`, and short of direct a one-sentence `reason` and one thing
+  to `try`, beside the mesh's own keys (`path`, `reason`, `relays`).
 
 What changed for an operator with it: the row lists the configured addresses first (they came after the observed ones
 before), is current at each request (it was fixed at start, so an address found later by UPnP or dial-back was not in

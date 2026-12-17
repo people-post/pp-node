@@ -55,7 +55,7 @@ TEST(StatusHttpProtocolTest, HealthzAndStatus) {
   snap.media_relay = false;
   snap.dht = true;
   snap.dht_json = R"({"started":true,"cached_records":2})";
-  snap.reachability_json = R"({"status":"reachable","seed_dial_ok":true})";
+  snap.reachability_json = R"({"status":"reachable","path":"relayed","reason":"carrier_nat","seed_dial_ok":true})";
 
   pp::node::StatusHttpRequest health{.method = "GET", .path = "/healthz", .authorization = {}};
   auto h = pp::node::HandleStatusHttpRequest(health, {}, snap);
@@ -71,6 +71,12 @@ TEST(StatusHttpProtocolTest, HealthzAndStatus) {
   auto sj = pp::node::TryParseObject(s.body);
   ASSERT_TRUE(sj);
   EXPECT_EQ(sj->getString("status").value_or(""), "reachable");
+  const pp::node::Object* said = sj->getObject("reach"); // HN008: the owner's words beside the mesh's keys
+  ASSERT_NE(said, nullptr);
+  EXPECT_EQ(said->getString("answer").value_or(""), "public_node");
+  EXPECT_EQ(said->getString("text").value_or(""), "Reachable through a public node.");
+  EXPECT_NE(said->getString("reason").value_or("").find("carrier NAT"), std::string::npos);
+  EXPECT_FALSE(said->getString("try").value_or("").empty());
   EXPECT_EQ(sj->getString("listen").value_or(""), snap.listen_multiaddr);
   const auto* listen_addrs = sj->getArray("listen_addrs");
   ASSERT_NE(listen_addrs, nullptr);

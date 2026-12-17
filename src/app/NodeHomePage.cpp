@@ -1,4 +1,5 @@
 #include "app/NodeHomePage.h"
+#include "app/NodeReach.h"
 
 #include "common/Utilities.h"
 
@@ -253,18 +254,25 @@ std::optional<StatusHttpResponse> NodeHomePage::Handle(const StatusHttpRequest& 
       const bool bridge_reason =
           reach.reason.empty() || reach.reason == "no_router_protocol" || reach.reason == "forward_unverified";
       std::string body;
-      if (bridge_suspected_ && reach.status != "reachable" && bridge_reason) {
+      const ReachWords words = ReachWordsFor(reach.path, reach.reason);
+      if (bridge_suspected_ && words.answer != "direct" && bridge_reason) {
         body +=
             "<p class=\"error\">This node seems to run in a container on a bridge network. There it can't see "
             "the home router or the home network, so it can't open a way in for itself. Give its container the "
             "host's network (Docker: <code>network_mode: host</code>).</p>";
       }
       body += "<p>Its PeerId: <code>" + Html(peer_id_) + "</code></p>";
-      if (!reach.status.empty()) {
-        body += reach.status == "reachable" ? std::string("<p>Reachable from the internet.</p>")
-                                            : "<p>Not reachable from the internet yet (" + Html(reach.status) +
-                                                  (reach.reason.empty() ? std::string() : ": " + Html(reach.reason)) +
-                                                  "). It still works for devices on this home network.</p>";
+      // HN008: one of three answers, why, and one thing to try.
+      body += "<p><strong>" + Html(words.text) + "</strong>";
+      if (!words.reason.empty()) {
+        body += " " + Html(words.reason);
+      }
+      if (words.answer == "not_reachable") {
+        body += " It still works for devices on this home network.";
+      }
+      body += "</p>";
+      if (!words.to_try.empty()) {
+        body += "<p>To try: " + Html(words.to_try) + "</p>";
       }
       const std::optional<std::string> owner = owner_ ? owner_() : std::nullopt;
       if (owner && !owner->empty()) {

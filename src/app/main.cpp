@@ -884,7 +884,8 @@ int main(int argc, char** argv) {
           if (!reach) {
             return {};
           }
-          return {reach->getString("status").value_or(""), reach->getString("reason").value_or("")};
+          return {reach->getString("status").value_or(""), reach->getString("reason").value_or(""),
+                  reach->getString("path").value_or("")};
         });
   }
 
