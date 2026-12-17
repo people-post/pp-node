@@ -43,6 +43,12 @@ Each part holds one state and is tested alone ([RP001](DECISIONS.md#rp001--four-
 `RelayService` builds them on a relay with a certificate naming its owner, beside `RelayRegistrations`, and stops the
 watcher before the mesh.
 
+**Where the ledger is read.** pp-ledger's types stay in the ledger capability, which the relay doesn't build on: it
+reads the network cards (`ReadNetworkCards`) and a network's final transfers through pp-ledger's client on the node's
+Amp (`ChainReader`), in plain types. The relay reads through its own `PaymentLedger`, and the node app joins the two.
+So a node built with the relay but without the ledger capability takes no priced offer (`payment_unavailable`);
+pp-node-plus, the edition we ship with the relay, has the ledger too.
+
 ### The offer
 
 - `offers` answers `{"schema_version":1,"offers":[…]}`: at most one offer per `who`, `[]` on a free relay. The offer's
@@ -123,7 +129,7 @@ watcher before the mesh.
 |---------|---------|------|
 | `relay.payment_ledger` | none | A ledger node to read: a multiaddr with its PeerId; with `relay.payment_genesis`, it stands for a card |
 | `relay.payment_genesis` | none | That network's genesis hash (hex) |
-| `relay.payment_networks` | `<profile dir>/networks` | The folder of network cards (one JSON file each), put there by a package or an operator |
+| `relay.payment_networks` | `<profile dir>/networks` | The folder of network cards (`*.json`, one card each), put there by a package or an operator; two cards for one network that disagree on its genesis are both refused |
 | `relay.payment_quote_hours` | 24 | How long a quote lasts, 1 to 168 |
 
 Each has an environment variable (`PP_NODE_RELAY_PAYMENT_LEDGER`, …), as the relay's other settings. An operator reads

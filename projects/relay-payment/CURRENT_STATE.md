@@ -9,9 +9,11 @@
   cursors and paid time in the store; reading from the final height when a quote is made; counting once; crediting
   once; the 7 days' keep; stopping on another network or genesis, a history in doubt, or 3 failed reads. Nothing
   builds a watcher yet: no quote is made before step 3.
+- Step 3, begun: pp-ledger lib-v4.4.0 pinned; the ledger capability reads network cards and a network's final
+  transfers through pp-ledger's client (`ChainReader`); the payment settings (`node.relay.payment_*`) are read.
 
-Next: step 3 waits for pp-cpp-core's payment codecs (`pay-quote`, the offer's `pay_to`) and pp-ledger lib-v4.4.0
-(the network card's parser; the named missing account, for step 4). One pin move each, in this project's pull
+Next: the rest of step 3 waits for pp-cpp-core's payment codecs (`pay-quote`, the offer's `pay_to`): the quote call,
+priced offers, and the node app joining `ChainReader` to the watcher. Core's pin moves in this project's pull
 request. Showing it end to end needs a ledger network on lib-v4.
 
 What exists that it builds on:
