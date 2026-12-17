@@ -1,6 +1,6 @@
 # Paying a relay — current state
 
-**2026-12-16:** steps 1 to 3 are built.
+**2026-12-16:** steps 1 to 4 are built.
 
 - Step 1: `PaymentStore` (`<profile dir>/relay/payments.db`), `RelayOffers` with `offers` and `offer-set` in the
   contract's check order, and the owner's key kept at the claim (`relay-owner-key.json`, RP002). A priced offer is
@@ -15,8 +15,12 @@
   network cards and final transfers (`ChainReader`); the node app joins them to the relay (`NodePaymentLedgers`), from
   the settings (`node.relay.payment_network`, `_ledger`, `_genesis`) and the networks folder.
 
-Next: step 4, paid time in `register` and the receipt's renewal (`payment_required`), and the `pay_to` account check
-(`payment_unavailable` while it doesn't exist). Showing it end to end needs a ledger network on lib-v4.
+- Step 4: on a priced relay `register` and the receipt's renewal need paid time from every account but the owner,
+  and end no later than it (`payment_required`, 402); pricing ends no registration. A quote needs the offer's
+  `pay_to` account to exist on the ledger (`payment_unavailable` otherwise).
+
+Next: step 5, operators and the lab: `pp-node operator offers` / `operator payments` (and moving a cursor after a
+rewind), `/status` and `/metrics`, the docs; the node lab's run on a ledger network on lib-v4.
 
 What exists that it builds on:
 

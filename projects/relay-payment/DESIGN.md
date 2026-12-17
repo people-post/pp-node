@@ -109,14 +109,16 @@ pp-node-plus, the edition we ship with the relay, has the ledger too.
   `max(now, paid_until) + periods × 30 days`, in the same store transaction as the counted rows and the cursor.
 - **Unavailable** when: no card or setting for the network; no node answers (after 3 failed reads in a row); another
   network or genesis than the card's; a history in doubt (a rewind below a cursor, or the node's status says so:
-  equivocation, a takeover under way); the offer's `pay_to` missing on the ledger (checked when an offer is taken and
-  every 10 minutes while one is priced). Each has a reason the status page and the log show. Every read checks again:
-  a network is unavailable only while a reason holds, and one with nothing open has no state. A rewind below a cursor
-  holds until a person moves the cursor (`pp-node operator payments`, step 5).
+  equivocation, a takeover under way); the offer's `pay_to` missing on the ledger (checked when a quote is made: no
+  account, no quote; the offer itself is taken, as the contract's `offer-set` asks only for a readable network).
+  Each has a reason the status page and the log show. Every read checks again: a network is unavailable only while a
+  reason holds, and one with nothing open has no state. A rewind below a cursor holds until a person moves the cursor
+  (`pp-node operator payments`, step 5).
 
 ### Paid time and admission
 
-- `RelayRegistrations` takes a paid-time check (a function `RelayPayments` gives; none on a free relay). On a priced
+- `RelayRegistrations` takes a paid-time check (`SetPaidTime`, a function `RelayPayments` gives; it answers none
+  while the relay is free). On a priced
   relay, `register` and `receipt` from any account but the owner need `paid_until` after now, else `payment_required`
   (402). A registration's end, and a receipt's, is at most `paid_until`.
 - A relay that becomes priced keeps today's registrations until their next receipt renewal, as the contract says

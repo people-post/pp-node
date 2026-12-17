@@ -139,6 +139,17 @@ RelayPayments::RelayPayments(std::shared_ptr<PaymentStore> store, std::shared_pt
   state_->options = std::move(options);
 }
 
+std::function<std::optional<int64_t>(const std::string&)> RelayPayments::PaidTime() const {
+  return [state = state_](const std::string& account_id) -> std::optional<int64_t> {
+    const auto offer = state->options.offer ? state->options.offer() : std::nullopt;
+    if (!offer || !core::RelayOfferIsPriced(*offer)) {
+      return std::nullopt;
+    }
+    auto paid = state->store->PaidUntil(account_id);
+    return paid ? *paid : int64_t{0};
+  };
+}
+
 void RelayPayments::AddCalls(RelayCallRouter& router) const {
   router.Add("pay-quote", [state = state_](const std::string&, const Object& body) { return state->PayQuote(body); });
 }

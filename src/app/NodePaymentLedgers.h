@@ -70,6 +70,14 @@ public:
     return out;
   }
 
+  Roe<bool> AccountExists(const uint64_t account) override {
+    auto reader = Reader();
+    if (!reader) {
+      return reader.error();
+    }
+    return (*reader)->AccountExists(account);
+  }
+
   void Close() {
     const std::lock_guard<std::mutex> lock(mu_);
     closed_ = true;

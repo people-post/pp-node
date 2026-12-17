@@ -65,6 +65,8 @@ public:
   virtual Roe<LedgerStatus> Status() = 0;
   /** Transfers to `account` in final blocks from `from` on; `after` (raw, empty on a first read) is block from-1's. */
   virtual Roe<LedgerTransfersPage> TransfersTo(uint64_t account, uint64_t from, const std::string& after) = 0;
+  /** Whether the account exists; an error when the node can't say. */
+  virtual Roe<bool> AccountExists(uint64_t account) = 0;
 };
 
 } // namespace pp::node::relay

@@ -190,6 +190,16 @@ Roe<PaymentCursor> PaymentWatcher::StartCursor(const PaymentTarget& target) {
   if (status->doubt) {
     return Error("the ledger's history is in doubt: " + *status->doubt);
   }
+  // PAYMENT.md § What the relay counts: no quote while the `pay_to` account doesn't exist.
+  auto exists = ledger->AccountExists(target.pay_to);
+  if (!exists) {
+    return Error("the ledger node can't say whether account " + std::to_string(target.pay_to) +
+                 " exists: " + exists.error().message);
+  }
+  if (!*exists) {
+    return Error("the offer's pay_to account " + std::to_string(target.pay_to) + " does not exist on " +
+                 target.network);
+  }
   auto start = StartFrom(*ledger, target.pay_to, *status);
   if (!start) {
     return start.error();

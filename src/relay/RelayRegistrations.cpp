@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <mutex>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -53,6 +54,7 @@ struct RelayRegistrations::State {
   Options options;
   mutable std::mutex mu;
   OnInviteRevoked on_revoked;
+  PaidTime paid_time;
   /** The receipt revokes held (the store's, read once), under `mu`. */
   mutable std::vector<core::ProviderReceiptRevoke> revokes;
 
@@ -331,6 +333,29 @@ struct RelayRegistrations::State {
     return std::nullopt;
   }
 
+  /**
+   * PAYMENT.md § Registering with a priced relay: on a priced relay an account but the owner needs paid time, and what
+   * is issued ends no later than it (RP007); `payment_required` without it. The cap, or INT64_MAX on a free relay.
+   */
+  std::variant<int64_t, RelayAnswer> PaidCap(const std::string& account_id, const int64_t now) const {
+    PaidTime paid_time;
+    {
+      const std::lock_guard<std::mutex> lock(mu);
+      paid_time = this->paid_time;
+    }
+    if (!paid_time || (options.owner && account_id == *options.owner)) {
+      return std::numeric_limits<int64_t>::max();
+    }
+    const auto paid = paid_time(account_id);
+    if (!paid) {
+      return std::numeric_limits<int64_t>::max(); // free
+    }
+    if (*paid <= now) {
+      return RelayRefusal("payment_required", "this relay has a price and this account has no paid time: ask a quote");
+    }
+    return *paid;
+  }
+
   RelayAnswer Register(const std::string& peer_id, const Object& body) const {
     if (options.relay_id.empty()) {
       return RelayRefusal("relay_identity_unavailable", "this relay has no certificate yet");
@@ -359,7 +384,11 @@ struct RelayRegistrations::State {
       return *refusal;
     }
     const Admission admission = std::get<Admission>(admitted);
-    const int64_t expires_at = admission.expires_at;
+    auto paid = PaidCap(account_id, now);
+    if (auto* refusal = std::get_if<RelayAnswer>(&paid)) {
+      return *refusal;
+    }
+    const int64_t expires_at = std::min(admission.expires_at, std::get<int64_t>(paid));
 
     const std::string binding = Text(body, "kem_binding_b64");
     if (!binding.empty()) {
@@ -449,8 +478,13 @@ struct RelayRegistrations::State {
     }
     // A renewal keeps the registration its receipt carries (Hongwei, 2026-12-01): a full receipt, and the registration
     // to its end, never past an invite that admitted it.
+    auto paid = PaidCap(account_id, now);
+    if (auto* refusal = std::get_if<RelayAnswer>(&paid)) {
+      return *refusal;
+    }
     const int64_t until =
-        registration->admitted_until_ms != 0 ? registration->admitted_until_ms : now + kRegistrationLifetimeMs;
+        std::min(registration->admitted_until_ms != 0 ? registration->admitted_until_ms : now + kRegistrationLifetimeMs,
+                 std::get<int64_t>(paid));
     auto receipt = IssueReceipt(account_id, until, now);
     if (!receipt) {
       return RelayRefusal("registrar_unavailable",
@@ -653,6 +687,11 @@ std::optional<RelayAnswer> RelayRegistrations::CheckPayer(const std::string& acc
 
 std::vector<core::ProviderReceiptRevoke> RelayRegistrations::ReceiptRevokes() const {
   return state_->Revokes();
+}
+
+void RelayRegistrations::SetPaidTime(PaidTime paid_time) {
+  const std::lock_guard<std::mutex> lock(state_->mu);
+  state_->paid_time = std::move(paid_time);
 }
 
 void RelayRegistrations::SetOnInviteRevoked(OnInviteRevoked on_revoked) {

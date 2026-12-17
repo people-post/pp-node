@@ -66,7 +66,8 @@ public:
 
   /**
    * Where a new reference to `target` is read from (RP006): the ledger's final height + 1, read now. Fails, saying why,
-   * when the relay can't take payment on the target's network: a quote isn't made then.
+   * when the relay can't take payment on the target's network, or its account doesn't exist there: a quote isn't made
+   * then.
    */
   Roe<PaymentCursor> StartCursor(const PaymentTarget& target);
 

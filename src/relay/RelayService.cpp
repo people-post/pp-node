@@ -136,6 +136,7 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
             .clock = options.clock,
             .random = {}});
     payments_->AddCalls(calls_);
+    registrations_->SetPaidTime(payments_->PaidTime());
     payment_watcher_->Start();
   }
   mesh_ = &mesh;

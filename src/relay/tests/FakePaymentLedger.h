@@ -76,6 +76,14 @@ public:
     return page;
   }
 
+  Roe<bool> AccountExists(const uint64_t account) override {
+    ++reads;
+    if (fail) {
+      return Error("connection refused");
+    }
+    return account != missing_account;
+  }
+
   /** Adds a block holding `transfers` to `account` (indexes in order); returns its height. */
   uint64_t AddBlock(const std::vector<LedgerTransfer>& transfers = {}, const uint64_t account = kPayTo) {
     const uint64_t height = blocks.size();
@@ -98,6 +106,7 @@ public:
   std::optional<uint64_t> finalized = 0;
   std::optional<std::string> doubt;
   bool fail = false;
+  uint64_t missing_account = 0;
   uint64_t page_blocks = 1000;
   int reads = 0;
   std::vector<Block> blocks;

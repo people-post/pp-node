@@ -92,6 +92,14 @@ public:
    */
   std::vector<core::ProviderReceiptRevoke> ReceiptRevokes() const;
 
+  /**
+   * The account's paid time on a priced relay (Unix ms, 0 for none); none while the relay is free. With it, `register`
+   * and `receipt` need paid time from every account but the owner and end no later than it (`payment_required`
+   * otherwise; pp-specs PAYMENT.md § Registering with a priced relay).
+   */
+  using PaidTime = std::function<std::optional<int64_t>(const std::string& account_id)>;
+  void SetPaidTime(PaidTime paid_time);
+
   /** Told when the owner revokes an invite: the invitee, and whether its waiting mail goes now. */
   using OnInviteRevoked = std::function<void(const std::string& invitee, bool delete_mail)>;
   void SetOnInviteRevoked(OnInviteRevoked on_revoked);

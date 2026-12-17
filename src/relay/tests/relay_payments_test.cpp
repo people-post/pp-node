@@ -123,6 +123,7 @@ protected:
     registrations_->AddCalls(router_);
     offers_->AddCalls(router_);
     payments_->AddCalls(router_);
+    registrations_->SetPaidTime(payments_->PaidTime());
     ASSERT_EQ(Register(owner_).status, 200);
   }
   void TearDown() override {
@@ -204,6 +205,18 @@ protected:
     Envelope(body, now_, account.Sign(BuildRelayPayQuoteSignBytes(kAudience, account.public_key, periods, now_)));
     return Call("pay-quote", body);
   }
+  relay::RelayAnswer Renew(const Account& account) {
+    Object body;
+    body.set("account_id", account.id);
+    Envelope(body, now_, account.Sign(BuildRelayReceiptRenewSignBytes(kAudience, account.id, now_)));
+    return Call("receipt", body);
+  }
+  /** Pays `quote` in full on the fake ledger and lets the watcher read it. */
+  void PayInFull(const core::RelayPayQuote& quote) {
+    ledger_->AddBlock({Pay(quote.reference, quote.amount)});
+    ledger_->FinalizeAll();
+    watcher_->ReadOnce();
+  }
   core::RelayPayQuote Quote(const Account& account, const uint64_t periods) {
     const auto answer = Ask(account, periods);
     EXPECT_EQ(answer.status, 200) << answer.code << " " << answer.body.getString("error").value_or("");
@@ -238,8 +251,8 @@ TEST_F(RelayPaymentsTest, AFreeRelayAndItsOwnerAnswerFree) {
 }
 
 TEST_F(RelayPaymentsTest, AQuoteMatchesTheOfferAndIsGivenAgainUntilItEnds) {
+  ASSERT_EQ(Register(friend_, Invite(friend_)).status, 200); // before the price: kept until its next renewal
   Price(kPrice, now_);
-  ASSERT_EQ(Register(friend_, Invite(friend_)).status, 200);
   EXPECT_EQ(Quote(friend_, 0).state, RelayPayState::kNone);
 
   const auto quote = Quote(friend_, 2);
@@ -259,8 +272,8 @@ TEST_F(RelayPaymentsTest, AQuoteMatchesTheOfferAndIsGivenAgainUntilItEnds) {
 }
 
 TEST_F(RelayPaymentsTest, PayingTheQuoteCreditsItAndTheStatusSaysSo) {
+  ASSERT_EQ(Register(friend_, Invite(friend_)).status, 200); // before the price: kept until its next renewal
   Price(kPrice, now_);
-  ASSERT_EQ(Register(friend_, Invite(friend_)).status, 200);
   const auto quote = Quote(friend_, 1);
   ledger_->AddBlock({Pay(quote.reference, kPrice)});
   ledger_->FinalizeAll();
@@ -273,8 +286,8 @@ TEST_F(RelayPaymentsTest, PayingTheQuoteCreditsItAndTheStatusSaysSo) {
 }
 
 TEST_F(RelayPaymentsTest, ANewOfferMakesANewQuoteAndTheOldOneKeepsItsTerms) {
+  ASSERT_EQ(Register(friend_, Invite(friend_)).status, 200); // before the price: kept until its next renewal
   Price(kPrice, now_);
-  ASSERT_EQ(Register(friend_, Invite(friend_)).status, 200);
   const auto old_quote = Quote(friend_, 1);
   now_ += kHour;
   Price(2 * kPrice, now_);
@@ -296,8 +309,8 @@ TEST_F(RelayPaymentsTest, OnlyARegisteredAccountOrOneWithAnInviteMayAsk) {
 }
 
 TEST_F(RelayPaymentsTest, PeriodsAreZeroToTwelveAndTheCallIsChecked) {
+  ASSERT_EQ(Register(friend_, Invite(friend_)).status, 200); // before the price: kept until its next renewal
   Price(kPrice, now_);
-  ASSERT_EQ(Register(friend_, Invite(friend_)).status, 200);
   EXPECT_EQ(Ask(friend_, 13).code, "invalid_request");
   Object body;
   body.set("public_key", friend_.public_key);
@@ -307,8 +320,8 @@ TEST_F(RelayPaymentsTest, PeriodsAreZeroToTwelveAndTheCallIsChecked) {
 }
 
 TEST_F(RelayPaymentsTest, FourKeptQuotesPerAccountThenBusy) {
+  ASSERT_EQ(Register(friend_, Invite(friend_)).status, 200); // before the price: kept until its next renewal
   Price(kPrice, now_);
-  ASSERT_EQ(Register(friend_, Invite(friend_)).status, 200);
   for (uint64_t periods = 1; periods <= relay::kMaxQuotesPerAccount; ++periods) {
     EXPECT_EQ(Quote(friend_, periods).state, RelayPayState::kPending);
   }
@@ -318,8 +331,8 @@ TEST_F(RelayPaymentsTest, FourKeptQuotesPerAccountThenBusy) {
 }
 
 TEST_F(RelayPaymentsTest, NoQuoteWhileTheLedgerCantBeRead) {
+  ASSERT_EQ(Register(friend_, Invite(friend_)).status, 200); // before the price: kept until its next renewal
   Price(kPrice, now_);
-  ASSERT_EQ(Register(friend_, Invite(friend_)).status, 200);
   ledger_->fail = true;
   const auto answer = Ask(friend_, 1);
   EXPECT_EQ(answer.code, "payment_unavailable");
@@ -327,6 +340,49 @@ TEST_F(RelayPaymentsTest, NoQuoteWhileTheLedgerCantBeRead) {
   EXPECT_EQ(Quote(friend_, 0).state, RelayPayState::kNone) << "the status still answers";
   ledger_->fail = false;
   EXPECT_EQ(Quote(friend_, 1).state, RelayPayState::kPending);
+}
+
+// PAYMENT.md § Registering with a priced relay.
+TEST_F(RelayPaymentsTest, OnAPricedRelayRegisteringNeedsPaidTimeAndEndsByIt) {
+  Price(kPrice, now_);
+  const auto refused = Register(stranger_, Invite(stranger_));
+  EXPECT_EQ(refused.status, 402);
+  EXPECT_EQ(refused.code, "payment_required");
+
+  const auto quote = core::RelayPayQuoteFromJson(Ask(stranger_, 1, Invite(stranger_)).body).value();
+  PayInFull(quote);
+  const int64_t paid_until = store_->PaidUntil(stranger_.id).value();
+  EXPECT_EQ(paid_until, now_ + relay::kPeriodMs);
+  ASSERT_EQ(Register(stranger_, Invite(stranger_)).status, 200);
+  EXPECT_EQ(registrations_->Find(stranger_.id)->expires_at_ms, paid_until) << "no later than the paid time";
+
+  now_ = paid_until;
+  EXPECT_EQ(Register(stranger_, Invite(stranger_)).code, "payment_required") << "paid time is over";
+}
+
+TEST_F(RelayPaymentsTest, TheOwnerPaysNothing) {
+  Price(kPrice, now_);
+  EXPECT_EQ(Register(owner_).status, 200);
+  EXPECT_NE(Renew(owner_).code, "payment_required");
+}
+
+TEST_F(RelayPaymentsTest, AFriendFromBeforeThePriceRenewsOnlyWithPaidTime) {
+  ASSERT_EQ(Register(friend_, Invite(friend_)).status, 200);
+  EXPECT_NE(Renew(friend_).code, "payment_required") << "free";
+  Price(kPrice, now_);
+  EXPECT_TRUE(registrations_->Find(friend_.id)) << "pricing ends no registration";
+  EXPECT_EQ(Renew(friend_).code, "payment_required");
+  PayInFull(Quote(friend_, 1));
+  EXPECT_NE(Renew(friend_).code, "payment_required");
+}
+
+TEST_F(RelayPaymentsTest, NoQuoteWhileThePayToAccountIsMissing) {
+  ASSERT_EQ(Register(friend_, Invite(friend_)).status, 200);
+  Price(kPrice, now_);
+  ledger_->missing_account = kPayTo;
+  const auto answer = Ask(friend_, 1);
+  EXPECT_EQ(answer.code, "payment_unavailable");
+  EXPECT_NE(answer.body.getString("error").value_or("").find("does not exist"), std::string::npos);
 }
 
 } // namespace
