@@ -14,6 +14,9 @@
 include_guard(GLOBAL)
 
 set(PP_NODE_NOTICES_EXEMPT pp-specs)
+# Off only for a build that never ships: the lab's old seat, a client at an older pp-cpp-mesh tag that may predate the
+# notices. Missing notices are then a warning, and the text says which are missing.
+option(PP_NODE_NOTICES_REQUIRED "Fail the configure when a fetched repository has no THIRD_PARTY_NOTICES.md" ON)
 
 function(pp_node_third_party_notices target)
   get_target_property(_dir ${target} BINARY_DIR)
@@ -47,6 +50,13 @@ function(_pp_node_write_notices dir)
     list(APPEND _inputs "${_src}/THIRD_PARTY_NOTICES.md")
     list(APPEND _parts "${_name} ${${_p}_GIT_TAG}")
   endforeach()
+  if(_missing AND NOT PP_NODE_NOTICES_REQUIRED)
+    list(JOIN _missing ", " _missing)
+    message(WARNING "Without their third-party notices (a build that never ships, PP_NODE_NOTICES_REQUIRED off): "
+                    "${_missing}")
+    list(APPEND _parts "without notices: ${_missing}")
+    set(_missing "")
+  endif()
   if(_missing)
     list(JOIN _missing ", " _missing)
     message(FATAL_ERROR "pp-node ships the third-party notices of every repository it is built from (pp-specs "

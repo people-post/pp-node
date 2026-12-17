@@ -5,7 +5,8 @@
 # The other pins stay this commit's (cmake/PpPins.cmake); only the mesh is another: its tag cloned into the build folder
 # (PP_CPP_MESH_REPOSITORY, default GitHub's) and built from there (-DPP_CPP_MESH_SOURCE_DIR). The client's source
 # builds at every mesh tag the lab crosses: what a newer mesh adds it uses only where the headers have it. Prints the
-# binary's path, for run.sh --old-seat.
+# binary's path, for run.sh --old-seat. The client never ships, so an older mesh without third-party notices is allowed
+# (PP_NODE_NOTICES_REQUIRED off).
 set -euo pipefail
 if [ $# -lt 2 ]; then
   echo "usage: $0 <pp-cpp-mesh tag> <build dir> [cmake args ...]" >&2
@@ -23,6 +24,6 @@ if [ ! -d "${mesh}" ]; then
     "${PP_CPP_MESH_REPOSITORY:-https://github.com/people-post/pp-cpp-mesh.git}" "${mesh}" >&2
 fi
 cmake -S "${repo}" -B "${dir}" -G Ninja -DCMAKE_BUILD_TYPE=Release -DPP_NODE_BUILD_TESTS=OFF -DPP_NODE_BUILD_LAB=ON \
-  -DPP_CPP_MESH_SOURCE_DIR="${mesh}" "$@" >&2
+  -DPP_CPP_MESH_SOURCE_DIR="${mesh}" -DPP_NODE_NOTICES_REQUIRED=OFF "$@" >&2
 cmake --build "${dir}" --target pp-node-lab-client >&2
 echo "$(cd "${dir}" && pwd)/src/app/node/pp-node-lab-client"
