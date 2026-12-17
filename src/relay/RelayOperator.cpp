@@ -335,6 +335,29 @@ std::string CertificateFileText(const core::RelayCertificate& certificate) {
   return text;
 }
 
+Roe<void> KeepRelayOwnerKey(const std::string& relay_dir, const std::string& account_id, const std::string& key_b64) {
+  if (auto made = EnsureRelayDir(relay_dir); !made) {
+    return made;
+  }
+  Object file;
+  file.set("account_id", account_id);
+  file.set("public_key_b64", key_b64);
+  return WriteWhole((fs::path(relay_dir) / kRelayOwnerKeyFileName).string(), DumpJson(file, 2) + "\n", kPrivate);
+}
+
+std::optional<std::string> KeptRelayOwnerKey(const std::string& relay_dir, const std::string& owner) {
+  const auto text = ReadText((fs::path(relay_dir) / kRelayOwnerKeyFileName).string());
+  if (!text) {
+    return std::nullopt;
+  }
+  const auto file = TryParseObject(*text);
+  const std::string key = file ? file->getString("public_key_b64").value_or("") : std::string();
+  if (!file || file->getString("account_id").value_or("") != owner || key.empty()) {
+    return std::nullopt;
+  }
+  return key;
+}
+
 Roe<InstalledCertificate> InstallRelayCertificate(const std::string& text, const std::string& relay_dir,
                                                   const std::string& peer_id, const int64_t now_ms,
                                                   const bool allow_new_relay_id) {

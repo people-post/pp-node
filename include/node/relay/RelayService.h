@@ -3,6 +3,7 @@
 #include "node/relay/RelayCalls.h"
 #include "node/relay/Periodic.h"
 #include "node/relay/RelayEndpoint.h"
+#include "node/relay/RelayOffers.h"
 #include "node/relay/RelayRegistrations.h"
 #include "node/relay/RelaySettings.h"
 #include "core/net/RelayLink.h"
@@ -128,6 +129,8 @@ private:
   std::string audience_;
   std::unique_ptr<RelayRegistrations> registrations_;
   std::shared_ptr<RegistrationStore> registration_store_;
+  std::shared_ptr<PaymentStore> payment_store_;
+  std::unique_ptr<RelayOffers> offers_;
   Periodic upkeep_;
   ScopedMetricsCollector metrics_;
 };

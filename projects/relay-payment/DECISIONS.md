@@ -8,51 +8,55 @@ him. What the relay answers is pp-specs' (PAYMENT.md, FL011); these are how pp-n
 **Date:** 2026-12-16  
 **Status:** Proposed  
 **Decision:** The relay's payment side is four parts: `PaymentStore` (`<profile dir>/relay/payments.db`), `RelayOffers`
-(`offers`, `offer-set`), `PaymentWatcher` (the thread that reads the ledger) and `RelayPayments` (`relay-pay-quote`, and
+(`offers`, `offer-set`), `PaymentWatcher` (the thread that reads the ledger) and `RelayPayments` (`pay-quote`, and
 the paid-time check `RelayRegistrations` asks). The store is a file of its own beside `registrations.db`.  
 **Rationale:** Each part has one state and one reason to change, and is tested alone. A store of its own leaves the
 registrations' schema and its released files untouched, and a relay that never has a price never writes it.  
 **Alternatives rejected:** payments in `registrations.db` (a schema move on every released relay for a feature most
 won't use); the watcher inside `RelayPayments` (a thread and a call surface in one part).
 
-## RP002 — The offer is checked against the owner's registered key
+## RP002 — The offer is checked against the owner's key as the node holds it
 
 **Date:** 2026-12-16  
 **Status:** Proposed  
-**Decision:** `offer-set` checks the offer's signature with the owner's key as registered at this relay, as invites
-are. An owner not registered here can't set an offer yet: `invalid_request`, saying it must register first.  
-**Rationale:** The relay already holds the owner's key that way and checks invites with it; one source of the owner's
-authority for every record the owner signs.  
-**Alternatives rejected:** a key in the call (the relay would have to check it hashes to the owner: the same check, a
-second source); the owner's card from the directory (a network read for a local call).
+**Decision:** `offer-set` checks the offer's signature with the owner's key as the node holds it: the key of the
+account that claimed the node, kept beside the certificate at the claim (`relay-owner-key.json`), or, for a node whose
+owner was set from a shell, the owner's key as registered here. Holding neither, the relay refuses the offer
+(`invalid_request`). Nothing has to happen in an order between the claim, a registration and pricing. Invites keep
+their check against the registered key.  
+**Rationale:** The claim is signed by the owner's account, so the node already has the key when it gets an owner; the
+app cannot promise to register the owner at its node before pricing it, and some owners never register there.  
+**Alternatives rejected:** the registered key only (an owner who never registers could not price its relay); a key in
+the call (the relay would check it hashes to the owner: the same check, a second source); the owner's card from the
+directory (a network read for a local call).
 
-## RP003 — The ledger node is the operator's setting, reached over the node's Amp
-
-**Date:** 2026-12-16  
-**Status:** Proposed  
-**Decision:** The watcher reads the ledger node named by `relay.payment_ledger` (a multiaddr with its PeerId) with
-pp-ledger's client, over this node's own Amp (a hosted runtime on the mesh, as the ledger role runs). With none set,
-a priced relay answers `payment_unavailable`.  
-**Rationale:** The contract asks for a ledger node the operator trusts: that is a choice, so a setting. Amp is how
-ledger nodes talk, and the node already runs it; pp-ledger's binary read names a missing account (lib-v4.4.0), where
-its HTTP service can't tell one from a node that doesn't answer.  
-**Alternatives rejected:** pp-ledger's HTTP service (another service to run beside the ledger node, and the missing
-account ambiguous); this node's own ledger role as the default (a node may run none; a later default when it does).
-**Open:** a home owner has no shell to set it. Before the loop is walked (fl5) a priced home relay needs a default: a
-ledger node the network announces, the node's own ledger role when it runs one, or a field on the home page.
-
-## RP004 — The genesis is pinned by setting, or on first read
+## RP003 — The ledger network comes from a network card or the settings
 
 **Date:** 2026-12-16  
 **Status:** Proposed  
-**Decision:** Per `networkId`, the watcher accepts the genesis hash in `relay.payment_genesis`; without it, the first
-genesis the ledger node serves for that network is kept in the store and pinned from then on. Another genesis stops
-crediting (`payment_unavailable`) until a person looks.  
-**Rationale:** The contract pins the network's genesis, and an owner without a shell can't type one. The relay reads
-the network the owner's offer names, through the node its operator chose; pinning what it first reads there stops a
-later change of chain from crediting, which is the harm the pin guards against.  
-**Alternatives rejected:** a required setting (a priced relay could not start without a shell); the genesis in the
-offer (a contract change, and the offer's signer is not who chooses the ledger node).
+**Decision:** The relay learns a ledger network from its network card (pp-ledger's `pp-ledger-network-card` v1: the
+`networkId`, the genesis hash, nodes to ask), read with pp-ledger's library. Sources, in order: the settings
+`relay.payment_ledger` (a node's multiaddr with its PeerId) and `relay.payment_genesis` (hex), for an operator with a
+shell; then the cards in the node's networks folder, put there by a package or an operator. A public network's card
+ships with the pp-node release that targets it; a development network's card is a file for our own runs and is never
+put in a public repository. The watcher reads the card's nodes with pp-ledger's client over this node's own Amp (a
+hosted runtime on the mesh, as the ledger role runs). With no card and no setting for a network, the relay makes no
+quote for it (`payment_unavailable`), and `offer-set` refuses a priced offer whose `pay_to` names it
+(`payment_unavailable`); a node only out of reach does not refuse the offer.  
+**Rationale:** The contract pins a network's id and genesis, and both must come from the operator, never from what an
+unknown node first says. A card is what a wallet pins as well, so relay and wallet agree on the network the same way.
+Amp is how ledger nodes talk, and pp-ledger's binary read names a missing account, where its HTTP service can't tell
+one from a node that doesn't answer.  
+**Alternatives rejected:** pinning the genesis a node serves first (a relay pointed at the wrong node would pin the
+wrong chain); pp-ledger's HTTP service (another service beside the ledger node, the missing account ambiguous); a
+field on the home page for now (no owner has a card to paste yet).
+
+## RP004 — Withdrawn: the genesis pin is the card's (RP003)
+
+**Date:** 2026-12-16  
+**Status:** Withdrawn (design review, 2026-12-16)  
+It pinned, without a setting, the first genesis a ledger node served. A relay never pins what a node first tells it:
+the network's id and genesis come from its card or the settings (RP003).
 
 ## RP005 — Counted transfers are kept as long as their reference
 

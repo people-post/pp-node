@@ -1,6 +1,6 @@
 # Paying a relay — design
 
-**Status:** Proposed (RP001–RP007, [DECISIONS.md](DECISIONS.md)); building ([CURRENT_STATE.md](CURRENT_STATE.md)),
+**Status:** Proposed (RP001–RP003, RP005–RP007, [DECISIONS.md](DECISIONS.md); RP004 withdrawn); building ([CURRENT_STATE.md](CURRENT_STATE.md)),
 order in [PHASES.md](PHASES.md).  
 **Date:** 2026-12-16  
 **Builds on:** pp-specs [contracts/relay/PAYMENT.md](https://github.com/people-post/pp-specs/blob/main/contracts/relay/PAYMENT.md)
@@ -21,12 +21,13 @@ A relay with no offer, or an offer whose price is 0, is free and behaves as toda
 with a price:
 
 - **`offers`** answers that offer; **`offer-set`** replaces it with a newer one the owner signed.
-- **`relay-pay-quote`** gives an account a quote (where to pay, how much, a reference, until when) or its status.
+- **`pay-quote`** gives an account a quote (where to pay, how much, a reference, until when) or its status.
 - **The watcher** reads the ledger's final transfers to the offer's `pay_to` and credits each quote paid in full.
 - **Paid time** is one more condition on `register` and on the receipt's renewal (`payment_required` without it); a
   receipt never ends past it. The owner pays nothing.
-- **`payment_unavailable`** answers the quote while the relay can't take payment: no ledger node to read, another
-  network or genesis than pinned, a history in doubt, or a `pay_to` account that doesn't exist.
+- **`payment_unavailable`** answers the quote while the relay can't take payment: no card or setting for the offer's
+  network, no ledger node answering, another network or genesis than the card's, a history in doubt, or a `pay_to`
+  account that doesn't exist.
 
 ## 2. The parts
 
@@ -34,24 +35,37 @@ Each part holds one state and is tested alone ([RP001](DECISIONS.md#rp001--four-
 
 | Part | Holds | Calls |
 |------|-------|-------|
-| `PaymentStore` | `<profile dir>/relay/payments.db`: the offers, the quotes, the counted transfers, the paid time, the watcher's cursors and pinned genesis | — |
+| `PaymentStore` | `<profile dir>/relay/payments.db`: the offers, the quotes, the counted transfers, the paid time, the watcher's cursors | — |
 | `RelayOffers` | The offer in force, per `who` | `offers`, `offer-set` |
 | `PaymentWatcher` | Whether the relay can take payment now, and why not | — (its thread reads the ledger) |
-| `RelayPayments` | Nothing of its own: quotes and paid time are the store's | `relay-pay-quote`; the paid-time check `RelayRegistrations` asks |
+| `RelayPayments` | Nothing of its own: quotes and paid time are the store's | `pay-quote`; the paid-time check `RelayRegistrations` asks |
 
 `RelayService` builds them on a relay with a certificate naming its owner, beside `RelayRegistrations`, and stops the
 watcher before the mesh.
 
 ### The offer
 
-- `offer-set` takes the offer as NODE_RELAY_RECORDS § Giving a relay its offer says: this relay's id, its owner as the
-  provider, `issued_at` at most 5 minutes ahead and later than the held one's for the same `who`. The provider's key
-  is the owner's **registered** key, as for invites ([RP002](DECISIONS.md#rp002--the-offer-is-checked-against-the-owners-registered-key)):
-  an owner not registered here can't set an offer yet (`invalid_request`, saying so).
-- A priced offer needs its `pay_to` entry and `period` `month`; one without is refused. Before taking a priced
-  offer the relay checks, through the watcher's ledger node, that the network is the one it reads and that `pay_to`
-  exists: an offer it couldn't be paid under isn't taken.
-- The offer's JSON is kept as received and served as it is.
+- `offers` answers `{"schema_version":1,"offers":[…]}`: at most one offer per `who`, `[]` on a free relay. The offer's
+  JSON is kept as received and served as it is.
+- `offer-set` (over Amp only) takes the offer as [NODE_RELAY_RECORDS § Giving a relay its offer](https://github.com/people-post/pp-specs/blob/main/contracts/relay/NODE_RELAY_RECORDS.md#giving-a-relay-its-offer)
+  says, checking in its order (a check that names no code refuses with `invalid_request`):
+  1. the node holds its owner's key ([RP002](DECISIONS.md#rp002--the-offer-is-checked-against-the-owners-key-as-the-node-holds-it)):
+     the claiming account's, kept at the claim, else the owner's as registered here (`invalid_request`, saying so);
+  2. the record's version and signature algorithm (unknown: `relay_upgrade_required`);
+  3. the record and its signature, then its critical entries (unknown: `relay_upgrade_required`);
+  4. this relay's id, and its owner as the provider;
+  5. `who` is `friends` (an offer to anyone: `invalid_request`);
+  6. `issued_at` at most 5 minutes ahead;
+  7. a priced offer is payable: `currency` `pp_credit`, `period` `month`, a well-formed `pay_to`, and a price at most
+     ⌊(2⁶⁴−1)/12⌋;
+  8. the offer already held (the same signed bytes; signatures are randomised, so not the same JSON): taken again,
+     `{}`;
+  9. not newer than the one held for that `who`: `invalid_request`;
+  10. a priced offer's network is one the relay can read, a card or the settings
+      ([RP003](DECISIONS.md#rp003--the-ledger-network-comes-from-a-network-card-or-the-settings)), else
+      `payment_unavailable`; a ledger node only out of reach does not refuse it;
+  11. taken: `{}`.
+- Until step 3 the relay takes no priced offer (`invalid_request`, "this relay takes no priced offer yet").
 
 ### The quote
 
@@ -68,12 +82,14 @@ watcher before the mesh.
 
 - One thread. It reads only while a kept reference is open (pending and not dropped), every 20 seconds, and once at
   start; idle, it reads nothing.
-- **Ledger node:** the one named by `relay.payment_ledger` (a multiaddr ending in `/p2p/<PeerId>`), reached with
-  pp-ledger's client over this node's own Amp, as the ledger role is ([RP003](DECISIONS.md#rp003--the-ledger-node-is-the-operators-setting-reached-over-the-nodes-amp)).
-  None set: the relay can't take payment.
-- **The pin:** per `networkId`, the genesis hash `relay.payment_genesis` names, or, without it, the first the ledger
-  node serves, kept in the store ([RP004](DECISIONS.md#rp004--the-genesis-is-pinned-by-setting-or-on-first-read)). A
-  page with another network or genesis stops the watcher until a person looks.
+- **Ledger network:** the offer's `pay_to` network, learnt from its card (pp-ledger's `pp-ledger-network-card` v1:
+  `networkId`, genesis hash, nodes), read with pp-ledger's library. Sources, in order: the settings
+  `relay.payment_ledger` and `relay.payment_genesis`, then the cards in `relay.payment_networks`
+  ([RP003](DECISIONS.md#rp003--the-ledger-network-comes-from-a-network-card-or-the-settings)). The watcher reads the
+  card's nodes with pp-ledger's client over this node's own Amp, as the ledger role does. Neither: the relay can't
+  take payment on that network.
+- **No pin of its own:** the network's id and genesis are the card's. A page with another network or genesis stops
+  the watcher until a person looks.
 - **The cursor** is per (network, `pay_to`): the first read starts at the ledger's `finalizedHeight + 1` (an empty
   page whose `nextHeight` and `lastHash` are the cursor) when a quote opens the first reference to that account, and
   the cursor is dropped when none is open ([RP006](DECISIONS.md#rp006--the-watcher-reads-from-the-first-open-reference-on-and-forgets-when-none-is-open)).
@@ -83,8 +99,8 @@ watcher before the mesh.
   reference byte for byte, `(height, index)` not counted before on this network and genesis; `amount` adds up, `fee`
   is the payer's. The quote is credited once when the sum reaches its `amount`: paid time moves to
   `max(now, paid_until) + periods × 30 days`, in the same store transaction as the counted rows and the cursor.
-- **Unavailable** when: no ledger node set; it doesn't answer (after 3 failed reads in a row); another network or
-  genesis; a rewind; the offer's `pay_to` missing on the ledger (checked when an offer is taken and every 10 minutes
+- **Unavailable** when: no card or setting for the network; no node answers (after 3 failed reads in a row); another network or
+  genesis than the card's; a rewind; the offer's `pay_to` missing on the ledger (checked when an offer is taken and every 10 minutes
   while one is priced). Each has a reason the status page and the log show.
 
 ### Paid time and admission
@@ -101,8 +117,9 @@ watcher before the mesh.
 
 | Setting | Default | What |
 |---------|---------|------|
-| `relay.payment_ledger` | none | The ledger node the watcher reads: a multiaddr with its PeerId |
-| `relay.payment_genesis` | none | The genesis hash pinned for the offer's network (hex); none: the first one read |
+| `relay.payment_ledger` | none | A ledger node to read: a multiaddr with its PeerId; with `relay.payment_genesis`, it stands for a card |
+| `relay.payment_genesis` | none | That network's genesis hash (hex) |
+| `relay.payment_networks` | `<profile dir>/networks` | The folder of network cards (one JSON file each), put there by a package or an operator |
 | `relay.payment_quote_hours` | 24 | How long a quote lasts, 1 to 168 |
 
 Each has an environment variable (`PP_NODE_RELAY_PAYMENT_LEDGER`, …), as the relay's other settings. An operator reads
@@ -119,7 +136,7 @@ account's paid time, its quotes and what was counted); changing the offer stays 
 
 - `PaymentStore`, `RelayOffers`, `RelayPayments` on a fake clock with an in-memory ledger reader (an interface over the
   three reads: status, transfers to an account, account exists), covering every counting rule, the bounds, a short
-  payment completed by a second transfer, a late payment within 7 days, a rewind, and a change of genesis.
+  payment completed by a second transfer, a late payment within 7 days, a rewind, and a genesis other than the card's.
 - The call path end to end in-process: an account asks a quote, the fake ledger gets the transfer, the watcher
   credits, `register` is taken; without it, `payment_required`.
 - The node lab (N-RELAY-PAY) with a real ledger once the devnet's lib-v4 genesis is up.

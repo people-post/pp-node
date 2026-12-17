@@ -95,6 +95,31 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
     }
   });
   registrations_->AddCalls(calls_);
+  // The owner's offer (projects/relay-payment): only a relay that names its owner takes one.
+  if (certificate_ && owner_) {
+    auto payments = PaymentStore::Open(options.work_dir);
+    if (!payments) {
+      return payments.error();
+    }
+    payment_store_ = std::shared_ptr<PaymentStore>(std::move(*payments));
+    offers_ = std::make_unique<RelayOffers>(
+        payment_store_,
+        RelayOffers::Options{.relay_id = certificate_->relay_id.ToString(),
+                             .owner = owner_,
+                             // As the node holds it (RP002): from the claim, else the owner's registration here.
+                             .owner_key = [work_dir = options.work_dir, owner = *owner_,
+                                           registrations = registrations_.get()]() -> std::optional<std::string> {
+                               if (auto kept = KeptRelayOwnerKey(work_dir, owner)) {
+                                 return kept;
+                               }
+                               if (auto registered = registrations->Find(owner)) {
+                                 return registered->public_key;
+                               }
+                               return std::nullopt;
+                             },
+                             .clock = options.clock});
+    offers_->AddCalls(calls_);
+  }
   mesh_ = &mesh;
   options_ = std::move(options);
   started_ = true;
@@ -122,6 +147,8 @@ void RelayService::Stop() {
   metrics_.Reset();
   upkeep_.Stop();
   signs_receipts_ = false;
+  offers_.reset();
+  payment_store_.reset();
   registrations_.reset();
   registration_store_.reset();
   owner_.reset();

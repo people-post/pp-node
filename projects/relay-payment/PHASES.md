@@ -5,9 +5,9 @@ a commit per step.
 
 1. **The store and the offer.** `PaymentStore`; `RelayOffers` with `offers` and `offer-set` for offers at price 0 (the
    codec pp-cpp-core has). *Shows:* the owner's app sets the relay's offer and a friend's app reads it.
-2. **The watcher.** The ledger reader over pp-ledger's client, the pin, the cursor and the counting, on the fake
+2. **The watcher.** The ledger reader over pp-ledger's client, the network card, the cursor and the counting, on the fake
    ledger. *Shows:* a transfer with a kept reference is credited once, in every case of the contract's counting.
-3. **The quote** (after pp-cpp-core's codecs: `relay-pay-quote`, the offer's `pay_to`). `relay-pay-quote` and its
+3. **The quote** (after pp-cpp-core's codecs: `pay-quote`, the offer's `pay_to`). `pay-quote` and its
    status; priced offers. *Shows:* an account gets a quote that matches the offer, and its status after paying.
 4. **Paid time and admission** (and pp-ledger's named missing account). The paid-time check in `register` and
    `receipt`; `payment_required`; `payment_unavailable` with each reason. *Shows:* fl4's "a friend's registration is
