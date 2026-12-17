@@ -6,6 +6,7 @@
 #include "app/NodeMetrics.h"
 #include "app/NodeServiceAsks.h"
 #include "app/NodeMeshPublish.h"
+#include "app/NodeReach.h"
 #include "app/NodeUpgradeNotice.h"
 #include "app/StatusHttpProtocol.h"
 #include "app/NodeHomePage.h"
@@ -1062,6 +1063,9 @@ int main(int argc, char** argv) {
   root.info << "pp-node running (SIGINT/SIGTERM to stop)";
   auto last_mesh_publish = std::chrono::steady_clock::now();
   auto last_listing_check = last_mesh_publish;
+  // HN007: no new media relay work while the node is reached only through a public node; as configured otherwise.
+  auto last_reach_check = last_mesh_publish;
+  bool media_relay_serving = boot->config.mesh.capabilities.media_relay;
   // MeshPump drives the mesh (the only driver); this loop only schedules node chores.
   int exit_code = 0;
   while (!g_stop.load()) {
@@ -1113,6 +1117,17 @@ int main(int argc, char** argv) {
       last_mesh_publish = now;
       if (auto published = publish_listing(); !published) {
         NotePublishFailure(root, "mesh directory renew failed: ", published.error());
+      }
+    }
+    if (now - last_reach_check >= kListingCheckEvery) {
+      last_reach_check = now;
+      const pp::node::mesh::ReachPath path = boot->mesh->OperatorSnapshot().reachability.verdict.path;
+      const bool serve =
+          pp::node::MediaRelayServesOn(boot->config.mesh.capabilities.media_relay, pp::node::mesh::ReachPathKey(path));
+      if (serve != media_relay_serving && boot->mesh->SetMediaRelayServeInbound(serve)) {
+        media_relay_serving = serve;
+        root.info << (serve ? "media relay: serving again (reached directly)"
+                            : "media relay: no new sessions while reached only through a public node (HN007)");
       }
     }
     // A listing that changed (a mapping found or lost, relays parked or dropped) goes to the directory again, at most

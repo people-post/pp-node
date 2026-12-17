@@ -71,7 +71,9 @@
    PCP, NAT-PMP, UPnP-IGD, tried only when the node is not reached at its own address, so a server with a public
    address maps nothing). No switch: a mapping is deleted on stop. The node's own 60 s probe is gone; `--status` waits
    for the mesh's climb. *Done.*
-5. No media relay on the relayed rung (HN007).
+5. **No media relay on the relayed rung (HN007).** Every 5 s the run loop reads the verdict; while it is `relayed` the
+   media relay takes no new sessions (`SetMediaRelayServeInbound(false)`, `MediaRelayServesOn`), and serves as
+   configured again on any other path. *Done.*
 6. The three answers on the page and in the status (HN008).
 
 What exists that the phases build on:

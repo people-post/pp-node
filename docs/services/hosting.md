@@ -42,7 +42,9 @@ know.
   schedule (every 30 min, sooner to renew a mapping, on network changes): reached at its own address (direct), else
   its port mapped on the router (PCP, NAT-PMP, UPnP-IGD; deleted on stop), else parked on two public nodes from its
   seeds (relayed), else unreachable with a reason. A server reached at its public address maps nothing. A relayed node
-  names its relays in its directory row, its DHT record, its claim code and its link.
+  names its relays in its directory row, its DHT record, its claim code and its link. While relayed, its media relay
+  takes no new sessions (home-node HN007: call media would cross the public node twice; `pp_node_capability{service=
+  "media_relay"}` reads 0); reached directly again, it serves as configured.
 
 What changed for an operator with it: the row lists the configured addresses first (they came after the observed ones
 before), is current at each request (it was fixed at start, so an address found later by UPnP or dial-back was not in

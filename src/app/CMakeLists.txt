@@ -25,6 +25,7 @@ NodeHeartbeat.cpp
 NodeHomePage.cpp
 NodeKeptPin.cpp
 NodeMeshPublish.cpp
+NodeReach.cpp
 NodeReset.cpp
 NodeMetrics.cpp
 NodeUpgradeNotice.cpp
@@ -94,6 +95,7 @@ tests/node_compat_floor_test.cpp
 tests/node_home_page_test.cpp
 tests/node_kept_pin_test.cpp
 tests/node_mesh_publish_test.cpp
+tests/node_reach_test.cpp
 tests/node_reset_test.cpp
 tests/node_third_party_notices_test.cpp
 ${CMAKE_CURRENT_BINARY_DIR}/NodeThirdPartyNotices.cpp
@@ -102,6 +104,7 @@ NodeHeartbeat.cpp
 NodeHomePage.cpp
 NodeKeptPin.cpp
 NodeMeshPublish.cpp
+NodeReach.cpp
 NodeReset.cpp
 NodeUpgradeNotice.cpp
 StatusHttpProtocol.cpp
