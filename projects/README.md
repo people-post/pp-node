@@ -8,3 +8,4 @@ What is changing in pp-node. Each project is one change with an end; what pp-nod
 | [node-lab](node-lab/DESIGN.md) | The lab that runs the real binary in NAT scenarios |
 | [node-relay](node-relay/README.md) | The relay role on Amp, owned by a person |
 | [node-services](node-services/README.md) | The node's services and how they are built in |
+| [relay-payment](relay-payment/DESIGN.md) | A relay whose owner sets a price, paid by a ledger transfer |
