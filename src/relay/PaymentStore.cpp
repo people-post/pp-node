@@ -177,6 +177,23 @@ Roe<int64_t> PaymentStore::PaidUntil(const std::string& account_id) {
   return s.ColInt(0);
 }
 
+Roe<std::vector<std::pair<std::string, int64_t>>> PaymentStore::Paid() {
+  const std::lock_guard<std::mutex> lock(mu_);
+  Stmt s(db_, "SELECT account_id, paid_until_ms FROM paid ORDER BY paid_until_ms DESC, account_id");
+  if (!s.ok()) {
+    return DbError(db_, "cannot read paid time");
+  }
+  std::vector<std::pair<std::string, int64_t>> paid;
+  int rc = SQLITE_ROW;
+  while ((rc = s.Step()) == SQLITE_ROW) {
+    paid.emplace_back(s.ColText(0), s.ColInt(1));
+  }
+  if (rc != SQLITE_DONE) {
+    return DbError(db_, "cannot read paid time");
+  }
+  return paid;
+}
+
 Roe<void> PaymentStore::PutQuote(const PaymentQuote& q, const PaymentCursor& start) {
   const std::lock_guard<std::mutex> lock(mu_);
   return sqlite::Transaction(db_, kWhat, [&]() -> Roe<void> {
@@ -250,6 +267,23 @@ Roe<std::vector<PaymentQuote>> PaymentStore::Quotes(const std::string& account_i
   return quotes;
 }
 
+Roe<std::vector<PaymentQuote>> PaymentStore::AllQuotes() {
+  const std::lock_guard<std::mutex> lock(mu_);
+  Stmt s(db_, (std::string("SELECT ") + kQuoteColumns + " FROM quotes ORDER BY created_ms DESC, rowid DESC").c_str());
+  if (!s.ok()) {
+    return DbError(db_, "cannot read the quotes");
+  }
+  std::vector<PaymentQuote> quotes;
+  int rc = SQLITE_ROW;
+  while ((rc = s.Step()) == SQLITE_ROW) {
+    quotes.push_back(ReadQuote(s));
+  }
+  if (rc != SQLITE_DONE) {
+    return DbError(db_, "cannot read the quotes");
+  }
+  return quotes;
+}
+
 Roe<int64_t> PaymentStore::QuoteCount() {
   const std::lock_guard<std::mutex> lock(mu_);
   Stmt s(db_, "SELECT COUNT(*) FROM quotes");
@@ -257,6 +291,18 @@ Roe<int64_t> PaymentStore::QuoteCount() {
     return DbError(db_, "cannot count the quotes");
   }
   return s.ColInt(0);
+}
+
+Roe<PaymentQuoteCounts> PaymentStore::CountQuotes(const int64_t now_ms) {
+  const std::lock_guard<std::mutex> lock(mu_);
+  Stmt s(db_,
+         "SELECT COALESCE(SUM(credited_ms IS NULL AND expires_at_ms > ?1), 0), "
+         "COALESCE(SUM(credited_ms IS NOT NULL), 0), "
+         "COALESCE(SUM(credited_ms IS NULL AND expires_at_ms <= ?1), 0) FROM quotes");
+  if (!s.ok() || s.Int(1, now_ms).Step() != SQLITE_ROW) {
+    return DbError(db_, "cannot count the quotes");
+  }
+  return PaymentQuoteCounts{.pending = s.ColInt(0), .credited = s.ColInt(1), .ended = s.ColInt(2)};
 }
 
 Roe<std::vector<PaymentTarget>> PaymentStore::OpenTargets(const int64_t now_ms) {
@@ -307,6 +353,24 @@ Roe<void> PaymentStore::PutCursor(const PaymentTarget& target, const PaymentCurs
     return DbError(db_, "cannot store a cursor");
   }
   return {};
+}
+
+Roe<std::vector<std::pair<PaymentTarget, PaymentCursor>>> PaymentStore::Cursors() {
+  const std::lock_guard<std::mutex> lock(mu_);
+  Stmt s(db_, "SELECT network, pay_to, next_height, last_hash FROM cursors ORDER BY network, pay_to");
+  if (!s.ok()) {
+    return DbError(db_, "cannot read the cursors");
+  }
+  std::vector<std::pair<PaymentTarget, PaymentCursor>> cursors;
+  int rc = SQLITE_ROW;
+  while ((rc = s.Step()) == SQLITE_ROW) {
+    cursors.emplace_back(PaymentTarget{.network = s.ColText(0), .pay_to = ReadDec(s.ColText(1))},
+                         PaymentCursor{.next_height = static_cast<uint64_t>(s.ColInt(2)), .last_hash = s.ColBlob(3)});
+  }
+  if (rc != SQLITE_DONE) {
+    return DbError(db_, "cannot read the cursors");
+  }
+  return cursors;
 }
 
 Roe<std::vector<PaymentCredit>> PaymentStore::Count(const PaymentTarget& target, const std::string& genesis_hash,

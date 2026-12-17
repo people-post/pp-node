@@ -144,6 +144,7 @@ private:
   std::unique_ptr<RelayPayments> payments_;
   Periodic upkeep_;
   ScopedMetricsCollector metrics_;
+  ScopedMetricsCollector payment_metrics_;
 };
 
 } // namespace pp::node::relay

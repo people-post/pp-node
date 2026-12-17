@@ -8,6 +8,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 #include "node/Names.h"
 
@@ -48,6 +49,13 @@ struct PaymentQuote {
   uint64_t received = 0;
   /** When it was credited; none while pending. */
   std::optional<int64_t> credited_ms;
+};
+
+/** The kept quotes by state at a time: pending (not ended, not credited), credited, ended unpaid. */
+struct PaymentQuoteCounts {
+  int64_t pending = 0;
+  int64_t credited = 0;
+  int64_t ended = 0;
 };
 
 /** Where the watcher reads next for one (network, `pay_to`): the next block and the hash (raw) of the one before. */
@@ -98,6 +106,8 @@ public:
 
   /** The account's paid time (Unix ms), 0 when it has none. */
   Roe<int64_t> PaidUntil(const std::string& account_id);
+  /** Each account with paid time and its end (Unix ms), latest first. */
+  Roe<std::vector<std::pair<std::string, int64_t>>> Paid();
 
   /**
    * Keeps a new quote and, if its (network, `pay_to`) has none, `start` as its cursor, in one transaction: the
@@ -108,13 +118,19 @@ public:
   Roe<std::optional<PaymentQuote>> Quote(const std::string& reference);
   /** The account's kept quotes, newest first. */
   Roe<std::vector<PaymentQuote>> Quotes(const std::string& account_id);
+  /** Every kept quote, newest first (the operator's view). */
+  Roe<std::vector<PaymentQuote>> AllQuotes();
   /** How many quotes the relay keeps, all accounts together. */
   Roe<int64_t> QuoteCount();
+  /** The kept quotes by state at `now_ms` (the metrics). */
+  Roe<PaymentQuoteCounts> CountQuotes(int64_t now_ms);
 
   /** Each (network, `pay_to`) with a reference open at `now_ms`. */
   Roe<std::vector<PaymentTarget>> OpenTargets(int64_t now_ms);
   Roe<std::optional<PaymentCursor>> Cursor(const PaymentTarget& target);
   Roe<void> PutCursor(const PaymentTarget& target, const PaymentCursor& cursor);
+  /** Every cursor, by network and `pay_to`. */
+  Roe<std::vector<std::pair<PaymentTarget, PaymentCursor>>> Cursors();
 
   /**
    * Counts a page's transfers for `target` (PAYMENT.md § What the relay counts) and moves its cursor to `next`, in

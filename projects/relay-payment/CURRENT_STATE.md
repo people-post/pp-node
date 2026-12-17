@@ -1,6 +1,6 @@
 # Paying a relay — current state
 
-**2026-12-16:** steps 1 to 4 are built.
+**2026-12-17:** steps 1 to 5 are built; the lab run waits for a lib-v4 ledger network.
 
 - Step 1: `PaymentStore` (`<profile dir>/relay/payments.db`), `RelayOffers` with `offers` and `offer-set` in the
   contract's check order, and the owner's key kept at the claim (`relay-owner-key.json`, RP002). A priced offer is
@@ -19,8 +19,12 @@
   and end no later than it (`payment_required`, 402); pricing ends no registration. A quote needs the offer's
   `pay_to` account to exist on the ledger (`payment_unavailable` otherwise).
 
-Next: step 5, operators and the lab: `pp-node operator offers` / `operator payments` (and moving a cursor after a
-rewind), `/status` and `/metrics`, the docs; the node lab's run on a ledger network on lib-v4.
+- Step 5 (built): `pp-node operator offers`, `operator payments [--account]` and `operator payments reread <network>
+  <pay_to> --from <height>`; `/metrics` (`pp_relay_offer_price_minor`, `pp_relay_pay_quotes{state}`,
+  `pp_relay_pay_open_accounts`, `pp_relay_pay_network_available{network}`); docs/CONFIGURATION.md and METRICS.md.
+
+Left: `/status`'s payment section goes with the owner's status page (home-node hn3), which reads the services the
+same way; the node lab's N-RELAY-PAY waits for a ledger network on lib-v4 (the devnet's re-genesis).
 
 What exists that it builds on:
 

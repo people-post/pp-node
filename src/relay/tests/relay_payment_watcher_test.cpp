@@ -229,6 +229,33 @@ TEST_F(PaymentWatcherTest, ARewindBelowTheCursorStopsCrediting) {
   EXPECT_FALSE(watcher_->StartCursor({kNetwork, kPayTo})) << "no quote while stopped";
 }
 
+TEST_F(PaymentWatcherTest, AfterARewindAnOperatorRereadsFromABlockAndNothingCountsTwice) {
+  Quote(kRefA, "alice", 100);
+  Quote(kRefB, "bob", 100);
+  ledger_->AddBlock({Pay(kRefA, 100)});
+  ledger_->FinalizeAll();
+  watcher_->ReadOnce();
+  const int64_t alice_paid = PaidUntil("alice");
+  ASSERT_GT(alice_paid, 0);
+  const uint64_t first = store_->Cursor({kNetwork, kPayTo}).value()->next_height - 1;
+  ledger_->blocks.back().hash = Hash('x');
+  ledger_->AddBlock({Pay(kRefB, 100)});
+  ledger_->FinalizeAll();
+  watcher_->ReadOnce();
+  ASSERT_FALSE(watcher_->Available(kNetwork).available);
+
+  // `pp-node operator payments reread`, the node stopped, then a start.
+  ASSERT_TRUE(store_->PutCursor({kNetwork, kPayTo}, relay::PaymentCursor{.next_height = first, .last_hash = {}}));
+  SetUp();
+  watcher_->ReadOnce();
+  EXPECT_TRUE(watcher_->Available(kNetwork).available);
+  EXPECT_TRUE(Kept(kRefB).credited_ms);
+  EXPECT_EQ(PaidUntil("alice"), alice_paid) << "alice's transfer is read again, not counted again";
+  const auto counts = store_->CountQuotes(now_).value();
+  EXPECT_EQ(counts.credited, 2);
+  EXPECT_EQ(counts.pending, 0);
+}
+
 TEST_F(PaymentWatcherTest, AnotherNetworkOrGenesisThanTheCardsStopsIt) {
   Quote(kRefA, "alice", 100);
   ledger_->genesis = Hash('H');

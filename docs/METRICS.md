@@ -97,6 +97,10 @@ The relay role and its services (pp-node-plus, [services/relay.md](services/rela
 |------|------|--------|---------|
 | `pp_relay_calls_total` | counter | `op` (a call this relay serves, else `unknown`); `outcome` = `ok` \| `refused` | Relay protocol calls answered |
 | `pp_relay_registrations` | gauge | | Accounts registered at this relay |
+| `pp_relay_offer_price_minor` | gauge | | Price a month of the offer in force to friends, in `pp_credit` minor units; 0 free (a relay with an owner) |
+| `pp_relay_pay_quotes` | gauge | `state` = `pending` \| `credited` \| `ended` | Quotes for payment the relay keeps (each up to 7 days past its end) |
+| `pp_relay_pay_open_accounts` | gauge | | Ledger accounts with a reference open: the ones the relay reads |
+| `pp_relay_pay_network_available` | gauge | `network` | 1 when the relay can read that ledger network to count payments; 0 with no card, after 3 failed reads, or while stopped |
 | `pp_mailbox_records` | gauge | | Records waiting in the mailbox, every account's |
 | `pp_mailbox_bytes` | gauge | | Their bytes (the node's budget is `node.mailbox.max_total_bytes`) |
 | `pp_mailbox_accounts` | gauge | | Accounts with mail waiting |

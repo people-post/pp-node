@@ -142,8 +142,12 @@ account's paid time, its quotes and what was counted); changing the offer stays 
 
 ## 4. What it shows
 
-- `/status` and `/metrics`: whether the relay is priced, whether it can take payment (and why not), open references,
-  quotes made and credited, the watcher's last read. The owner's status page (home-node hn3) shows the same.
+- `/metrics`: the price in force to friends, quotes by state (pending, credited, ended), the accounts read, and per
+  network whether the relay can read it (docs/METRICS.md).
+- `/status`: whether the relay can take payment and why not, with the owner's status page (home-node hn3), which
+  reads the services the same way.
+- `pp-node operator offers` / `payments`: the offers held, paid time, quotes and cursors; `payments reread` moves a
+  cursor after a history in doubt (the node stopped; nothing is counted twice).
 - Logs: each credit (account, reference, periods), each refusal of an offer, each stop of the watcher with its reason.
 
 ## 5. Tests

@@ -138,6 +138,29 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
     payments_->AddCalls(calls_);
     registrations_->SetPaidTime(payments_->PaidTime());
     payment_watcher_->Start();
+    payment_metrics_ = ScopedMetricsCollector(
+        MetricsRegistry::Global(), [store = payment_store_, watcher = payment_watcher_, offers = offers_.get(),
+                                    networks = options.payment_networks, clock = options.clock](MetricsRegistry& r) {
+          const int64_t now = clock ? clock() : 0;
+          if (const auto counts = store->CountQuotes(now)) {
+            const char* help = "Pay quotes this relay keeps, by state";
+            r.Gauge("pp_relay_pay_quotes", help, {{"state", "pending"}}).Set(static_cast<double>(counts->pending));
+            r.Gauge("pp_relay_pay_quotes", help, {{"state", "credited"}}).Set(static_cast<double>(counts->credited));
+            r.Gauge("pp_relay_pay_quotes", help, {{"state", "ended"}}).Set(static_cast<double>(counts->ended));
+          }
+          if (const auto open = store->OpenTargets(now)) {
+            r.Gauge("pp_relay_pay_open_accounts", "Ledger accounts with a reference open, the ones the relay reads")
+                .Set(static_cast<double>(open->size()));
+          }
+          const auto offer = offers->InForce(core::RelayOfferWho::Friends);
+          r.Gauge("pp_relay_offer_price_minor", "Price a month of the offer in force to friends (0: free)")
+              .Set(offer ? static_cast<double>(offer->price_minor) : 0.0);
+          for (const std::string& network : networks ? networks() : std::vector<std::string>{}) {
+            r.Gauge("pp_relay_pay_network_available", "1 when the relay can read this ledger network to count payments",
+                    {{"network", network}})
+                .Set(watcher->Available(network).available ? 1.0 : 0.0);
+          }
+        });
   }
   mesh_ = &mesh;
   options_ = std::move(options);
@@ -164,6 +187,7 @@ void RelayService::Stop() {
   endpoint_.Stop();
   started_ = false;
   metrics_.Reset();
+  payment_metrics_.Reset();
   upkeep_.Stop();
   signs_receipts_ = false;
   if (payment_watcher_) {
