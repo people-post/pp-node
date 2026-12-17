@@ -907,7 +907,7 @@ int main(int argc, char** argv) {
   }
 
   if (print_status) {
-    boot->mesh->RunReachabilityProbeBlocking(/*try_upnp_first=*/false);
+    boot->mesh->RunReachabilityProbeBlocking(); // waits for the climb the mesh started
     auto snap = MakeSnapshot(*boot);
     auto root_obj = pp::node::TryParseObject(snap.reachability_json);
     pp::node::Object out = root_obj ? std::move(*root_obj) : pp::node::Object{};
@@ -1031,9 +1031,6 @@ int main(int argc, char** argv) {
         });
   }
 
-  auto schedule_probe = [&]() { boot->mesh->StartReachabilityProbe(/*try_upnp_first=*/false); };
-  schedule_probe();
-
   // The relay's node floor: below it, no registration and no heartbeat there (one ERROR); the mesh runs on.
   pp::node::NodeCompatFloor node_floor = MakeNodeCompatFloor(*boot, relay_pins);
   bool relay_calls_allowed = node_floor.RelayCallsAllowed();
@@ -1063,7 +1060,6 @@ int main(int argc, char** argv) {
   }
 
   root.info << "pp-node running (SIGINT/SIGTERM to stop)";
-  auto last_probe = std::chrono::steady_clock::now();
   auto last_mesh_publish = std::chrono::steady_clock::now();
   auto last_listing_check = last_mesh_publish;
   // MeshPump drives the mesh (the only driver); this loop only schedules node chores.
@@ -1092,10 +1088,6 @@ int main(int argc, char** argv) {
       root.info << "claimed: the relay now serves as " << node_services.Owner().value_or("?") << "'s";
     }
     const auto now = std::chrono::steady_clock::now();
-    if (now - last_probe > std::chrono::seconds(60)) {
-      last_probe = now;
-      schedule_probe();
-    }
     if (const bool allowed = node_floor.RelayCallsAllowed(); allowed != relay_calls_allowed) {
       relay_calls_allowed = allowed;
       if (allowed) { // the floor no longer excludes this node: register there again now

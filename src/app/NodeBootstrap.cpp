@@ -248,8 +248,11 @@ Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options) {
   // A node serves others: said, not left for the mesh to infer from what it hosts. Its preset — the link table, Amp's
   // budgets, the lane's turn budget — is the serving node's.
   mesh_cfg.role = mesh::MeshRole::ServingNode;
-  // pp-node drives reachability probes from its run loop (--status / periodic refresh).
-  mesh_cfg.start_reachability_probe = false;
+  // It climbs the mesh's reach ladder on the mesh's schedule (every 30 min, sooner to renew a router mapping, and on
+  // network changes): reached at its own address, else mapped on the router (PCP, NAT-PMP, UPnP-IGD; tried only when
+  // its own address is not reached), else parked on public nodes (pp-cpp-mesh home-reach HR001–HR004; home-node hn5).
+  mesh_cfg.start_reachability_probe = true;
+  mesh_cfg.router_mapping = true;
   mesh_cfg.mesh_enabled =
       config->mesh.mesh_enabled && mesh_cfg.host.device_ml_dsa_private_key && mesh_cfg.host.device_ml_dsa_public_key;
   mesh_cfg.amp_udp_port = config->mesh.amp_udp_port <= 0 ? 0 : static_cast<uint16_t>(config->mesh.amp_udp_port);

@@ -66,8 +66,11 @@
 3. **The relays in the node's link and claim code** (pp-specs LINK.md's `relays`, CLAIM.md). The claim code and the
    link answered to the claim name `MeshHost::AdvertisedRelays()` (best first; the QR form 2); `operator link` takes
    `--relay <PeerId>` for a node stopped. *Done.*
-4. The ladder turned on: the mesh climbs on its own schedule (every 30 min, on network changes; the relayed rung needs
-   it), with router mapping (PCP, NAT-PMP, UPnP-IGD) unless the operator turns it off; the node's own 60 s probe goes.
+4. **The ladder turned on.** The mesh climbs on its own schedule (`start_reachability_probe`: every 30 min, sooner to
+   renew a mapping, on network changes; the relayed rung parks only then), with router mapping (`router_mapping`:
+   PCP, NAT-PMP, UPnP-IGD, tried only when the node is not reached at its own address, so a server with a public
+   address maps nothing). No switch: a mapping is deleted on stop. The node's own 60 s probe is gone; `--status` waits
+   for the mesh's climb. *Done.*
 5. No media relay on the relayed rung (HN007).
 6. The three answers on the page and in the status (HN008).
 
@@ -82,5 +85,5 @@ What exists that the phases build on:
 - **Certifying:** `pp-node operator request | install | self-certify | link` from a shell (NR012).
 - **Status:** `/healthz`, `/status`, `/metrics` on `127.0.0.1:18518`, with an optional bearer token
   (`StatusHttpServer`).
-- **Reachability:** the mesh's dial-back probe, run without UPnP (`StartReachabilityProbe(false)`); pp-node builds
-  without the mesh's UPnP.
+- **Reachability:** the mesh's climb (hn5 step 4): dial-back, router mapping (PCP, NAT-PMP, UPnP-IGD), the relayed
+  rung.

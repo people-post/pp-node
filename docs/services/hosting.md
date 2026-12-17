@@ -38,6 +38,11 @@ know.
 - **Protocols (MB003).** Each node service advertises the protocols it serves through a registration it holds while
   it serves (`MeshHost::AdvertiseProtocols`): the ledger role's and the relay's sit side by side, and neither
   withdraws the other's.
+- **Reach (pp-cpp-mesh home-reach HR001–HR005; home-node hn5).** The node climbs the mesh's ladder on the mesh's
+  schedule (every 30 min, sooner to renew a mapping, on network changes): reached at its own address (direct), else
+  its port mapped on the router (PCP, NAT-PMP, UPnP-IGD; deleted on stop), else parked on two public nodes from its
+  seeds (relayed), else unreachable with a reason. A server reached at its public address maps nothing. A relayed node
+  names its relays in its directory row, its DHT record, its claim code and its link.
 
 What changed for an operator with it: the row lists the configured addresses first (they came after the observed ones
 before), is current at each request (it was fixed at start, so an address found later by UPnP or dial-back was not in
