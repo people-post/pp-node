@@ -1,10 +1,14 @@
 #include "relay/RelayIdentity.h"
 #include "relay/RelayOperator.h"
+#include "node/relay/PaymentStore.h"
+#include "core/net/certificate/NodeRelayRecords.h"
 #include "node/relay/RelayOperatorCommand.h"
 
 #include "common/ValueJson.h"
 #include "core/crypto/CryptoUtil.h"
 #include "core/crypto/MlDsa.h"
+#include "core/crypto/SignedBytes.h"
+#include "core/net/certificate/RelayCertificate.h"
 #include "core/crypto/TypedBlob.h"
 #include "core/net/RelayLink.h"
 #include "core/net/certificate/RelayOwnership.h"
@@ -310,4 +314,72 @@ TEST_F(RelayOperatorTest, TheReceiptSignerIsTheCertifiedSigningKeyOnly) {
   ASSERT_TRUE(missing);
   EXPECT_FALSE(static_cast<bool>(*missing)) << "never made at start";
   EXPECT_FALSE(fs::exists(fs::path(node_.relay_dir) / relay::kRelaySigningSeedFileName));
+}
+
+// projects/relay-payment step 5: the operator's view of payments, read with the node stopped; no store is made.
+TEST_F(RelayOperatorTest, OffersAndPaymentsSayNothingIsKeptWithoutMakingAStore) {
+  EXPECT_EQ(Run({"offers"}), 0) << err_.str();
+  EXPECT_NE(out_.str().find("no payments kept"), std::string::npos) << out_.str();
+  EXPECT_EQ(Run({"payments"}), 0) << err_.str();
+  EXPECT_EQ(Run({"payments", "reread", "pp-test-net", "4242", "--from", "1"}), 1);
+  EXPECT_FALSE(fs::exists(fs::path(node_.relay_dir) / relay::PaymentStore::kFileName));
+  EXPECT_EQ(Run({"payments", "refund"}), 2);
+}
+
+TEST_F(RelayOperatorTest, OffersPaymentsAndARereadShowWhatTheStoreKeeps) {
+  {
+    auto store = std::move(relay::PaymentStore::Open(node_.relay_dir).value());
+    // A priced offer as an owner signs it (the store holds what the relay took).
+    const auto owner = MlDsa::GenerateKeyPairFromSeed(core::ByteVector(crypto::kMlDsa65SeedBytes, 0x61)).value();
+    core::RelayOffer offer;
+    offer.provider = AccountIdFromMlDsaPublicKey(owner.public_key).value();
+    offer.relay_id = MakeOperatorSet(1, {node_.transport_typed})->Id();
+    offer.retention_days = 30;
+    offer.max_records = 1000;
+    offer.max_bytes = 1 << 20;
+    offer.price_minor = 100;
+    offer.issued_at = kNow;
+    offer.ext = WithRelayPayTo(offer.ext, RelayPayTo{.network_id = "pp-test-net", .account = 4242}).value();
+    const auto signed_offer = SignRelayOffer(offer, [&owner](const core::ByteVector& bytes) -> Roe<std::string> {
+      return Base64Encode(SignTyped(owner.secret_key, bytes).value());
+    });
+    ASSERT_TRUE(signed_offer) << signed_offer.error().message;
+    ASSERT_TRUE(store->PutOffer(relay::HeldOffer{
+        .who = 1, .issued_at_ms = kNow, .record = ::pp::common::DumpJson(core::RelayOfferToJson(*signed_offer))}));
+    ASSERT_TRUE(store->PutQuote(relay::PaymentQuote{.reference = "pp-pay/1:AAAAAAAAAAAAAAAAAAAAAA",
+                                                    .account_id = "account:alice",
+                                                    .network = "pp-test-net",
+                                                    .pay_to = 4242,
+                                                    .amount = 300,
+                                                    .periods = 3,
+                                                    .offer_issued_at_ms = kNow,
+                                                    .created_ms = kNow,
+                                                    .expires_at_ms = kNow + 60 * 60 * 1000},
+                                relay::PaymentCursor{.next_height = 7, .last_hash = "h"}));
+  }
+  ASSERT_EQ(Run({"offers"}), 0) << err_.str();
+  EXPECT_NE(out_.str().find(
+                "friends: issued 2026-12-02T00:00:00Z; 100 pp_credit a month, paid to account 4242 on pp-test-net"),
+            std::string::npos)
+      << out_.str();
+  EXPECT_NE(out_.str().find("30 days, 1000 records"), std::string::npos) << out_.str();
+
+  ASSERT_EQ(Run({"payments"}), 0) << err_.str();
+  EXPECT_NE(out_.str().find("account:alice: 3 period(s), 0 of 300 to account 4242 on pp-test-net; pending until "
+                            "2026-12-02T01:00:00Z"),
+            std::string::npos)
+      << out_.str();
+  EXPECT_NE(out_.str().find("account 4242 on pp-test-net from block 7"), std::string::npos) << out_.str();
+  ASSERT_EQ(Run({"payments", "--account", "account:bob"}), 0) << err_.str();
+  EXPECT_EQ(out_.str().find("alice"), std::string::npos) << out_.str();
+
+  EXPECT_EQ(Run({"payments", "reread", "pp-test-net", "4242"}), 2) << "--from is needed";
+  EXPECT_EQ(Run({"payments", "reread", "pp-test-net", "999", "--from", "3"}), 1) << "no cursor for that account";
+  ASSERT_EQ(Run({"payments", "reread", "pp-test-net", "4242", "--from", "3"}), 0) << err_.str();
+  EXPECT_NE(out_.str().find("reading from block 3 (was 7)"), std::string::npos) << out_.str();
+  auto store = std::move(relay::PaymentStore::Open(node_.relay_dir).value());
+  const auto cursor = store->Cursor({"pp-test-net", 4242}).value();
+  ASSERT_TRUE(cursor);
+  EXPECT_EQ(cursor->next_height, 3u);
+  EXPECT_TRUE(cursor->last_hash.empty());
 }

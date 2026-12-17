@@ -16,6 +16,6 @@ pp_pin(pp-cpp-mesh-types  TAG v2.6.0)        # the mesh's vocabulary (pp-cpp-cor
 pp_pin(pp-cpp-amp         TAG v9.9.2)        # the Amp links (cmake/PpCppAmp.cmake)
 pp_pin(pp-cpp-mesh        TAG v14.2.0)       # the mesh host and its services (cmake/PpCppMesh.cmake)
 pp_pin(pp-cpp-core        TAG v7.7.0)        # base, product, people, payment, net (cmake/PpCore.cmake)
-pp_pin(pp-ledger          TAG lib-v4.3.0)    # the ledger role: its library (pp::ledger), pp-ledger RL013
+pp_pin(pp-ledger          TAG lib-v4.4.0)    # the ledger role: its library (pp::ledger), pp-ledger RL013
 pp_pin(pp-specs           TAG v1.6.0)        # tests: the shared contracts' frozen vectors
 pp_pin(pp-cpp-third-party TAG v1.2.1)        # sqlite (the stores), qrcodegen (the home page), googletest (tests)

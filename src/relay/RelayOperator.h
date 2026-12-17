@@ -25,6 +25,11 @@ using namespace ::pp::core;
 inline constexpr const char kOperatorKeyKind[] = "pp-relay-operator-key";
 /** In `<profile dir>/relay/`: the installed certificate (the default of `node.relay.certificate`). */
 inline constexpr const char kRelayCertificateFileName[] = "relay.cert";
+/**
+ * The key of the account that claimed this node (CLAIM.md), kept beside the certificate: what the owner's records signed
+ * to this relay are checked with when the owner is not registered here (projects/relay-payment RP002).
+ */
+inline constexpr const char kRelayOwnerKeyFileName[] = "relay-owner-key.json";
 /** In `<profile dir>/relay/`: the relay's signing key, a base64 32-byte seed (mode 0600), as a relay's secret is. */
 inline constexpr const char kRelaySigningSeedFileName[] = "signing.seed";
 
@@ -106,6 +111,11 @@ struct InstalledCertificate {
  * `relay-certificate`; another kind is refused), else the text form (`#` lines, then base64) or the base64 alone.
  */
 Roe<std::string> RelayCertificateBase64FromAnyFile(const std::string& text);
+
+/** Keeps `key_b64` (typed, base64) as the key of `account_id`, the account that claims this relay (0600). */
+Roe<void> KeepRelayOwnerKey(const std::string& relay_dir, const std::string& account_id, const std::string& key_b64);
+/** The kept owner key when it is `owner`'s (a later claim or install by another owner leaves it unused); none else. */
+std::optional<std::string> KeptRelayOwnerKey(const std::string& relay_dir, const std::string& owner);
 
 /**
  * Installs the certificate in `text` (a `.ppcert`, a certificate file's text, or its base64) as `<relay_dir>/relay.cert`: read as

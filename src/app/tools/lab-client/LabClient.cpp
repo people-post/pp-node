@@ -638,6 +638,12 @@ Object LabClient::Handle(const Object& command) {
   if (name == "relay_register") {
     return RelayRegister(command);
   }
+  if (name == "offer_set") {
+    return OfferSet(command);
+  }
+  if (name == "pay_quote") {
+    return PayQuote(command);
+  }
   if (name == "receipt_renew") {
     return ReceiptRenew(command);
   }
@@ -1172,6 +1178,55 @@ Object LabClient::RelayRegister(const Object& command) {
     if (const auto until = core::ParseIso8601UnixMs(Text(call.body, "expires_at"))) {
       o.set("until", *until);
     }
+  }
+  return o;
+}
+
+Object LabClient::OfferSet(const Object& command) {
+  const std::string node = Text(command, "node");
+  const auto relay_id = core::RelayId::Parse(command.getString("relay").value_or(last_relay_id_));
+  if (!relay_id) {
+    return Fail("offer_set", "no relay id (relay_identity first, or `relay`)");
+  }
+  core::RelayOffer offer;
+  offer.provider = account_->id;
+  offer.relay_id = *relay_id;
+  offer.who = core::RelayOfferWho::Friends;
+  offer.retention_days = 7;
+  offer.max_records = 1000;
+  offer.max_bytes = 16777216;
+  offer.price_minor = command.getNonNegInt("price").value_or(0);
+  offer.issued_at = NowMs();
+  if (offer.price_minor > 0) {
+    auto ext = core::WithRelayPayTo(offer.ext, core::RelayPayTo{.network_id = Text(command, "network"),
+                                                                .account = command.getNonNegInt("pay_to").value_or(0)});
+    if (!ext) {
+      return Fail("offer_set", ext.error().message);
+    }
+    offer.ext = std::move(*ext);
+  }
+  auto signed_offer = core::SignRelayOffer(offer, RawSigner(account_->signing.secret_key));
+  if (!signed_offer) {
+    return Fail("offer_set", signed_offer.error().message);
+  }
+  return Answer("offer_set", Call(node, "offer-set", core::RelayOfferToJson(*signed_offer)));
+}
+
+Object LabClient::PayQuote(const Object& command) {
+  const std::string node = Text(command, "node");
+  const uint64_t periods = command.getNonNegInt("periods").value_or(0);
+  Object body;
+  body.set("public_key", account_->public_key_b64);
+  body.set("periods", static_cast<int64_t>(periods));
+  if (const Object* invite = command.getObject("invite")) {
+    body.set("invite", *invite);
+  }
+  const int64_t now = NowMs();
+  Sign(body, node, now, core::BuildRelayPayQuoteSignBytes(node, account_->public_key_b64, periods, now));
+  const CallAnswer call = Call(node, "pay-quote", body);
+  Object o = Answer("pay_quote", call);
+  if (call.status == 200) {
+    o.set("quote", call.body); // reference, amount, network, pay_to, status, paid_until: as the relay said
   }
   return o;
 }

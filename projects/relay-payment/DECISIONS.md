@@ -1,0 +1,87 @@
+# Paying a relay — decisions
+
+Rationale for [DESIGN.md](DESIGN.md). An entry is **Accepted** when Hongwei agreed it, **Proposed** while it waits for
+him. What the relay answers is pp-specs' (PAYMENT.md, FL011); these are how pp-node holds it.
+
+## RP001 — Four parts, one store of their own
+
+**Date:** 2026-12-16  
+**Status:** Proposed  
+**Decision:** The relay's payment side is four parts: `PaymentStore` (`<profile dir>/relay/payments.db`), `RelayOffers`
+(`offers`, `offer-set`), `PaymentWatcher` (the thread that reads the ledger) and `RelayPayments` (`pay-quote`, and
+the paid-time check `RelayRegistrations` asks). The store is a file of its own beside `registrations.db`.  
+**Rationale:** Each part has one state and one reason to change, and is tested alone. A store of its own leaves the
+registrations' schema and its released files untouched, and a relay that never has a price never writes it.  
+**Alternatives rejected:** payments in `registrations.db` (a schema move on every released relay for a feature most
+won't use); the watcher inside `RelayPayments` (a thread and a call surface in one part).
+
+## RP002 — The offer is checked against the owner's key as the node holds it
+
+**Date:** 2026-12-16  
+**Status:** Proposed  
+**Decision:** `offer-set` checks the offer's signature with the owner's key as the node holds it: the key of the
+account that claimed the node, kept beside the certificate at the claim (`relay-owner-key.json`), or, for a node whose
+owner was set from a shell, the owner's key as registered here. Holding neither, the relay refuses the offer
+(`invalid_request`). Nothing has to happen in an order between the claim, a registration and pricing. Invites keep
+their check against the registered key.  
+**Rationale:** The claim is signed by the owner's account, so the node already has the key when it gets an owner; the
+app cannot promise to register the owner at its node before pricing it, and some owners never register there.  
+**Alternatives rejected:** the registered key only (an owner who never registers could not price its relay); a key in
+the call (the relay would check it hashes to the owner: the same check, a second source); the owner's card from the
+directory (a network read for a local call).
+
+## RP003 — The ledger network comes from a network card or the settings
+
+**Date:** 2026-12-16  
+**Status:** Proposed  
+**Decision:** The relay learns a ledger network from its network card (pp-ledger's `pp-ledger-network-card` v1: the
+`networkId`, the genesis hash, nodes to ask), read with pp-ledger's library. Sources, in order: the settings
+`relay.payment_ledger` (a node's multiaddr with its PeerId) and `relay.payment_genesis` (hex), for an operator with a
+shell; then the cards in the node's networks folder, put there by a package or an operator. A public network's card
+ships with the pp-node release that targets it; a development network's card is a file for our own runs and is never
+put in a public repository. The watcher reads the card's nodes with pp-ledger's client over this node's own Amp (a
+hosted runtime on the mesh, as the ledger role runs). With no card and no setting for a network, the relay makes no
+quote for it (`payment_unavailable`), and `offer-set` refuses a priced offer whose `pay_to` names it
+(`payment_unavailable`); a node only out of reach does not refuse the offer.  
+**Rationale:** The contract pins a network's id and genesis, and both must come from the operator, never from what an
+unknown node first says. A card is what a wallet pins as well, so relay and wallet agree on the network the same way.
+Amp is how ledger nodes talk, and pp-ledger's binary read names a missing account, where its HTTP service can't tell
+one from a node that doesn't answer.  
+**Alternatives rejected:** pinning the genesis a node serves first (a relay pointed at the wrong node would pin the
+wrong chain); pp-ledger's HTTP service (another service beside the ledger node, the missing account ambiguous); a
+field on the home page for now (no owner has a card to paste yet).
+
+## RP004 — Withdrawn: the genesis pin is the card's (RP003)
+
+**Date:** 2026-12-16  
+**Status:** Withdrawn (design review, 2026-12-16)  
+It pinned, without a setting, the first genesis a ledger node served. A relay never pins what a node first tells it:
+the network's id and genesis come from its card or the settings (RP003).
+
+## RP005 — Counted transfers are kept as long as their reference
+
+**Date:** 2026-12-16  
+**Status:** Proposed  
+**Decision:** A counted transfer's `(network, genesis, height, index)` is kept with its reference and dropped with it.
+A transfer whose reference is gone isn't counted, so it can't be counted twice.  
+**Rationale:** The store stays bounded by the kept references. A transfer counts only for a kept reference, so one
+kept longer has nothing left to guard.
+
+## RP006 — The watcher reads from the first open reference on, and forgets when none is open
+
+**Date:** 2026-12-16  
+**Status:** Proposed  
+**Decision:** The cursor for (network, `pay_to`) starts at the ledger's `finalizedHeight + 1` when a quote opens a
+reference and none was open, and is dropped when the last reference to that account is credited or dropped.  
+**Rationale:** A reference can only be paid after it was issued, so nothing before it needs reading, and a relay that
+sold nothing for a month doesn't read a month of blocks. Reading starts as the contract's "count only from now on".
+
+## RP007 — A newly priced relay ends nothing; paid time caps what it issues
+
+**Date:** 2026-12-16  
+**Status:** Proposed  
+**Decision:** Taking a priced offer ends no registration. From then on, `register` and the receipt's renewal need paid
+time (the owner's excepted), and a registration's or a receipt's end is at most the account's paid time.  
+**Rationale:** The contract's § Pricing a relay that already has friends: each friend's next renewal is where paying
+starts, within a week. Capping what is issued, rather than ending what was, keeps every registration the relay already
+answered for.

@@ -40,6 +40,8 @@ before a release candidate.
   | `{"cmd":"grant","to":A}` | `{"event":"grant","ok":…,"grant":…}` |
   | `{"cmd":"relay_register","node":P,"invite":I,"receipt":R}` | `{"event":"relay_register","ok":…,"status":…,"code":…,"receipt":{…},"until":…}` (`register_start`, then `register`; `invite`, `receipt` optional) |
   | `{"cmd":"receipt_renew","node":P}` | `{"event":"receipt_renew","ok":…,"status":…,"code":…,"receipt":{…}}` |
+  | `{"cmd":"offer_set","node":P,"price":N,"network":L,"pay_to":A,"relay":R}` | `{"event":"offer_set","ok":…,"status":…,"code":…}` (the owner's offer to friends, signed by this account; `pay_to` with a price above 0; `relay`: default the last `relay_identity`'s) |
+  | `{"cmd":"pay_quote","node":P,"periods":N,"invite":I}` | `{"event":"pay_quote","ok":…,"status":…,"code":…,"quote":{…}}` (`periods` 0 reads the account's quote; `invite` optional) |
   | `{"cmd":"invite_revoke","node":P,"account":A,"delete_mail":B}` | `{"event":"invite_revoke","ok":…,"status":…,"code":…,"receipt_revoke":{…}}` |
   | `{"cmd":"send","node":P,"to":A,"size":B,"grant":G}` | `{"event":"send","ok":…,"status":…,"code":…}` |
   | `{"cmd":"poll","node":P,"cursor":C}` | `{"event":"poll","ok":…,"records":[{"sender","size","index_key"}],"cursor":…}` |

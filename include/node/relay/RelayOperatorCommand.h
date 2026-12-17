@@ -42,6 +42,10 @@ std::string OperatorUsage();
  *                                               (made the first time, outside the data folder), then installed
  *   link [--addr <multiaddr>]…                  the relay's link (pp-specs contracts/relay/LINK.md) from the installed
  *                                               certificate, with the given hints, else the advertised multiaddrs
+ *   offers                                      the offers held (projects/relay-payment)
+ *   payments [--account <id>]                   paid time, the quotes, and each ledger cursor
+ *   payments reread <network> <pay_to> --from <height>
+ *                                               moves a cursor to <height>, its link unchecked (after a rewind)
  *
  * Returns the exit code: 0 done, 1 refused (the reason on `err`), 2 a usage error.
  */

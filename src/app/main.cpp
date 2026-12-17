@@ -47,6 +47,9 @@
 #include "node/mailbox/MailboxService.h"
 #include "node/mailbox/MailboxSettings.h"
 #endif
+#if defined(PP_NODE_HAS_RELAY) && defined(PP_NODE_HAS_LEDGER)
+#include "app/NodePaymentLedgers.h"
+#endif
 
 #include <atomic>
 #include <chrono>
@@ -295,6 +298,18 @@ public:
         relay_options.transport_typed = std::move(*typed);
       }
     }
+#if defined(PP_NODE_HAS_LEDGER)
+    // Payment (projects/relay-payment RP003): the ledger networks the relay can read, from its settings and cards.
+    if (settings->enabled) {
+      const std::string folder =
+          settings->payment_networks.empty() ? boot.profile_data_dir + "/networks" : settings->payment_networks;
+      payment_ledgers_ = std::make_shared<pp::node::app::NodePaymentLedgers>(*boot.mesh, *settings, folder);
+      relay_options.payment_networks = [ledgers = payment_ledgers_]() { return ledgers->Networks(); };
+      relay_options.payment_ledger = [ledgers = payment_ledgers_](const std::string& network) {
+        return ledgers->Ledger(network);
+      };
+    }
+#endif
     if (auto ok = relay_.Start(*boot.mesh, std::move(relay_options)); !ok) {
       return ok;
     }
@@ -413,9 +428,17 @@ public:
 #if defined(PP_NODE_HAS_RELAY)
     relay_.Stop();
 #endif
+#if defined(PP_NODE_HAS_RELAY) && defined(PP_NODE_HAS_LEDGER)
+    if (payment_ledgers_) {
+      payment_ledgers_->Close(); // its ledger reads use the mesh
+    }
+#endif
   }
 
 private:
+#if defined(PP_NODE_HAS_RELAY) && defined(PP_NODE_HAS_LEDGER)
+  std::shared_ptr<pp::node::app::NodePaymentLedgers> payment_ledgers_;
+#endif
 #if defined(PP_NODE_HAS_RELAY)
   pp::node::relay::RelayService relay_;
 #endif

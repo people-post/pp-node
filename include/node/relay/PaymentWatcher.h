@@ -1,0 +1,103 @@
+#pragma once
+
+#include "node/relay/PaymentLedger.h"
+#include "node/relay/PaymentStore.h"
+#include "node/relay/Periodic.h"
+
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include "node/Names.h"
+
+namespace pp::node::relay {
+using namespace ::pp::core;
+
+/**
+ * Watches the ledger for the transfers that pay the relay's quotes (pp-specs PAYMENT.md § What the relay counts;
+ * projects/relay-payment). One thread: it reads once at start, then every interval, and only while a reference is
+ * open; idle, it reads nothing. Each (network, `pay_to`) is read from its cursor over final blocks, and what counts is
+ * counted in the store (PaymentStore::Count).
+ *
+ * The relay can't take payment on a network (no quote, nothing credited) while: it has no network card or setting for
+ * it; its ledger node doesn't answer (3 failed reads in a row); the node serves another network or genesis than the
+ * card's; or the history is in doubt (a rewind below a read cursor, or the node says so). Each has a reason, logged
+ * when it starts. Reading again re-checks it: nothing is pinned from what a node says.
+ */
+class PaymentWatcher {
+public:
+  /** The ledger of a network, from its card or the settings; null when the relay has neither. */
+  using Resolve = std::function<std::shared_ptr<PaymentLedger>(const std::string& network_id)>;
+
+  struct Options {
+    Resolve ledger;
+    /** Epoch milliseconds; empty: the system clock. */
+    std::function<int64_t()> clock;
+    std::chrono::milliseconds interval{20000};
+    /** Pages read for one account in one pass (a page is at most 1,000 blocks); the rest the next pass. */
+    int max_pages = 50;
+  };
+
+  /** Failed reads in a row before a network is unavailable. */
+  static constexpr int kFailuresBeforeUnavailable = 3;
+
+  struct Availability {
+    bool available = true;
+    /** Why not, for the status page and the log. */
+    std::string reason;
+  };
+
+  PaymentWatcher(std::shared_ptr<PaymentStore> store, Options options);
+  ~PaymentWatcher();
+  PaymentWatcher(const PaymentWatcher&) = delete;
+  PaymentWatcher& operator=(const PaymentWatcher&) = delete;
+
+  /** Starts the thread: a read now, then every interval. */
+  void Start();
+  /** Stops it, waiting for a read under way. Idempotent. */
+  void Stop();
+
+  /** One pass: drops ended references, then reads each open (network, `pay_to`). The thread's task. */
+  void ReadOnce();
+
+  /**
+   * Where a new reference to `target` is read from (RP006): the ledger's final height + 1, read now. Fails, saying why,
+   * when the relay can't take payment on the target's network, or its account doesn't exist there: a quote isn't made
+   * then.
+   */
+  Roe<PaymentCursor> StartCursor(const PaymentTarget& target);
+
+  /** Whether the relay can take payment on `network` now. */
+  Availability Available(const std::string& network) const;
+
+private:
+  struct NetworkState {
+    int failures = 0;
+    std::string last_failure;
+    /** Set when reading found a reason to stop crediting. */
+    std::optional<std::string> stopped;
+  };
+
+  int64_t Now() const;
+  void ReadNetwork(const std::string& network, const std::vector<uint64_t>& pay_tos, int64_t now);
+  /** Reads one account's pages; a reason to stop, or a failed read. */
+  Roe<std::optional<std::string>> ReadTarget(PaymentLedger& ledger, const PaymentTarget& target,
+                                             const LedgerStatus& status, int64_t now);
+  Roe<PaymentCursor> StartFrom(PaymentLedger& ledger, uint64_t pay_to, const LedgerStatus& status);
+  void Failed(const std::string& network, const std::string& why);
+  void Stopped(const std::string& network, const std::string& why);
+  void Succeeded(const std::string& network);
+
+  std::shared_ptr<PaymentStore> store_;
+  Options options_;
+  std::mutex read_mu_; // one pass at a time
+  mutable std::mutex mu_;
+  std::map<std::string, NetworkState> networks_;
+  Periodic periodic_;
+};
+
+} // namespace pp::node::relay

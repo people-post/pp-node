@@ -5,6 +5,7 @@
 #include "common/Error.h"
 #include "common/Value.h"
 
+#include <cstdint>
 #include <string>
 #include <vector>
 #include "node/Names.h"
@@ -28,6 +29,23 @@ struct RelaySettings {
    * prove who it is (`relay_identity` answers `relay_identity_unavailable`).
    */
   std::string certificate;
+
+  /**
+   * Paying the relay (projects/relay-payment RP003). `payment_network` / PP_NODE_RELAY_PAYMENT_NETWORK: a ledger
+   * network's id; `payment_ledger` / PP_NODE_RELAY_PAYMENT_LEDGER: a node of it to read (a multiaddr ending in
+   * /p2p/<PeerId>); `payment_genesis` / PP_NODE_RELAY_PAYMENT_GENESIS: its genesis hash (64 hex digits). Together they
+   * stand for a network card, and win over the folder's card for that network; set all three or none.
+   */
+  std::string payment_network;
+  std::string payment_ledger;
+  std::string payment_genesis;
+  /**
+   * `payment_networks` / PP_NODE_RELAY_PAYMENT_NETWORKS: the folder of ledger network cards (pp-ledger's
+   * `pp-ledger-network-card`, one file each), put there by a package or an operator. Empty: `<profile dir>/networks`.
+   */
+  std::string payment_networks;
+  /** `payment_quote_hours` / PP_NODE_RELAY_PAYMENT_QUOTE_HOURS: how long a quote lasts, 1 to 168. */
+  int64_t payment_quote_hours = 24;
 
   using Env = SettingsEnv;
 

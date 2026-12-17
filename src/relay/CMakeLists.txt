@@ -8,14 +8,19 @@ set(PP_CAPABILITY relay)
 pp_node_add_library(pp_node_relay
   SOURCES
     RelayCalls.cpp
+    PaymentStore.cpp
+    PaymentWatcher.cpp
     RelayClaim.cpp
     RelayEndpoint.cpp
     RegistrationStore.cpp
     RelayIdentity.cpp
+    RelayOffers.cpp
+    RelayPayments.cpp
     RelayOperator.cpp
     RelayOperatorCommand.cpp
     RelayRegistrations.cpp
     RelaySignedCall.cpp
+    RelaySqlite.cpp
     RelayService.cpp
     RelaySettings.cpp
     ServiceSettings.cpp

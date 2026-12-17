@@ -19,13 +19,17 @@ public:
   Periodic(const Periodic&) = delete;
   Periodic& operator=(const Periodic&) = delete;
 
-  void Start(std::chrono::milliseconds interval, std::function<void()> task) {
+  /** Runs `task` every `interval`; first at once when `now`, else after the first interval. */
+  void Start(std::chrono::milliseconds interval, std::function<void()> task, bool now = false) {
     Stop();
     {
       const std::lock_guard<std::mutex> lock(mu_);
       stopping_ = false;
     }
-    thread_ = std::thread([this, interval, task = std::move(task)]() {
+    thread_ = std::thread([this, interval, now, task = std::move(task)]() {
+      if (now) {
+        task();
+      }
       std::unique_lock<std::mutex> lock(mu_);
       while (!cv_.wait_for(lock, interval, [this] { return stopping_; })) {
         lock.unlock();
