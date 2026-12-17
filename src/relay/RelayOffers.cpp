@@ -3,6 +3,7 @@
 #include "common/Utilities.h"
 #include "common/ValueJson.h"
 
+#include <mutex>
 #include <utility>
 #include <vector>
 
@@ -12,6 +13,7 @@ using namespace ::pp::core;
 struct RelayOffers::State {
   std::shared_ptr<PaymentStore> store;
   Options options;
+  mutable std::mutex set_mu;
 
   int64_t Now() const { return options.clock ? options.clock() : util::NowUnixMs(); }
 
@@ -33,8 +35,11 @@ struct RelayOffers::State {
     return answer;
   }
 
+  // The contract's order (NODE_RELAY_RECORDS.md § Giving a relay its offer): the owner's key held, then core's check
+  // (ReceiveRelayOfferSet), against the offers held and the ledger networks the relay can read. One at a time, so two
+  // offers sent together can't both pass the check against the same held one.
   RelayAnswer OfferSet(const Object& body) const {
-    if (options.relay_id.empty() || !options.owner) {
+    if (!options.owner) {
       return RelayRefusal("invalid_request", "this relay names no owner");
     }
     const auto owner_key = options.owner_key ? options.owner_key() : std::nullopt;
@@ -42,59 +47,43 @@ struct RelayOffers::State {
       return RelayRefusal("invalid_request",
                           "this node holds no key of its owner: claim it, or register the owner here");
     }
-    core::RelayOffer offer;
-    const auto read = core::ReadSignedRelayOffer(body, *owner_key, &offer);
-    if (read.needs_update()) {
-      return RelayRefusal("relay_upgrade_required", read.detail);
-    }
-    if (!read.accepted()) {
-      return RelayRefusal("invalid_request", read.detail);
-    }
-    if (offer.provider != *options.owner) {
-      return RelayRefusal("invalid_request", "the offer's provider is not this relay's owner");
-    }
-    if (offer.relay_id.ToString() != options.relay_id) {
-      return RelayRefusal("invalid_request", "the offer is for another relay");
-    }
-    if (offer.who != core::RelayOfferWho::Friends) {
-      return RelayRefusal("invalid_request", "offers to anyone are not taken yet");
-    }
-    if (offer.issued_at > Now() + kOfferClockSkewMs) {
-      return RelayRefusal("invalid_request", "the offer's issued_at is ahead of this relay's clock");
-    }
-    if (offer.price_minor != 0) {
-      return RelayRefusal("invalid_request", "this relay takes no priced offer yet");
-    }
-    const int who = static_cast<int>(offer.who);
-    auto held = store->Offer(who);
+    const std::lock_guard<std::mutex> lock(set_mu);
+    auto held = store->Offers();
     if (!held) {
       return RelayError(500, held.error().message);
     }
-    if (*held) {
-      // The held one again (the same signed fields: a signature is randomised, so a resend may carry another) is taken;
-      // an older one, or another at the same time, would put an earlier offer back.
-      if (const auto held_json = TryParseObject((*held)->record)) {
-        if (const auto held_offer = core::RelayOfferFromJson(*held_json);
-            held_offer && core::RelayOfferSignedBytes(*held_offer) == core::RelayOfferSignedBytes(offer)) {
-          return RelayAnswer{};
-        }
-      }
-      if (offer.issued_at <= (*held)->issued_at_ms) {
-        return RelayRefusal("invalid_request", "the relay holds an offer issued at the same time or later");
+    std::vector<core::RelayOffer> held_offers;
+    for (const HeldOffer& h : *held) {
+      if (auto offer = ReadHeld(h)) {
+        held_offers.push_back(std::move(*offer));
       }
     }
-    if (auto put = store->PutOffer({.who = who, .issued_at_ms = offer.issued_at, .record = DumpJson(body)}); !put) {
+    const std::vector<std::string> known =
+        options.known_networks ? options.known_networks() : std::vector<std::string>{};
+    const auto set =
+        core::ReceiveRelayOfferSet(body, options.relay_id, *options.owner, *owner_key, held_offers, known, Now());
+    switch (set.verdict) {
+      case core::RelayOfferSetVerdict::kAlreadyHeld:
+        return RelayAnswer{};
+      case core::RelayOfferSetVerdict::kUpgradeRequired:
+        return RelayRefusal("relay_upgrade_required", set.reason);
+      case core::RelayOfferSetVerdict::kPaymentUnavailable:
+        return RelayRefusal("payment_unavailable", set.reason);
+      case core::RelayOfferSetVerdict::kRefused:
+        return RelayRefusal("invalid_request", set.reason);
+      case core::RelayOfferSetVerdict::kTaken:
+        break;
+    }
+    if (auto put = store->PutOffer(
+            {.who = static_cast<int>(set.offer.who), .issued_at_ms = set.offer.issued_at, .record = DumpJson(body)});
+        !put) {
       return RelayError(500, put.error().message);
     }
     return RelayAnswer{};
   }
 
-  std::optional<core::RelayOffer> InForce(const core::RelayOfferWho who) const {
-    const auto held = store->Offer(static_cast<int>(who));
-    if (!held || !*held) {
-      return std::nullopt;
-    }
-    const auto json = TryParseObject((*held)->record);
+  static std::optional<core::RelayOffer> ReadHeld(const HeldOffer& held) {
+    const auto json = TryParseObject(held.record);
     if (!json) {
       return std::nullopt;
     }
@@ -104,10 +93,19 @@ struct RelayOffers::State {
     }
     return std::move(offer.value());
   }
-};
 
-RelayOffers::RelayOffers(std::shared_ptr<PaymentStore> store, Options options)
-    : state_(std::make_shared<State>(State{std::move(store), std::move(options)})) {}
+  std::optional<core::RelayOffer> InForce(const core::RelayOfferWho who) const {
+    const auto held = store->Offer(static_cast<int>(who));
+    if (!held || !*held) {
+      return std::nullopt;
+    }
+    return ReadHeld(**held);
+  }
+};
+RelayOffers::RelayOffers(std::shared_ptr<PaymentStore> store, Options options) : state_(std::make_shared<State>()) {
+  state_->store = std::move(store);
+  state_->options = std::move(options);
+}
 
 void RelayOffers::AddCalls(RelayCallRouter& router) const {
   router.Add("offers", [state = state_](const std::string&, const Object&) { return state->Offers(); });

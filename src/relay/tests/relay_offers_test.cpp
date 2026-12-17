@@ -37,6 +37,7 @@ namespace {
 
 constexpr int64_t kNow = 1796169600000; // 2026-12-02
 constexpr int64_t kMinute = 60 * 1000;
+const std::string kNetwork = "pp-test-net";
 
 /** An account: its signing key from a seed. */
 struct Account {
@@ -72,9 +73,10 @@ protected:
     store_.reset();
     store_ = std::shared_ptr<relay::PaymentStore>(std::move(relay::PaymentStore::Open(dir_.string()).value()));
     offers_ = std::make_unique<relay::RelayOffers>(
-        store_, relay::RelayOffers::Options{.relay_id = relay_id_.ToString(),
+        store_, relay::RelayOffers::Options{.relay_id = relay_id_,
                                             .owner = owner_.id,
                                             .owner_key = [this]() { return owner_key_; },
+                                            .known_networks = [this]() { return known_networks_; },
                                             .clock = [this]() { return now_; }});
     router_ = relay::RelayCallRouter{};
     offers_->AddCalls(router_);
@@ -83,7 +85,8 @@ protected:
   /** An offer to friends from `by` on `relay`, signed by `signer` (the owner on this relay by default). */
   Object OfferJson(const int64_t issued_at, const uint64_t price = 0, const Account* signer = nullptr,
                    const Account* by = nullptr, std::optional<RelayId> relay = std::nullopt,
-                   const RelayOfferWho who = RelayOfferWho::Friends, const uint32_t retention_days = 7) const {
+                   const RelayOfferWho who = RelayOfferWho::Friends, const uint32_t retention_days = 7,
+                   const std::string& network = kNetwork) const {
     RelayOffer offer;
     offer.provider = (by ? *by : owner_).id;
     offer.relay_id = relay.value_or(relay_id_);
@@ -93,6 +96,9 @@ protected:
     offer.max_bytes = 16777216;
     offer.price_minor = price;
     offer.issued_at = issued_at;
+    if (price > 0) {
+      offer.ext = WithRelayPayTo(offer.ext, RelayPayTo{.network_id = network, .account = 4242}).value();
+    }
     const core::ByteVector secret = (signer ? *signer : owner_).signing.secret_key;
     auto signed_offer = SignRelayOffer(offer, [secret](const core::ByteVector& bytes) -> Roe<std::string> {
       return Base64Encode(SignTyped(secret, bytes).value());
@@ -129,6 +135,7 @@ protected:
   const Account stranger_{0x02};
   RelayId relay_id_;
   std::optional<std::string> owner_key_ = owner_.public_key;
+  std::vector<std::string> known_networks_ = {kNetwork};
   int64_t now_ = kNow;
   fs::path dir_ = fs::temp_directory_path() /
                   ("pp-relay-offers-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -162,8 +169,9 @@ TEST_F(RelayOffersTest, TheHeldOfferSentAgainIsTakenAnEarlierOneIsRefused) {
   const Object held = OfferJson(kNow);
   ASSERT_EQ(Set(held).status, 200);
   EXPECT_EQ(Set(held).status, 200);
-  // The same offer signed again (an ML-DSA signature is randomised) is the held one too; the first is kept.
-  EXPECT_EQ(Set(OfferJson(kNow)).status, 200);
+  // The same terms signed again are another record (an ML-DSA signature is randomised), not newer: refused. An app
+  // that retries sends the JSON it sent.
+  EXPECT_EQ(Set(OfferJson(kNow)).code, "invalid_request");
   ASSERT_EQ(Served().size(), 1u);
   EXPECT_EQ(Served()[0], held);
 
@@ -194,6 +202,30 @@ TEST_F(RelayOffersTest, OnlyTheOwnersOfferForThisRelayIsTaken) {
 TEST_F(RelayOffersTest, IssuedAtMayBeAtMostFiveMinutesAhead) {
   EXPECT_EQ(Set(OfferJson(kNow + 5 * kMinute + 1)).code, "invalid_request");
   EXPECT_EQ(Set(OfferJson(kNow + 5 * kMinute)).status, 200);
+}
+
+TEST_F(RelayOffersTest, APricedOfferIsTakenOnANetworkTheRelayCanRead) {
+  const Object priced = OfferJson(kNow, 500);
+  EXPECT_EQ(Set(priced).status, 200);
+  const auto in_force = offers_->InForce(RelayOfferWho::Friends);
+  ASSERT_TRUE(in_force);
+  EXPECT_EQ(in_force->price_minor, 500u);
+  EXPECT_EQ(RelayOfferPayTo(*in_force)->network_id, kNetwork);
+
+  // Free again: a newer offer at price 0.
+  EXPECT_EQ(Set(OfferJson(kNow + kMinute)).status, 200);
+  EXPECT_EQ(offers_->InForce(RelayOfferWho::Friends)->price_minor, 0u);
+}
+
+TEST_F(RelayOffersTest, APricedOfferOnANetworkTheRelayCantReadIsPaymentUnavailable) {
+  known_networks_.clear();
+  const auto refused = Set(OfferJson(kNow, 500));
+  EXPECT_EQ(refused.code, "payment_unavailable");
+  EXPECT_TRUE(Served().empty());
+  EXPECT_EQ(Set(OfferJson(kNow)).status, 200) << "a free offer needs no network";
+
+  // The contract's order: an older priced offer reads invalid_request before its network is looked at.
+  EXPECT_EQ(Set(OfferJson(kNow - kMinute, 500)).code, "invalid_request");
 }
 
 TEST_F(RelayOffersTest, OffersToAnyoneAreNotTaken) {

@@ -104,7 +104,7 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
     payment_store_ = std::shared_ptr<PaymentStore>(std::move(*payments));
     offers_ = std::make_unique<RelayOffers>(
         payment_store_,
-        RelayOffers::Options{.relay_id = certificate_->relay_id.ToString(),
+        RelayOffers::Options{.relay_id = certificate_->relay_id,
                              .owner = owner_,
                              // As the node holds it (RP002): from the claim, else the owner's registration here.
                              .owner_key = [work_dir = options.work_dir, owner = *owner_,
@@ -117,6 +117,7 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
                                }
                                return std::nullopt;
                              },
+                             .known_networks = options.payment_networks,
                              .clock = options.clock});
     offers_->AddCalls(calls_);
   }

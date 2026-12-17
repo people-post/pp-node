@@ -64,14 +64,15 @@ pp-node-plus, the edition we ship with the relay, has the ledger too.
   6. `issued_at` at most 5 minutes ahead;
   7. a priced offer is payable: `currency` `pp_credit`, `period` `month`, a well-formed `pay_to`, and a price at most
      ⌊(2⁶⁴−1)/12⌋;
-  8. the offer already held (the same signed bytes; signatures are randomised, so not the same JSON): taken again,
-     `{}`;
+  8. the offer already held (the same record, its signature too; the same terms signed again are another record, an
+     ML-DSA signature being randomised, so an app that retries resends the JSON it sent): taken again, `{}`;
   9. not newer than the one held for that `who`: `invalid_request`;
   10. a priced offer's network is one the relay can read, a card or the settings
       ([RP003](DECISIONS.md#rp003--the-ledger-network-comes-from-a-network-card-or-the-settings)), else
       `payment_unavailable`; a ledger node only out of reach does not refuse it;
   11. taken: `{}`.
-- Until step 3 the relay takes no priced offer (`invalid_request`, "this relay takes no priced offer yet").
+- Steps 2 to 10 are pp-cpp-core's `ReceiveRelayOfferSet`; the relay gives it the offers it holds and the ids of the
+  ledger networks it has a card or settings for.
 
 ### The quote
 

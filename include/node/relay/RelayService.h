@@ -57,6 +57,11 @@ public:
      * (pp-specs contracts/relay/CLAIM.md: `claim_request`, `claim`; ClaimCode). Empty: it can't.
      */
     core::ByteVector transport_typed;
+    /**
+     * The ledger networks this node can read for payment (its network cards' and settings' ids, RP003): a priced offer
+     * on another is refused. Empty: none, so the relay takes free offers only.
+     */
+    std::function<std::vector<std::string>()> payment_networks;
   };
 
   RelayService() = default;
