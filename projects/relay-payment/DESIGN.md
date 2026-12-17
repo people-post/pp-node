@@ -75,7 +75,7 @@ watcher before the mesh.
   (the contract's), 10,000 relay-wide (`busy` past either).
 - A quote records what it said (`network`, `pay_to`, `amount`, `periods`) and the `issued_at` of the offer it was made
   under, so "made under the offer now in force" is a comparison, and a quote keeps its terms after a new offer.
-- A reference is kept until 7 days after `expires_at`, or until it is credited and its keep time has passed, then
+- A reference is kept until 7 days after `expires_at`, credited or not (a credited one answers the status), then
   dropped with its counted transfers' rows ([RP005](DECISIONS.md#rp005--counted-transfers-are-kept-as-long-as-their-reference)).
 
 ### The watcher
@@ -90,18 +90,22 @@ watcher before the mesh.
   take payment on that network.
 - **No pin of its own:** the network's id and genesis are the card's. A page with another network or genesis stops
   the watcher until a person looks.
-- **The cursor** is per (network, `pay_to`): the first read starts at the ledger's `finalizedHeight + 1` (an empty
-  page whose `nextHeight` and `lastHash` are the cursor) when a quote opens the first reference to that account, and
-  the cursor is dropped when none is open ([RP006](DECISIONS.md#rp006--the-watcher-reads-from-the-first-open-reference-on-and-forgets-when-none-is-open)).
+- **The cursor** is per (network, `pay_to`). The quote call reads the ledger's `finalizedHeight + 1` before it makes
+  a quote (an empty page whose `nextHeight` and `lastHash` are the cursor) and keeps it with the quote in one
+  transaction, unless that account has a cursor already; a ledger it can't read then means no quote. So no transfer
+  to a new reference can be final before the cursor. The cursor is dropped when no reference to that account is open ([RP006](DECISIONS.md#rp006--the-watcher-reads-from-the-first-open-reference-on-and-forgets-when-none-is-open)).
   Each page is checked for `rewound`; a rewind stops crediting (a history in doubt) and is logged for a
   person.
 - **Counting** is the contract's § What the relay counts: `T_DEFAULT` (type 0), token 0, `meta` equal to a kept
   reference byte for byte, `(height, index)` not counted before on this network and genesis; `amount` adds up, `fee`
   is the payer's. The quote is credited once when the sum reaches its `amount`: paid time moves to
   `max(now, paid_until) + periods × 30 days`, in the same store transaction as the counted rows and the cursor.
-- **Unavailable** when: no card or setting for the network; no node answers (after 3 failed reads in a row); another network or
-  genesis than the card's; a rewind; the offer's `pay_to` missing on the ledger (checked when an offer is taken and every 10 minutes
-  while one is priced). Each has a reason the status page and the log show.
+- **Unavailable** when: no card or setting for the network; no node answers (after 3 failed reads in a row); another
+  network or genesis than the card's; a history in doubt (a rewind below a cursor, or the node's status says so:
+  equivocation, a takeover under way); the offer's `pay_to` missing on the ledger (checked when an offer is taken and
+  every 10 minutes while one is priced). Each has a reason the status page and the log show. Every read checks again:
+  a network is unavailable only while a reason holds, and one with nothing open has no state. A rewind below a cursor
+  holds until a person moves the cursor (`pp-node operator payments`, step 5).
 
 ### Paid time and admission
 

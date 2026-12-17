@@ -9,6 +9,7 @@ pp_node_add_library(pp_node_relay
   SOURCES
     RelayCalls.cpp
     PaymentStore.cpp
+    PaymentWatcher.cpp
     RelayClaim.cpp
     RelayEndpoint.cpp
     RegistrationStore.cpp

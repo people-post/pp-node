@@ -69,23 +69,30 @@ Roe<sqlite3*> OpenStore(const std::string& what, const std::string& dir, const s
     return r.error();
   }
   if (found < version) {
-    if (auto r = Exec(db, what, "BEGIN IMMEDIATE"); !r) {
-      return r.error();
-    }
-    auto made_schema = migrate(db, found);
-    if (made_schema) {
-      made_schema = Exec(db, what, ("PRAGMA user_version=" + std::to_string(version)).c_str());
-    }
+    auto made_schema = Transaction(db, what, [&]() -> Roe<void> {
+      if (auto r = migrate(db, found); !r) {
+        return r;
+      }
+      return Exec(db, what, ("PRAGMA user_version=" + std::to_string(version)).c_str());
+    });
     if (!made_schema) {
-      (void)Exec(db, what, "ROLLBACK");
       return made_schema.error();
-    }
-    if (auto r = Exec(db, what, "COMMIT"); !r) {
-      return r.error();
     }
   }
   close.db = nullptr;
   return db;
+}
+
+Roe<void> Transaction(sqlite3* db, const std::string& what, const std::function<Roe<void>()>& body) {
+  if (auto r = Exec(db, what, "BEGIN IMMEDIATE"); !r) {
+    return r;
+  }
+  auto done = body();
+  if (!done) {
+    (void)Exec(db, what, "ROLLBACK");
+    return done;
+  }
+  return Exec(db, what, "COMMIT");
 }
 
 } // namespace pp::node::relay::sqlite
