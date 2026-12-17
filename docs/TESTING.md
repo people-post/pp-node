@@ -46,6 +46,7 @@ Its scenarios and the purposes they carry:
 | **N-CHAOS** | Process/network faults | kill/pause/restart | Survivors recover or fail cleanly; hop accepts new work | Manual / weekly |
 | **N-MIX** | Hop interference (existing smokes in parallel) | 1 hop + allowlisted children | Each child keeps its own criteria; hop `/healthz` after | Nightly |
 | **N-LEDGER** | pp-node runs a pp-ledger role on its mesh (pp-ledger platform-integration pi4) | Standalone beacon → pp-node relay → miner; beacon → relay → pp-node miner (local processes; pp-ledger's smoke library) | The tip advances after a transaction inject; the pp-node role serves `pp-client` on the node's address; it runs on the node's runtime | Before a ledger pin bump; manual |
+| **N-RELAY-PAY** | A friend pays the owner's relay on a real ledger (relay payment, first loop fl4) | A local pp-ledger network (pp-ledger's smoke library, finality 3600 s) + one pp-node relay + two lab accounts | An owner's priced offer; `payment_required`; a quote; the transfer counted once final; `register` taken until the paid time; `/metrics` and `operator payments` show it | Before a ledger pin bump; manual (about an hour: the ledger's shortest finality is 1 h) |
 | **N-HARD-FORCE** | Forced hop: no A↔B route | A \| hop \| B isolated nets | Circuit + media via hop; direct fails | Nightly (when scaffolded) |
 | **N-HARD-LOSSY** | Forced hop + link impairment | Wave 1 + netem | Wave 1 still completes; no hop fatal | Nightly / weekly |
 | **N-HARD-ASYM** | Asymmetric / outbound-only path | Wave 1 + asym profile | Completes via circuit/dial-back story | Nightly / weekly |
@@ -67,6 +68,7 @@ The hard lab's ladder (waves 1–7) is replaced by the node lab; where each of i
 |----|--------|------------------|
 | N-SMOKE | **Covered** | [`scripts/test/pp_node_image_smoke.sh`](../scripts/test/pp_node_image_smoke.sh); release CI L0 |
 | N-REACH | **Covered** | [`pp-node-probe`](../src/app/tools/probe/main.cpp); [`scripts/test/pp_node_relay_smoke.sh`](../scripts/test/pp_node_relay_smoke.sh) |
+| N-RELAY-PAY | **Covered** (manual) | [`scripts/test/pp_node_relay_pay_smoke.sh`](../scripts/test/pp_node_relay_pay_smoke.sh) (`PP_LEDGER_ROOT`, `PP_LEDGER_BUILD_DIR`: pp-ledger's tools at the ledger pin); in-process: `relay_payments_test`, `relay_payment_watcher_test` |
 | N-FANOUT | **Covered** (scaffold) | L2: `pp-node-probe --mode media-fanout` + [`scripts/test/pp_node_fanout_smoke.sh`](../scripts/test/pp_node_fanout_smoke.sh); in-process: `media_relay_service_test` |
 | N-ADMIT | **Partial** | gtests (contacts-only / call-scoped); no deploy-profile stranger probe |
 | N-CAP-MEDIA | **Covered** (soft scaffold) | `pp-node-probe --mode media-cap` sweep (`--attachers 4,8,12,16` or `--sweep 4:16:4`) + p50/p95; [`scripts/test/pp_node_cap_smoke.sh`](../scripts/test/pp_node_cap_smoke.sh); driver `--suite cap`. Soft SLO: 100% attach for N≤**N₀=8** (first curve: hop participant limit 8; N=12/16 degrade). Hop RSS/FD via `docker stats`. |

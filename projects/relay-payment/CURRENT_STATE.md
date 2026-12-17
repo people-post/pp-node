@@ -22,9 +22,13 @@
 - Step 5 (built): `pp-node operator offers`, `operator payments [--account]` and `operator payments reread <network>
   <pay_to> --from <height>`; `/metrics` (`pp_relay_offer_price_minor`, `pp_relay_pay_quotes{state}`,
   `pp_relay_pay_open_accounts`, `pp_relay_pay_network_available{network}`); docs/CONFIGURATION.md and METRICS.md.
+- Step 6 (built): N-RELAY-PAY as a local smoke beside N-LEDGER (`scripts/test/pp_node_relay_pay_smoke.sh`): a local
+  pp-ledger network from pp-ledger's smoke library, one pp-node relay, the lab client's `offer_set` and `pay_quote`, a
+  real transfer by `pp-client`. It takes about an hour: pp-ledger's shortest finality is 1 h, and the watcher counts
+  only final transfers. The devnet is for the end-to-end demo only.
 
 Left: `/status`'s payment section goes with the owner's status page (home-node hn3), which reads the services the
-same way; the node lab's N-RELAY-PAY waits for a ledger network on lib-v4 (the devnet's re-genesis).
+same way.
 
 What exists that it builds on:
 

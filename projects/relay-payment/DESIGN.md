@@ -157,4 +157,4 @@ account's paid time, its quotes and what was counted); changing the offer stays 
   payment completed by a second transfer, a late payment within 7 days, a rewind, and a genesis other than the card's.
 - The call path end to end in-process: an account asks a quote, the fake ledger gets the transfer, the watcher
   credits, `register` is taken; without it, `payment_required`.
-- The node lab (N-RELAY-PAY) with a real ledger once the devnet's lib-v4 genesis is up.
+- The node lab's N-RELAY-PAY: a real local ledger network (pp-ledger's smoke library), about an hour for finality.

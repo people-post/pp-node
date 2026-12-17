@@ -101,6 +101,8 @@ removed.
 | `{"cmd":"invite","for":A}`, `{"cmd":"grant","to":A}` | `{"event":"invite","invite":…}`, `{"event":"grant","grant":…}` (signed by this account) |
 | `{"cmd":"relay_register","node":P,"invite":I,"receipt":R}` | `{"event":"relay_register","ok":…,"status":…,"code":…,"receipt":{"expires_at":…},"until":…}` (`register_start`, then `register`; with the card; `invite` and `receipt` optional) |
 | `{"cmd":"receipt_renew","node":P}` | `{"event":"receipt_renew","ok":…,"status":…,"code":…,"receipt":{…},"until":…}` |
+| `{"cmd":"offer_set","node":P,"price":N,"network":L,"pay_to":A,"relay":R}` | `{"event":"offer_set","ok":…,"status":…,"code":…}` (the owner's offer to friends, signed by this account; `pay_to` with a price above 0; `relay`: default the last `relay_identity`'s) |
+| `{"cmd":"pay_quote","node":P,"periods":N,"invite":I}` | `{"event":"pay_quote","ok":…,"status":…,"code":…,"quote":{…}}` (`periods` 0 reads the account's quote; `invite` optional) |
 | `{"cmd":"invite_revoke","node":P,"account":A,"delete_mail":B}` | `{"event":"invite_revoke","ok":…,"status":…,"code":…,"receipt_revoke":{…}}` |
 | `{"cmd":"receipt_revoke","node":P,"record":R}` | `{"event":"receipt_revoke","ok":…,"status":…,"code":…}` (anyone may hand in an owner's revoke) |
 | `{"cmd":"send","node":P,"to":A,"size":B,"grant":G}` | `{"event":"send","ok":…,"status":…,"code":…}` |

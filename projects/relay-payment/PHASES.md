@@ -14,4 +14,4 @@ a commit per step.
    `receipt`; `payment_required`; `payment_unavailable` with each reason. *Shows:* fl4's "a friend's registration is
    extended once the payment is final, and refused without it", in-process.
 5. **Operators and the lab.** Settings, `operator offers` / `operator payments`, `/status` and `/metrics`, docs; the
-   node lab's N-RELAY-PAY on the devnet once its lib-v4 genesis is up.
+   node lab's N-RELAY-PAY on a local ledger network (the devnet for the end-to-end demo).

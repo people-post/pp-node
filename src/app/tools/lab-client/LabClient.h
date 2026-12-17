@@ -107,6 +107,10 @@ private:
   Object Invite(const Object& command);
   Object Grant(const Object& command);
   Object RelayRegister(const Object& command);
+  /** `offer_set`: this account, as the relay's owner, signs an offer to friends and gives it (projects/relay-payment). */
+  Object OfferSet(const Object& command);
+  /** `pay_quote`: this account asks for a quote of `periods` (0: its status), with an `invite` when not registered. */
+  Object PayQuote(const Object& command);
   Object ReceiptRenew(const Object& command);
   Object InviteRevoke(const Object& command);
   Object Send(const Object& command);
