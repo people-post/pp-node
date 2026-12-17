@@ -19,5 +19,5 @@ What exists that it builds on:
 - **Registration** (`RelayRegistrations`, node-relay NR008): `register` with the owner's invite, the owner's key as
   registered, receipts and their renewal. Refusals already include `payment_required` (402), used by the mailbox.
 - **The offer's codec** in pp-cpp-core (`RelayOffer`, `ReadSignedRelayOffer`), without `pay_to` yet.
-- **The ledger:** pp-node pins pp-ledger lib-v4.3.0, whose client reads `TX_TO_ACCOUNT` (transfers to an account in
+- **The ledger:** pp-node pins pp-ledger lib-v4.4.0, whose client reads `TX_TO_ACCOUNT` (transfers to an account in
   final blocks) over Amp; the node's ledger role shows how its client runs on the node's mesh.
