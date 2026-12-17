@@ -88,7 +88,7 @@ For a release (`vX.Y.Z`) only `guard` and `promote` run.
 | Artifact | Contents |
 |----------|----------|
 | `<edition>-<version>-linux-<arch>.tar.gz` | Stripped binary, config example, systemd unit, UDP buffer settings |
-| `<edition>_<version>_<arch>.deb` | The same, installed ([§ Debian package](#debian-package)); `~` for `-` in the version (`10.2.0~rc.1`), so a candidate sorts before its release |
+| `<edition>_<version>_<arch>.deb` | The same, installed ([§ Debian package](#debian-package)); `~` for `-` in the version (`11.0.0~rc.1`), so a candidate sorts before its release |
 | `ghcr.io/people-post/<edition>:<tag version>` | The same binary on `debian:12-slim`, one manifest for both architectures (`X.Y.Z-rc.<n>` for a candidate; its release adds `X.Y.Z`) |
 
 ### The Debian 12 baseline
@@ -104,7 +104,7 @@ falsely in bundled code. The other CI builds keep them as errors on their compil
 ### Debian package
 
 ```bash
-sudo apt install ./pp-node-plus_10.2.0_arm64.deb    # or pp-node; either replaces the other and keeps the node
+sudo apt install ./pp-node-plus_11.0.0_arm64.deb    # or pp-node; either replaces the other and keeps the node
 # then, from a device on the home network: http://<this box>.local:18518/ sets its PIN
 ```
 
@@ -162,12 +162,8 @@ Deploy overlays: [CONFIGURATION.md](CONFIGURATION.md#pp-node-deploy-overlays). L
 
 ### Notes owed to the next release
 
-- **Behind a hand-made port forward, set the outside address** (pp-cpp-mesh v14.1.0, HR008). A node behind a NAT no
-  longer advertises the address a seed sees it at: a dial-back to that address doesn't prove the forward. A node with a
-  hand-made port forward (or a full-cone NAT) and no configured address reads `forward_unverified`, stays unreachable
-  and advertises no address. Its operator sets `PP_NODE_ADVERTISE_MULTIADDRS` (or `mesh.advertise_multiaddrs`) to the
-  outside address. A node on a public IPv4 address, or with a configured address, is unchanged. Unless the release
-  also carries the mesh's relayed rung (home reach minor B), this note must be in it.
+None yet. (v11.0.0's went into its release notes: the outside address behind a hand-made port forward, the ledger
+role's new formats, the third-party notices.)
 
 ### Release (`vX.Y.Z`)
 
