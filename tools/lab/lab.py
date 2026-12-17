@@ -43,6 +43,7 @@ class PpNode:
 
     def __init__(self, scenario, name, ns, ip, binary, env, released=False):
         self.s, self.name, self.ns, self.ip, self.binary = scenario, name, ns, ip, binary
+        self.released = released
         self.data_dir = os.path.join(scenario.out, f"{scenario.name}-{name}")
         shutil.rmtree(self.data_dir, ignore_errors=True)
         self.log_path = os.path.join(scenario.out, f"{scenario.name}-{name}.log")
@@ -158,6 +159,19 @@ class PpNode:
 
     def multiaddr(self):
         return f"/ip4/{self.ip}/udp/{PORT}/adp/2/p2p/{self.peer_id}"
+
+
+def released_major(node):
+    """A released node's major version, from pp_build_info (in /metrics since 11.0.0); None before 11.0.0 (or this
+    build's node)."""
+    if not node.released:
+        return None
+    for (name, labels), _ in node.metrics().items():
+        if name == "pp_build_info":
+            version = dict(labels).get("version", "")
+            if version.split(".")[0].isdigit():
+                return int(version.split(".")[0])
+    return None
 
 
 def metric(metrics, name, **labels):
@@ -843,10 +857,13 @@ def media_publishers(s):
     vanishes (killed, no detach): the node releases its seat, and A and D hear its stream leave, within 20 s (Amp's
     15 s unanswered-send window, its 2 s grace and a sweep; on a released node before pp-cpp-amp v9.6.0 within 55 s, a
     hot link's window, 2.5 × Amp's 20 s keepalive; the times are kept). Nothing is left when the seats go."""
-    node_old = s.versions.get("node") == "old"
     ip = public_node(s)
     node = s.server("node", "node", ip, "pp-node", {"PP_NODE_CAP_MEDIA_RELAY": "1"})
     node.start()
+    # A released node answers publishers from 11.0.0 on (pp-cpp-mesh v14); 10.1.0's mesh (v10.2) is before v13.5.
+    major = released_major(node)
+    node_old = node.released and (major is None or major < 11)
+    s.results["node_answers_publishers"] = not node_old
     s.results["node"] = node.peer_id
     behind_nat(s, "a", 1, "a", "symmetric")
     behind_nat(s, "b", 2, "b", "symmetric")
@@ -1002,7 +1019,8 @@ VERSIONS = {
     # "old-seat": the lab client of this commit built at an older pp-cpp-mesh pin (--old-seat), a device whose mesh is
     # behind the node's.
     "N3": [{"node": "old"}, {"b": "old"}, {"b": "old-seat"}],
-    # pp-cpp-mesh v13.5's publishers: a node before it (it answers no publishers), a seat before it (it offers none).
+    # pp-cpp-mesh v13.5's publishers: the released node (before 11.0.0 it answers none; since, as this build does), a
+    # seat before it (it offers none).
     "N3-pub": [{"node": "old"}, {"b": "old-seat"}],
 }
 
