@@ -6,7 +6,7 @@ him. What the relay answers is pp-specs' (PAYMENT.md, FL011); these are how pp-n
 ## RP001 — Four parts, one store of their own
 
 **Date:** 2026-12-16  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-17)  
 **Decision:** The relay's payment side is four parts: `PaymentStore` (`<profile dir>/relay/payments.db`), `RelayOffers`
 (`offers`, `offer-set`), `PaymentWatcher` (the thread that reads the ledger) and `RelayPayments` (`pay-quote`, and
 the paid-time check `RelayRegistrations` asks). The store is a file of its own beside `registrations.db`.  
@@ -18,7 +18,7 @@ won't use); the watcher inside `RelayPayments` (a thread and a call surface in o
 ## RP002 — The offer is checked against the owner's key as the node holds it
 
 **Date:** 2026-12-16  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-17)  
 **Decision:** `offer-set` checks the offer's signature with the owner's key as the node holds it: the key of the
 account that claimed the node, kept beside the certificate at the claim (`relay-owner-key.json`), or, for a node whose
 owner was set from a shell, the owner's key as registered here. Holding neither, the relay refuses the offer
@@ -33,7 +33,7 @@ directory (a network read for a local call).
 ## RP003 — The ledger network comes from a network card or the settings
 
 **Date:** 2026-12-16  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-17)  
 **Decision:** The relay learns a ledger network from its network card (pp-ledger's `pp-ledger-network-card` v1: the
 `networkId`, the genesis hash, nodes to ask), read with pp-ledger's library. Sources, in order: the settings
 `relay.payment_ledger` (a node's multiaddr with its PeerId) and `relay.payment_genesis` (hex), for an operator with a
@@ -61,7 +61,7 @@ the network's id and genesis come from its card or the settings (RP003).
 ## RP005 — Counted transfers are kept as long as their reference
 
 **Date:** 2026-12-16  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-17)  
 **Decision:** A counted transfer's `(network, genesis, height, index)` is kept with its reference and dropped with it.
 A transfer whose reference is gone isn't counted, so it can't be counted twice.  
 **Rationale:** The store stays bounded by the kept references. A transfer counts only for a kept reference, so one
@@ -70,7 +70,7 @@ kept longer has nothing left to guard.
 ## RP006 — The watcher reads from the first open reference on, and forgets when none is open
 
 **Date:** 2026-12-16  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-17)  
 **Decision:** The cursor for (network, `pay_to`) starts at the ledger's `finalizedHeight + 1` when a quote opens a
 reference and none was open, and is dropped when the last reference to that account is credited or dropped.  
 **Rationale:** A reference can only be paid after it was issued, so nothing before it needs reading, and a relay that
@@ -79,7 +79,7 @@ sold nothing for a month doesn't read a month of blocks. Reading starts as the c
 ## RP007 — A newly priced relay ends nothing; paid time caps what it issues
 
 **Date:** 2026-12-16  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-17)  
 **Decision:** Taking a priced offer ends no registration. From then on, `register` and the receipt's renewal need paid
 time (the owner's excepted), and a registration's or a receipt's end is at most the account's paid time.  
 **Rationale:** The contract's § Pricing a relay that already has friends: each friend's next renewal is where paying
@@ -89,7 +89,7 @@ answered for.
 ## RP008 — Seen transfers are kept in memory and read again each time
 
 **Date:** 2026-12-17  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-17)  
 **Decision:** Transfers seen in blocks not yet final are kept in the store's memory only, per reference, and replaced
 by each read to the tip for that `pay_to`. A failed tail read, another network or genesis, or a `rewound` tail clears
 them; a credit at finality removes what it counted. Nothing seen is written to `payments.db`.  
