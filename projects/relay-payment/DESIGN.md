@@ -1,7 +1,7 @@
 # Paying a relay — design
 
-**Status:** Proposed (RP001–RP003, RP005–RP007, [DECISIONS.md](DECISIONS.md); RP004 withdrawn); building ([CURRENT_STATE.md](CURRENT_STATE.md)),
-order in [PHASES.md](PHASES.md).  
+**Status:** Accepted (RP001–RP003, RP005–RP008, [DECISIONS.md](DECISIONS.md), Hongwei 2026-12-17; RP004 withdrawn);
+built ([CURRENT_STATE.md](CURRENT_STATE.md)), order in [PHASES.md](PHASES.md).  
 **Date:** 2026-12-16  
 **Builds on:** pp-specs [contracts/relay/PAYMENT.md](https://github.com/people-post/pp-specs/blob/main/contracts/relay/PAYMENT.md)
 (first-loop FL002, FL011) and [NODE_RELAY_RECORDS.md § Offer](https://github.com/people-post/pp-specs/blob/main/contracts/relay/NODE_RELAY_RECORDS.md#offer);
