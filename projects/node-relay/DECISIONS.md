@@ -136,8 +136,9 @@ records and 16 MiB per account; a node-wide budget from `mesh.capacity` (*as bui
 (a node never keeps mail for accounts unasked, whichever build it is). Its store keeps metadata (who sent to whom,
 streams, times) plain, as the HTTPS relay's database does, in a folder only the node's user can read; bodies are
 sealed end to end, and the privacy statement says what an operator's disk holds. Past a limit the relay answers `busy`,
-with the service's load level. The relay reports its limits in its `relay-identity` answer, so a recipient's app
-can say how long its relay keeps mail and a sender's knows what to expect.  
+with the service's load level. The relay doesn't report its limits yet: `relay-identity` answers only its
+`schema_version`, `relay_id` and `certificate_b64`. Until it does, an app shows the limits of the relay's offer it
+holds, or these defaults (7 days, 1,000 records, 16 MiB).  
 **Rationale:** The `https://` copy carries durability under the default delivery (NR006), so a node relay can stay small
 enough for a Raspberry Pi and cheap enough to volunteer; an operator with room, or a group relying on it, raises them.  
 **Alternatives:** Fixed limits (one size for a Pi and a server); the HTTPS relay's 30 days as the default (a volunteer's
