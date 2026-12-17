@@ -38,6 +38,8 @@ ledger nodes talk, and the node already runs it; pp-ledger's binary read names a
 its HTTP service can't tell one from a node that doesn't answer.  
 **Alternatives rejected:** pp-ledger's HTTP service (another service to run beside the ledger node, and the missing
 account ambiguous); this node's own ledger role as the default (a node may run none; a later default when it does).
+**Open:** a home owner has no shell to set it. Before the loop is walked (fl5) a priced home relay needs a default: a
+ledger node the network announces, the node's own ledger role when it runs one, or a field on the home page.
 
 ## RP004 — The genesis is pinned by setting, or on first read
 
