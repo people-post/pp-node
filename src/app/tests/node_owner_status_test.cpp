@@ -117,13 +117,15 @@ TEST(NodeOwnerStatusTest, StatusKeys) {
   EXPECT_EQ(pay->getString("network").value_or(""), "pp-devnet");
 }
 
-// A count since start becomes a count since 00:00 UTC; a mesh restart's counter going back counts from it again.
+// A count since start becomes a count since 00:00 UTC; a counter that goes back keeps what it had counted.
 TEST(NodeOwnerStatusTest, DayCount) {
   pp::node::NodeDayCount count(kDay + 9 * kHourMs);
   EXPECT_EQ(count.Today(100, kDay + 10 * kHourMs), 100u) << "started today: everything is today's";
   EXPECT_EQ(count.Today(400, kDay + 23 * kHourMs), 400u);
   EXPECT_EQ(count.Today(450, kDay + kDayMs + kHourMs), 50u) << "the next day counts from the last reading before it";
-  EXPECT_EQ(count.Today(30, kDay + kDayMs + 2 * kHourMs), 30u) << "the counter went back";
+  EXPECT_EQ(count.Today(30, kDay + kDayMs + 2 * kHourMs), 80u) << "the counter went back: today's 50 are kept";
+  EXPECT_EQ(count.Today(40, kDay + 2 * kDayMs), 10u) << "a new day counts from the day before's last reading";
+  EXPECT_EQ(count.Today(45, kDay + 2 * kDayMs + kHourMs), 15u);
 }
 
 } // namespace

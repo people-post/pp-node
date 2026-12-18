@@ -79,7 +79,8 @@ PaymentAnswer PaymentAnswerFor(const NodeOwnerStatus::Payment& payment);
 
 /**
  * A count since start (a mesh counter) turned into a count since 00:00 UTC: at the first reading of a new day the
- * last reading of the day before becomes the base. A process started today counts from 0. Not thread-safe; its
+ * last reading of the day before becomes the base. A process started today counts from 0. A counter that goes back
+ * (its server restarted within this process) is taken as a restart: what it had counted is kept. Not thread-safe; its
  * owner locks.
  */
 class NodeDayCount {
@@ -91,8 +92,12 @@ public:
 
 private:
   int64_t day_ = 0;
+  /** The counted total at the day's start. */
   uint64_t base_ = 0;
+  /** The counter's last reading, and what it counted before it last went back. */
   uint64_t last_ = 0;
+  uint64_t carried_ = 0;
+  uint64_t last_counted_ = 0;
 };
 
 } // namespace pp::node

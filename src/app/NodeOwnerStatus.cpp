@@ -190,16 +190,18 @@ void AddOwnerStatus(Object& into, const NodeOwnerStatus& status) {
 NodeDayCount::NodeDayCount(int64_t started_at_ms) : day_(started_at_ms / kDayMs) {}
 
 uint64_t NodeDayCount::Today(uint64_t total, int64_t now_ms) {
+  if (total < last_) { // the counter went back (its server restarted): what it had counted is kept
+    carried_ += last_;
+  }
+  last_ = total;
+  const uint64_t counted = carried_ + total;
   const int64_t day = now_ms / kDayMs;
   if (day > day_) {
     day_ = day;
-    base_ = last_;
+    base_ = last_counted_;
   }
-  if (total < base_) { // the counter went back (the mesh restarted): count from it again
-    base_ = 0;
-  }
-  last_ = total;
-  return total - base_;
+  last_counted_ = counted;
+  return counted - base_;
 }
 
 } // namespace pp::node
