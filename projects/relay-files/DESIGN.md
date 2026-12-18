@@ -66,15 +66,15 @@ message followed by a message of its bytes; anything else is one JSON message. N
 our own. A chunk (at most `chunk_bytes`, 1 MiB) fits one Amp bulk message (`AmpChannelLimits::kMaxBulkFrameBytes`)
 with room to spare.
 
-- **`file-put`:** the channel's first message is the signed open (`{ "op": "file-put", "body": { account_id,
-  blob_id, …the signed envelope } }`, domain `relay-file-put`), answered `{ status, body: { byte_length,
-  received_bytes } }`: where to go on (0 when new). Then chunks, head `{ "offset": … }` and at most `chunk_bytes` of
-  bytes, in order, each answered `{ received_bytes }` once its bytes are written; the client keeps at most 4
-  unanswered. The node appends: it takes a chunk only at `received_bytes` and only if it ends within `byte_length`
-  (else `bad_offset`, with `received_bytes`), and holds no plan of parts. One `file-put` channel per file at a
-  time: a new open replaces one still held (it is closed), so a resume never races a channel the client gave up on. **Resume:** a fresh channel's open
-  answers `received_bytes`, the bytes the node has written, and the client goes on from there; the state lives with
-  the side that wrote the bytes. `file-complete` takes the file once `received_bytes == byte_length` (else
+- **`file-put`:** the channel's first message is the signed open (`{ "op": "file-put", "body": { account_id, blob_id,
+  …the signed envelope } }`, domain `relay-file-put`), answered `{ status, body: { byte_length, received_bytes } }`:
+  where to go on (0 when new). Then chunks, head `{ "offset": … }` and at most `chunk_bytes` of bytes, in order, each
+  answered `{ received_bytes }` once its bytes are written; the client keeps at most 4 unanswered. The node appends: it
+  takes a chunk only at `received_bytes` and only if it ends within `byte_length` (else `bad_offset`, with
+  `received_bytes`), and holds no plan of parts. One `file-put` channel per file at a time: a new open replaces one
+  still held (it is closed), so a resume never races a channel the client gave up on. **Resume:** a fresh channel's open
+  answers `received_bytes`, the bytes the node has written, and the client goes on from there; the state lives with the
+  side that wrote the bytes. `file-complete` takes the file once `received_bytes == byte_length` (else
   `UPLOAD_INCOMPLETE`). `BLOB_NOT_PENDING` on `file-put` or `file-complete` (the upload expired, or was completed
   already) means start again from `file-start`.
 - **`file-get`:** the signed open (`{ account_id, blob_id }`, domain `relay-file-get`, the `token` beside it,
@@ -149,13 +149,13 @@ A file moves only on a direct or punched link, never on one relayed through a ci
 ([RF008](DECISIONS.md#rf008--files-move-only-on-direct-or-punched-links)). Both ends check:
 
 - **The client** checks the kind of the link a transfer would use when it opens, and falls back otherwise.
-- **The node** checks the link `file-start`, `file-put` and `file-get` arrive on (the calls that start or move
-  bytes; `file-complete`, `file-delete` and `file-list` are taken on any link): Amp hands the handler the call's link
+- **The node** checks the link `file-start`, `file-put` and `file-get` arrive on (the calls that start or move bytes;
+  `file-complete`, `file-delete` and `file-list` are taken on any link): Amp hands the handler the call's link
   (`ServedRequest::link`; a held channel's `PortChannel` carries it too), and `SnapshotOf(link)` says its `path_kind`
-  (Direct, Punched or Carrier) and `transport`. A call on a Direct or Punched link is served; one on a Carrier link,
-  or one whose `transport` is Carrier, or whose link is gone, is answered `files_unavailable` with reason `relayed`. It is an
-  answer in the handler, not a refused open (Amp's admission sees only the peer and the protocol). `usage.serving`
-  in `file-list` describes the link the asker is on.
+  (Direct, Punched or Carrier) and `transport`. A call on a Direct or Punched link is served; one on a Carrier link, or
+  one whose `transport` is Carrier, or whose link is gone, is answered `files_unavailable` with reason `relayed`. It is
+  an answer in the handler, not a refused open (Amp's admission sees only the peer and the protocol). `usage.serving` in
+  `file-list` describes the link the asker is on.
 - So a home node that others reach only through public nodes still serves a phone it is punched to, the common home
   without a router mapping; its rung is only a hint. A channel stays on the link it opened on: a call refused on a
   relayed link may succeed on a retry once a punch completes, and the app's fallback may try once more.
