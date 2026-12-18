@@ -50,13 +50,15 @@ bytes in one message (a framing of our own where Amp's suffices).
 **Decision:** Over Amp the calls are `file-start`, `file-put`, `file-complete`, `file-get`, `file-delete` and
 `file-list`. `file-put` and `file-get` are each one signed open (new domains `relay-file-put` over account_id, blob_id,
 fetch_id and timestamp; `relay-file-get` over account_id, fetch_id and timestamp), then chunks by offset (1 MiB, at most
-4 unanswered, paced by the answers). The node appends, answers each chunk with `received_bytes` once it is written, and
-answers the open with it, which is where a resume starts. A new `file-put` open for a file replaces one still held.
-`file-status`, the part plan and the unsigned download stay HTTPS-only.  
-**Rationale:** The smallest set that serves a chat attachment, plus `file-list`, which the app's quota recovery uses
-and which reports the limits. One signature per transfer; the node holds no plan, only how many bytes it has written;
-the resume state lives with the side that wrote the bytes. 1 MiB chunks suit a phone's uplink and lose little on a
-break. Both transports meet at the app's file client (upload a file → a reference; fetch a reference → bytes).  
+4 unanswered, paced by the answers). The node appends, answers each chunk with `received_bytes` once it is written and
+synced (`fdatasync`), and answers the open with it, which is where a resume starts. A new `file-put` open for a file
+replaces one still held. `file-status`, the part plan and the unsigned download stay HTTPS-only.  
+**Rationale:** The smallest set that serves a chat attachment, plus `file-list`, which the app's quota recovery uses and
+which reports the limits. One signature per transfer; the node holds no plan, only how many bytes it has written; the
+resume state lives with the side that wrote the bytes, and a synced write means a power cut never leaves
+`received_bytes` claiming bytes the disk lost (the node copy can be a reader's only one). 1 MiB chunks suit a phone's
+uplink and lose little on a break. Both transports meet at the app's file client (upload a file → a reference; fetch a
+reference → bytes).  
 **Alternatives rejected:** the HTTPS part plan over Amp (a plan on the node and a signature per part); 4 MiB parts (at
 Amp's message limit, about 6 s a part on a phone's uplink, and 4 MiB redone on every break).
 
@@ -77,18 +79,21 @@ key. Asking on a relayed link, or unregistered, learns nothing about a file.
 `blob_id` alone (nothing would tie it to the file's key); answering a miss before the signature (the node would tell
 anyone which files it holds).
 
-## RF006 — Registration and paid time gate it; a file lives inside its uploader's registration
+## RF006 — Registration and paid time gate uploads; a file lives until its keep time, a revoke or the end of paid time
 
 **Date:** 2026-12-18  
 **Status:** Proposed  
 **Decision:** Uploading needs the account registered and, on a priced relay, paid time or admission (the owner pays
-nothing). A file is served while within its keep time and while its uploader is registered; revoking an invite
-deletes that account's files, and the sweeper deletes the files of accounts no longer registered.  
-**Rationale:** The monthly price covers files (first-loop FL006), so there is nothing to meter; a registration already
-ends by paid time or admission, so tying a file to it ends a file uploaded under an admission whose payment never
-became final, with no rule of its own.  
-**Alternatives rejected:** a file's own paid time (a second clock per file); keeping files after the uploader leaves
-(a store nobody pays for).
+nothing). A file lives until the first of: its keep time ends; its uploader is revoked; on a priced relay, its
+uploader's paid time and admission end. Whether the uploader's devices renew its receipt doesn't matter. The sweeper
+deletes what has ended; revoking an invite deletes that account's files at once.  
+**Rationale:** The node copy can be a reader's only one: the sending side sends through the node alone where every
+reader can get the file there. A sender whose phone is off for a week stops renewing its receipt; its files must not go
+with it. Paid time and admission are the price's own clock, so a file uploaded under an admission whose payment never
+becomes final still goes when the admission does, and the monthly price covers files (first-loop FL006): nothing to
+meter.  
+**Alternatives rejected:** a file inside its uploader's registration (a lapsed receipt would take files readers still
+need); a file's own paid time (a second clock per file); keeping files after a revoke (a store nobody vouches for).
 
 ## RF007 — Its limits are settings, reported to its accounts
 
@@ -96,7 +101,7 @@ became final, with no rule of its own.
 **Status:** Proposed  
 **Decision:** Every limit is a setting with a default (DESIGN § 5): per file, per account, the node's budget, a disk
 reserve, the keep time, downloads, pending uploads and their time. `file-list`'s `usage` reports them to the asking
-account, and `serving` with why not; nothing is added to `relay-identity`.  
+account, with `serving` and why not, and the reach hint (RF012); nothing is added to `relay-identity`.  
 **Rationale:** A Pi and a server differ (NR007). Only registered accounts use files, and `file-list` is theirs, so the
 limits reach exactly the people they bind.  
 **Alternatives rejected:** the mailbox's limits for files (NR010); the limits in `relay-identity` (the relay's limits
@@ -162,4 +167,18 @@ from telling, and makes a token one relay saw useless at another. The node compu
 **Alternatives rejected:** a token issued by the node and carried in the message (released apps can't read it); one
 token for every relay (copies linkable across relays, a seen token replayable elsewhere); `BLOB_NOT_OWNED` for a taken
 `fetch_id` (that means another account's `blob_id`, which the app shows as a failure).
+
+## RF012 — `file-list` says whether everyone can dial the node, as a hint
+
+**Date:** 2026-12-18  
+**Status:** Proposed  
+**Decision:** `file-list`'s `usage` carries `reach` (`direct`, `punch_only` or `unknown`) and `reach_checked_at` (Unix
+ms), from the node's own reachability verdict and the time of the climb that made it. `direct` is a verdict path of
+direct or mapped; `punch_only` the relayed rung; `unknown` anything else, read as `punch_only`.  
+**Rationale:** A sender sends through the node alone only where every reader can get the file there, and needs to
+know whether readers will dial it directly or must punch through. The node can say honestly what its last climb
+found, and when; it can't speak for a reader's network, and a mapping dropped silently shows only at the next climb
+(at most 30 min). So it is a hint, and the link check at transfer time stays the final word.  
+**Alternatives rejected:** the rung in `serving` (that is the asker's link, a different question); no time stamp (a
+reader of the hint couldn't judge how old it is).
 

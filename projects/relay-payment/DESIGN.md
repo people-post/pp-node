@@ -185,14 +185,16 @@ It is unsigned and open to anyone, before registering, so an invitee sees it too
   "payment_networks": [ "pp-devnet" ],
   "limits": { "mailbox": { "retention_days": 7, "max_records": 1000, "max_bytes": 16777216 },
               "files":   { "max_file_bytes": 67108864, "quota_bytes": 268435456, "keep_s": 604800,
-                           "max_downloads": 10 } } }
+                           "max_downloads": 10, "max_pending": 4 } } }
 ```
 
 - `payment_networks`: the ledger networks the relay can read (a card or the settings, RP003), the ones a priced offer
   may name. `[]` when none. The network's id only: the card's genesis and nodes stay the relay's.
 - `limits`: what the relay enforces now, from its settings (`node.mailbox.*`, `node.files.*`); `files` only while
   files are on. The node-wide budgets and the disk reserve are the operator's and not reported (as in `file-list`).
-- `file-list`'s `usage` keeps the files limits beside the account's own use.
+- `limits.files` uses the key names and units of `file-list`'s `usage` (relay-files), so one reader serves both;
+  `usage` keeps them beside the account's own use. An offer doesn't promise the files limits: its signed bytes hold
+  the mailbox's three only.
 
 **`offer-set` checks what the offer promises** ([RP010](DECISIONS.md#rp010--offer-set-refuses-an-offer-that-promises-more-than-the-relay-enforces)).
 The app copies `limits.mailbox` into the offer's `limits`; the relay refuses an offer that promises more than it

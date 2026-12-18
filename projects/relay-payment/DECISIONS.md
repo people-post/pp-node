@@ -103,7 +103,8 @@ then an account is not admitted, which costs it a wait of one read, never a cred
 **Status:** Proposed  
 **Decision:** `offers` answers, beside the offers, `payment_networks` (the ledger networks the relay can read) and
 `limits` (the mailbox's and, while files are on, the files' limits it enforces now, from its settings). The node-wide
-budgets and the disk reserve are not reported.  
+budgets and the disk reserve are not reported. `limits.files` uses `file-list` usage's key names and units, and no
+offer promises it.  
 **Rationale:** The relay enforces the limits, so it is their source; an owner's app builds an offer from them and a
 friend's app shows them, before registering. `offers` is already unsigned and read first; additive keys break no
 reader. This is how NR007's "the relay reports its limits" gets built.  
