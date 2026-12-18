@@ -236,6 +236,34 @@ TEST(NodeHomePageTest, ThePageGivesOneOfThreeAnswersWithItsReason) {
   EXPECT_NE(page.Handle(home)->body.find("Checking how the node can be reached."), std::string::npos);
 }
 
+// HN006: the running page says it is up first, then its reach, then in use and payment.
+TEST(NodeHomePageTest, ThePageSaysUpThenReachThenInUse) {
+  NodeHomePage page("tok");
+  NodeHomePage::Reach reach{"reachable", "", "direct"};
+  page.SetRunning("QmPeer", KeptPinPlace{}, [&reach] { return reach; });
+  auto home = Get();
+  home.remote_addr = "127.0.0.1";
+  home.host = "127.0.0.1:18518";
+  EXPECT_EQ(page.Handle(home)->body.find("In use:"), std::string::npos) << "nothing set: no status lines";
+  page.SetOwnerStatus([] {
+    return std::vector<OwnerStatusLine>{{"Up", "Running for 3 hours <now>."},
+                                        {"In use", "2 accounts registered."},
+                                        {"Payment", "Free for your friends: no price is set."}};
+  });
+  const std::string body = page.Handle(home)->body;
+  const size_t up = body.find("<strong>Up:</strong> Running for 3 hours &lt;now&gt;.");
+  const size_t reached = body.find("Reachable directly.");
+  const size_t use = body.find("<strong>In use:</strong> 2 accounts registered.");
+  const size_t pay = body.find("<strong>Payment:</strong> Free for your friends");
+  ASSERT_NE(up, std::string::npos) << body;
+  ASSERT_NE(reached, std::string::npos) << body;
+  ASSERT_NE(use, std::string::npos) << body;
+  ASSERT_NE(pay, std::string::npos) << body;
+  EXPECT_LT(up, reached);
+  EXPECT_LT(reached, use);
+  EXPECT_LT(use, pay);
+}
+
 TEST(NodeHomePageTest, EveryPageHasItsOwnToken) {
   EXPECT_NE(NodeHomePage().Token(), NodeHomePage().Token());
   EXPECT_GE(NodeHomePage().Token().size(), 32u);

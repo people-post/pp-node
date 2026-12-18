@@ -32,8 +32,8 @@
   paid time and admission; `pay-quote` answers `seen` and `admitted_until`. Tested on the fake ledger: admission and
   its end, counted and seen together, a dropped block, a resend, a ledger that can't read ahead, the credit at finality.
 
-Left: `/status`'s payment section goes with the owner's status page (home-node hn3), which reads the services the
-same way.
+`/status`'s payment section and the owner's page line came with home-node hn3: the price to friends, its network,
+and whether the relay can count payments there now, and why not.
 
 What exists that it builds on:
 

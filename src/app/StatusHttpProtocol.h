@@ -1,5 +1,7 @@
 #pragma once
 
+#include "app/NodeOwnerStatus.h"
+
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -56,6 +58,8 @@ struct StatusHttpSnapshot {
   std::string reachability_json = "{}";
   /** Object JSON from AmpDhtProtocol::FormatOpsStatusJson() when DHT is up. */
   std::string dht_json;
+  /** The owner's status (home-node HN006): its keys join `/status` (AddOwnerStatus). None: left out. */
+  std::optional<NodeOwnerStatus> owner_status;
 };
 
 /**

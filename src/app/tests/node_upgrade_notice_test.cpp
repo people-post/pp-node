@@ -27,4 +27,17 @@ TEST(NodeUpgradeNoticeTest, SaysThisNodeIsTooOldForThatRelay) {
       << message;
 }
 
+// The owner's page says why an update is due: below the relay's floor first, else the first relay that said 426.
+TEST(NodeUpgradeNoticeTest, DueSaysWhy) {
+  pp::node::NodeUpgradeNotice notice;
+  EXPECT_EQ(notice.Due(), "") << "nothing noted: no update is due";
+  notice.Note("https://relay-a.example/api/relay");
+  notice.Note("https://relay-b.example/api/relay");
+  EXPECT_NE(notice.Due().find("relay-a.example"), std::string::npos) << notice.Due();
+  notice.SetBelowFloor("11.1.0");
+  EXPECT_NE(notice.Due().find("11.1.0 or newer"), std::string::npos) << notice.Due();
+  notice.SetBelowFloor("");
+  EXPECT_NE(notice.Due().find("relay-a.example"), std::string::npos) << "back to the 426 once above the floor";
+}
+
 } // namespace

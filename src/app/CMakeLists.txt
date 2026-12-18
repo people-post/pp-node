@@ -24,6 +24,7 @@ NodeServiceAsks.cpp
 NodeHeartbeat.cpp
 NodeHomePage.cpp
 NodeKeptPin.cpp
+NodeOwnerStatus.cpp
 NodeMeshPublish.cpp
 NodeReach.cpp
 NodeReset.cpp
@@ -94,6 +95,7 @@ tests/node_upgrade_notice_test.cpp
 tests/node_compat_floor_test.cpp
 tests/node_home_page_test.cpp
 tests/node_kept_pin_test.cpp
+tests/node_owner_status_test.cpp
 tests/node_mesh_publish_test.cpp
 tests/node_reach_test.cpp
 tests/node_reset_test.cpp
@@ -103,6 +105,7 @@ NodeCompatFloor.cpp
 NodeHeartbeat.cpp
 NodeHomePage.cpp
 NodeKeptPin.cpp
+NodeOwnerStatus.cpp
 NodeMeshPublish.cpp
 NodeReach.cpp
 NodeReset.cpp

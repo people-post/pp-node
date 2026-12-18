@@ -90,6 +90,27 @@ TEST(StatusHttpProtocolTest, HealthzAndStatus) {
   EXPECT_EQ(sj->getObject("dht_stats")->getIf<int64_t>("cached_records").value_or(0), 2);
 }
 
+// home-node HN006: /status carries the owner's status (up, in use, payment) when the snapshot has it, else not.
+TEST(StatusHttpProtocolTest, StatusCarriesTheOwnersStatus) {
+  pp::node::StatusHttpSnapshot snap;
+  pp::node::StatusHttpRequest status{.method = "GET", .path = "/status", .authorization = {}};
+  auto without = pp::node::TryParseObject(pp::node::HandleStatusHttpRequest(status, {}, snap).body);
+  ASSERT_TRUE(without);
+  EXPECT_FALSE(without->contains("in_use"));
+  pp::node::NodeOwnerStatus owner;
+  owner.version = "11.1.0";
+  owner.started_at_ms = 1797552000000LL;
+  owner.in_use.accounts = 2;
+  owner.in_use.messages_held = 5;
+  snap.owner_status = owner;
+  auto with = pp::node::TryParseObject(pp::node::HandleStatusHttpRequest(status, {}, snap).body);
+  ASSERT_TRUE(with);
+  EXPECT_EQ(with->getString("version").value_or(""), "11.1.0");
+  ASSERT_NE(with->getObject("in_use"), nullptr);
+  EXPECT_EQ(with->getObject("in_use")->getIf<int64_t>("messages_held").value_or(0), 5);
+  EXPECT_FALSE(with->contains("payment")) << "no relay with an owner: no payment section";
+}
+
 // projects/node-relay NR001, NR2: /status says which build answers, its services and the dormant ones; a snapshot that
 // does not say leaves them out.
 TEST(StatusHttpProtocolTest, StatusNamesTheEdition) {

@@ -9,7 +9,7 @@ per phase, a commit per step.
 - [x] **hn2 First run and claim** (HN003–HN005). First-run mode, the setup page, the PIN kept for restarts, the claim
   code and the `claim` op, the reset. Its contract lands in pp-specs first, and the app's side is fl1's. *Shows:* a
   node started from the image is set up and claimed from a browser and the app, with no shell.
-- [ ] **hn3 The owner's status** (HN006). The page after the claim: up, reachable, in use. *Shows:* the owner reads
+- [x] **hn3 The owner's status** (HN006). The page after the claim: up, reachable, in use. *Shows:* the owner reads
   the node's state on their phone's browser.
 - [ ] **hn4 The Pi image** (HN002, decided after the loop is walked once). Built per release with its update channel,
   written with Raspberry Pi Imager. *Shows:* fl2 for a person with no shell and no box but a Pi.

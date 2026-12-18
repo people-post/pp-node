@@ -212,6 +212,34 @@ std::optional<std::string> RelayService::Failure() const {
   return std::nullopt;
 }
 
+std::optional<int64_t> RelayService::CountRegistrations() const {
+  if (!started_ || !registration_store_) {
+    return std::nullopt;
+  }
+  auto count = registration_store_->CountRegistrations();
+  return count ? std::optional<int64_t>(*count) : std::nullopt;
+}
+
+std::optional<RelayService::PaymentView> RelayService::Payment() const {
+  if (!started_ || !offers_ || !payment_watcher_) {
+    return std::nullopt;
+  }
+  PaymentView view;
+  if (const auto offer = offers_->InForce(core::RelayOfferWho::Friends)) {
+    view.price_minor = offer->price_minor;
+    view.currency = offer->currency;
+    if (const auto pay_to = core::RelayOfferPayTo(*offer)) {
+      view.network = pay_to->network_id;
+    }
+  }
+  for (const std::string& network :
+       options_.payment_networks ? options_.payment_networks() : std::vector<std::string>{}) {
+    const PaymentWatcher::Availability available = payment_watcher_->Available(network);
+    view.networks.push_back({network, available.available, available.reason});
+  }
+  return view;
+}
+
 std::optional<std::string> RelayService::ClaimCode(const core::RelayLinkForm form) {
   if (!started_ || !claim_ || !mesh_) {
     return std::nullopt;
