@@ -17,7 +17,7 @@ before the design is accepted and pp-specs' contract for these calls exists. One
 5. **Keeping bytes true.** Checks on read, `StoreScrubber`, `damaged` and repair by `put`. *Shows:* a flipped chunk
    found, told and repaired.
 6. **Public blobs and the end.** `anyone` holds and `anyone_by`, reports, withholding; `relay-end` with `end-set` and
-   `offers`' `end`. *Shows:* a stranger reads a public blob within its cap; a withheld blob answers `withheld`.
+   `offers`' `end`. *Shows:* a stranger reads a public blob within its cap; a withheld blob answers `blob_withheld`.
 7. **Operators.** Settings, `pp-node operator store`, `/metrics`, the status page's store lines (with home-node hn3),
    docs/CONFIGURATION.md and METRICS.md. *Shows:* an owner sees what the store holds and why it doesn't serve.
 8. **The lab.** A put and a get between two lab clients through one pp-node-plus; refused over a circuit and when

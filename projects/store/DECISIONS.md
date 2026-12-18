@@ -35,10 +35,11 @@ names); mutable blobs (no checkable id; every copy a question).
 
 **Date:** 2026-12-18  
 **Status:** Proposed  
-**Decision:** leaf = SHA-256(00 ‖ chunk), inner = SHA-256(01 ‖ left ‖ right), the tree's shape as RFC 6962, id =
-01 ‖ SHA-256(02 ‖ u64 big-endian byte_length ‖ root), 33 bytes, base64url without padding. Chunks are 1 MiB, the
-last shorter. A chunk's proof is its RFC 6962 audit path. The first byte names the scheme. Empty blobs are refused.
-The code lives in the lower crypto library both sides use, with pp-specs' vectors; its owner confirms the bytes.  
+**Decision:** leaf = SHA-256(00 ‖ chunk), inner = SHA-256(01 ‖ left ‖ right), the tree's shape as RFC 6962, id = 01 ‖
+SHA-256(02 ‖ u64 big-endian byte_length ‖ root), 33 bytes, as text `blob:` and base64url without padding. Chunks are 1
+MiB, the last shorter. A chunk's proof is its RFC 6962 audit path. The first byte names the scheme. An empty blob has an
+id but isn't held. The code lives in a lower library both sides use (a narrow target over a streaming SHA-256), with
+pp-specs' vectors; its owner confirmed the bytes.  
 **Rationale:** Any chunk checks against the id alone, so a node takes and serves chunks one at a time, a reader trusts
 no provider, and an audit is one chunk. Domain bytes keep leaves, inner nodes and the id apart; the length in the id
 fixes the tree's shape. RFC 6962's shape is known and has libraries. 1 MiB is the transfer's chunk too: one hash per
@@ -79,12 +80,12 @@ holders (a friend would have to hold every attachment it fetches).
 **Date:** 2026-12-18  
 **Status:** Proposed  
 **Decision:** For public blobs: `store-report` lets anyone report one (bounded per peer per day); the operator may
-withhold one (reads and new holds answer `withheld`, holders see `state: withheld`; the bytes may be deleted too, the
-answer stays `withheld`); strangers' reads are capped per peer and all together per day. Blobs that aren't public get
-none of these: the node doesn't look into them, and purging an account is the tool for abuse there.  
+withhold one (reads and new holds answer `blob_withheld`, holders see `state: withheld`; the bytes may be deleted too,
+the answer stays `blob_withheld`); strangers' reads are capped per peer and all together per day. Blobs that aren't
+public get none of these: the node doesn't look into them, and purging an account is the tool for abuse there.  
 **Rationale:** Publishing to strangers brings a host's duties: notice, a way to act, bounded bandwidth. Saying
-`withheld`, not `not_found`, tells holders it was the operator, so they can move or contest it. A private blob's
-holders are the relay's own accounts, answerable through their invites.  
+`blob_withheld`, not `blob_not_found`, tells holders it was the operator, so they can move or contest it. A private
+blob's holders are the relay's own accounts, answerable through their invites.  
 **Alternatives rejected:** duties on every blob (the node would inspect people's private bytes); no withholding (an
 operator could only purge whole accounts, or shut the store).
 
@@ -120,11 +121,11 @@ since chunks are checked alone); a completing call (one more round trip that say
 
 **Date:** 2026-12-18  
 **Status:** Proposed  
-**Decision:** A `get` open (signed by an account, or unsigned for a public blob) is answered the length and chunk
-count; each request `{ chunk }` is answered `{ chunk, proof }` and the bytes, at most 4 unanswered. `not_found` is one
+**Decision:** A `get` open (signed by an account, or unsigned for a public blob) is answered the length and chunk count;
+each request `{ chunk }` is answered `{ chunk, proof }` and the bytes, at most 4 unanswered. `blob_not_found` is one
 answer for unknown, pending, released, expired, and accounts-only to a stranger.  
 **Rationale:** A reader checks every chunk as it comes and trusts no provider. A chunk with its proof is the whole
-audit an app needs to know a provider still has a blob: no audit call. One `not_found` keeps strangers from probing
+audit an app needs to know a provider still has a blob: no audit call. One `blob_not_found` keeps strangers from probing
 blobs that aren't public.  
 **Alternatives rejected:** a separate proof call (two round trips per chunk); an audit call that hashes on the node
 (the node could answer without the bytes).
@@ -135,10 +136,10 @@ blobs that aren't public.
 **Status:** Proposed  
 **Decision:** An account is **active** (registered and, on a priced relay, with paid time or admission), **in grace**
 (`grace_days`, 30 by default, from when it stopped being active: paid time ended, receipts lapsed, revoked), or
-**gone**. Active accounts add (hold, extend, put); accounts in grace only get, release, list and shorten, and their
-pending holds end when grace starts; when grace ends, their holds end. An account registered under an admission whose
-payment never became final gets no grace. A revoke may carry `purge`, and the operator may purge: the holds end at
-once.  
+**gone**. Active accounts add (hold, extend, put); accounts in grace only get, release, list and shorten (no wider read
+rule), and their pending holds end when grace starts; when grace ends, their holds end. An account registered under an
+admission whose payment never became final gets no grace. The owner's revoke with `delete_mail` 1 (its bytes unchanged),
+or the operator, purges: the holds end at once.  
 **Rationale:** A store people keep things in can't drop them the day a payment or a receipt lapses; grace gives time
 to pay again or move, as mail providers do. Admission without a final payment paid nothing, so grace there would be
 free storage for a failed payment. Purge stays for abuse.  
@@ -150,12 +151,13 @@ files with no warning).
 
 **Date:** 2026-12-18  
 **Status:** Proposed  
-**Decision:** Every limit is a setting (DESIGN § 6): one quota per account for all holds (the owner's apart), one
-blob's size (0: the quota; the only size limit), the node's budget and a disk reserve, the longest hold (0: none),
-pending holds and their time without progress, a read allowance per account per day, the grace, who may make public
-holds, the strangers' caps, the scrub's cycle and pace. A pending hold reserves its length against the quota, the
-budget and the disk above the reserve. `store-list`'s `usage` reports the account's limits and use; `offers` reports
-`limits.store` (relay-payment RP009).  
+**Decision:** Every limit is a setting (DESIGN § 6): one quota per account for all holds (the owner's apart), one blob's
+size (0: the quota; the only size limit), the node's budget and a disk reserve, the longest hold (0: none), pending
+holds and their time without progress, a read allowance per account per day, the grace, who may make public holds, the
+strangers' caps, the scrub's cycle and pace. A hold the relay doesn't offer (too long, no end under a limit, `anyone`
+where not allowed) is refused `not_offered`, not shortened: the client asks within `usage`. A pending hold reserves its
+length against the quota, the budget and the disk above the reserve. `store-list`'s `usage` reports the account's limits
+and use; `offers` reports `limits.store` (relay-payment RP009).  
 **Rationale:** A Pi and a server differ (NR007). One quota and plans by quota, no metering (FL006). A daily read
 allowance bounds a looping client whatever it reads and lets any group fetch, which downloads per file did not do
 generically. Reserving at the hold means an upload that began can finish and a full node says so first.  
@@ -191,7 +193,7 @@ judge the hint's age).
 **Status:** Proposed  
 **Decision:** The node checks every chunk against the tree before serving it, and a scrubber reads every complete
 blob back against its id within `scrub_days`, paced. A chunk that fails is marked missing: the blob is `damaged` to
-its holders, a get of that chunk answers `damaged`, other chunks are served, and any holder repairs it with `put`.
+its holders, a get of that chunk answers `blob_damaged`, other chunks are served, and any holder repairs it with `put`.
 Damaged chunks are counted for the operator.  
 **Rationale:** A store must notice its own disk errors before a reader or an audit does, and say so to the people
 who hold the bytes. Since chunks check alone, repair is an ordinary put of the bad chunks, from anyone who has them.
@@ -216,10 +218,10 @@ SQLite (large rows, a database that only grows).
 
 **Date:** 2026-12-18  
 **Status:** Proposed  
-**Decision:** A `relay-end` record (version 1, signed by the provider's key; `relay_id`, `provider`, `issued_at`,
-`ends_at`, 0 to withdraw) is set by `end-set` with an offer's checks, plus `ends_at` at least `grace_days` after
-`issued_at`. It is served in `offers`' answer (`end`), in `usage.ends_at`, and on the status page. The node cuts
-nothing early. It covers the whole relay. The record's bytes are pp-specs' (`NODE_RELAY_RECORDS.md`).  
+**Decision:** A relay-end record (`end_version` 1, signed by the provider's key; `provider`, `relay_id`, `issued_at`,
+`ends_at`, 0 to withdraw, `ext_b64?`) is set by `end-set` with an offer's checks, plus `ends_at` 0 or at least
+`grace_days` after `issued_at`. It is served in `offers`' answer (`end`), in `usage.ends_at`, and on the status page.
+The node cuts nothing early. It covers the whole relay. The record's bytes are pp-specs' (`NODE_RELAY_RECORDS.md`).  
 **Rationale:** A Keep service states what happens when it stops (SV006): a signed date apps can show and act on, at
 least a grace ahead, so people move what they keep. A sudden loss is the app's to cover (two providers and audits).
 In `offers`, so anyone sees it before registering.  

@@ -60,14 +60,18 @@ proposed there, with vectors; the crypto library's owner confirms them.)
 chunk i  = bytes [i·2^20, min((i+1)·2^20, byte_length)),   n = ceil(byte_length / 2^20) ≥ 1
 leaf     = SHA-256(00 ‖ chunk)
 inner    = SHA-256(01 ‖ left ‖ right)          the tree's shape as RFC 6962 (split at the largest power of 2 below n)
-id       = 01 ‖ SHA-256(02 ‖ u64 big-endian byte_length ‖ root)        33 bytes; base64url without padding
+id       = 01 ‖ SHA-256(02 ‖ u64 big-endian byte_length ‖ root)        33 bytes; as text `blob:` + base64url
 ```
 
 - The first byte names the scheme (01: SHA-256, 1 MiB chunks), so a later one can live beside it; a node refuses a
   scheme it doesn't know (`relay_upgrade_required`).
 - A chunk's **proof** is its RFC 6962 audit path: the sibling hashes from the leaf up. A reader with the id, the
   length, a chunk and its proof checks the chunk alone; checking every chunk checks the blob.
-- An empty blob is refused (`invalid_request`): nothing to keep.
+- An empty blob has an id (one empty chunk, root SHA-256(00)), but holding it is refused (`invalid_request`):
+  nothing to keep. A `byte_length` that isn't the blob's is refused the same way.
+- A chunk is checked by pp-specs' rules (STORE.md § The blob id): an index at or past `n` refused before any hashing,
+  the chunk's exact size, a path of exactly the length the index and `n` need, then the root rebuilt and the id
+  compared. In signed bytes the id is its 33 bytes.
 - `BlobTree` is shared code: the app computes ids and checks chunks with the same rule. It belongs in the lower
   crypto library both sides depend on, with pp-specs' vectors, not in pp-node.
 
@@ -77,7 +81,10 @@ Two protocols, the JSON calls apart from the bytes
 ([ST007](DECISIONS.md#st007--control-calls-on-the-relay-protocol-bytes-on-a-bulk-protocol-of-their-own)).
 
 **On the relay protocol** (`/pp/rpc/relay/1.0.0`, pp-specs AMP.md; signed as every relay call, the audience the
-node's PeerId; new signed domains):
+node's PeerId; new signed domains, their fields after the audience as pp-specs STORE.md § The calls lists them:
+`relay-store-hold` account_id, 33 bytes blob id, u64 byte_length, i64 until, u8 read (1 accounts, 2 anyone),
+timestamp; `relay-store-release`, `relay-store-put` and `relay-store-get` account_id, 33 bytes blob id, timestamp;
+`relay-store-list` account_id, LenUtf8 after, u64 limit, timestamp):
 
 | Call | Body (signed) | Answer |
 |------|---------------|--------|
@@ -118,11 +125,13 @@ JSON message. A chunk (1 MiB at most) fits one Amp bulk message (`AmpChannelLimi
   account (`{ account_id, blob_id }`, domain `relay-store-get`), or unsigned (`{ blob_id }`) for a public blob. It is
   answered `{ byte_length, chunk_count }`. Then requests `{ "chunk": k }`, each answered with head `{ "chunk": k,
   "proof": [ … ] }` and the chunk's bytes. At most 4 unanswered; a resume is a fresh open and the chunks still wanted.
-  The node checks each chunk against the id before it sends it (§ 8).
+  The node checks each chunk against the id before it sends it (§ 8); a chunk number at or past `chunk_count` is
+  refused `bad_chunk`. A signed open is checked in this order: the signature; the standing (`not_registered`); the
+  link (§ 7); then the blob.
   - **The audit is a get.** An app that keeps a blob with two providers asks each, now and then, for a random chunk:
     the chunk and its proof are the whole check. No call of its own.
 - **One signature per transfer:** the open is signed; the chunks ride the session it authenticated.
-- `not_found` is one answer for an unknown blob, a pending one, one released or expired, and an accounts-only blob
+- `blob_not_found` is one answer for an unknown blob, a pending one, one released or expired, and an accounts-only blob
   asked for by a stranger, so a stranger can't probe for blobs that aren't public. A miss is an index lookup: no disk
   read, nothing counted.
 
@@ -143,14 +152,15 @@ An account's **standing** is one of three, from the relay role:
 - **active:** registered and, on a priced relay, with paid time or admission (the owner pays nothing). It may hold,
   extend, put, get, release and list.
 - **in grace:** it was active and stopped: its paid time ended, its receipts lapsed, or the owner revoked it. For
-  `grace_s` (30 days by default) from then it may get, release and list, and shorten or keep holds, but add nothing:
-  no new hold, no later `until`, no `put` (`read_only`). Its pending holds end when grace starts. When it is active
-  again, grace ends. When grace ends, its holds end.
+  `grace_s` (30 days by default) from then it may get, release and list, and shorten or keep holds, but add nothing: no
+  new hold, no later `until`, no wider read rule, no `put` (`read_only`). Its pending holds end when grace starts. When
+  it is active again, grace ends. When grace ends, its holds end.
 - **gone:** never registered; or registered under an admission whose payment never became final (it paid nothing, so
   it gets no grace: its holds end with the admission); or purged.
 
-- **Purge** is for abuse, as a mailbox's "delete now": a revoke may carry `purge` (pp-specs places it in the revoke
-  record), or the operator purges from the shell; the account's holds end at once.
+- **Purge** is for abuse, as a mailbox's "delete now": the owner's revoke with `delete_mail` 1 ends the invitee's
+  holds at once as it deletes its mail (with 0 the invitee has its grace; the revoke's bytes don't change), or the
+  operator purges from the shell.
 - **Reads by accounts:** an account in standing (active or in grace) reads any blob that has a hold, whoever holds it.
   A friend fetching an attachment doesn't hold it. Knowing an id is what lets an account read; an app seals what isn't
   public, and an id of sealed bytes can't be guessed.
@@ -172,7 +182,7 @@ An account's **standing** is one of three, from the relay role:
 | `node.store.max_blob_bytes` | 0 | 0–1 PiB | One blob; 0: the account's quota. The only size limit |
 | `node.store.max_total_bytes` | 2 GiB | 16 MiB–1 PiB | All blobs together, each counted once: the node's budget |
 | `node.store.disk_reserve_bytes` | 1 GiB | 0–1 TiB | Free disk the store never uses, so the mailbox and the node keep working |
-| `node.store.max_hold_days` | 0 | 0–36500 | The longest `until`; 0: no limit, holds may last until released |
+| `node.store.max_hold_days` | 0 | 0–36500 | The longest `until`; 0: no limit, and only then may a hold have no end. A hold past it is refused `not_offered`, not shortened |
 | `node.store.max_pending` | 4 | 1–100 | Pending holds per account |
 | `node.store.pending_hours` | 24 | 1–168 | How long a pending blob may go without a chunk landing |
 | `node.store.read_bytes_per_day` | 4 GiB | 0–1 PiB | What one account may read in a day (UTC); 0: no limit; the owner has none |
@@ -192,16 +202,19 @@ An account's **standing** is one of three, from the relay role:
 - **A read allowance per account per day** replaces downloads per file: it bounds a looping client on a home uplink
   whatever it loops on, and lets a group of any size fetch. Counted by the bytes served; past it, `read_limit` with
   `retry_at`.
-- **Public blobs and their duties.** `anyone` holds are taken only if `anyone_by` allows the asker
-  (`read_rule_not_allowed` otherwise). Strangers' reads are capped per peer and all together (`read_limit`).
-  `store-report` lets anyone report a public blob (bounded per peer per day); the operator sees reports and may
-  **withhold** a blob: its reads answer `withheld`, new holds of it are refused `withheld`, and its holders see
-  `state: withheld` in their lists. The operator may delete its bytes too; reads still answer `withheld`, so holders
-  know it was the operator, not an expiry. Withholding is for public blobs; the node doesn't look into the rest, and
-  purging an account is the tool for abuse there.
-- **Codes** (the contract's to name; proposed): `too_large` past `max_blob_bytes`; `quota_exceeded` past the quota,
-  with `usage`; `pending_limit` past `max_pending`; `read_only` (an account in grace adding); `read_rule_not_allowed`;
-  `not_found` (§ 4); `withheld`; `bad_chunk` (with `need_count`); `damaged` (a get of a chunk the node lost, § 8);
+- **Public blobs and their duties.** `anyone` holds are taken only if `anyone_by` allows the asker (`not_offered`
+  otherwise). Strangers' reads are capped per peer and all together (`read_limit`). `store-report` lets anyone report a
+  public blob (bounded per peer per day); the operator sees reports and may **withhold** a blob: its reads answer
+  `blob_withheld`, new holds of it are refused `blob_withheld`, and its holders see `state: withheld` in their lists.
+  The operator may delete its bytes too; reads still answer `blob_withheld`, so holders know it was the operator, not an
+  expiry. Withholding is for public blobs; the node doesn't look into the rest, and purging an account is the tool for
+  abuse there.
+- **Codes** (pp-specs STORE.md § Refusals): `blob_too_large` (413) past `max_blob_bytes`; `quota_exceeded` (413)
+  past the quota, with `usage`; `pending_limit` (429) past `max_pending`; `read_only` (403, an account in grace
+  adding); `not_offered` (403: an `until` later than `max_hold_s` allows, no end where a limit is set, or `anyone`
+  where the account may not; refused, not shortened, so the client asks within `usage`); `blob_not_found` (404, § 4);
+  `blob_withheld` (451); `bad_chunk` (400, with `need_count` on a put); `blob_damaged` (409, a get of a chunk the
+  node lost, § 8);
   `read_limit` (with `retry_at`); and `store_unavailable` with a reason: `full` (past the node's budget, or too little
   disk above the reserve), `disk` (a write failed; that put ends), `relayed` (§ 7), `off`. `usage.why_not` names
   `relayed`, `full` or `off`.
@@ -239,9 +252,9 @@ Unchanged from the earlier draft ([ST012](DECISIONS.md#st012--bytes-move-only-on
 - **Scrubbed.** `StoreScrubber` reads every complete blob back against its id within `scrub_days`, at
   `scrub_bytes_per_s`, at low priority, resuming where it got to after a restart.
 - **Damage is told, and repaired by any holder.** A chunk that no longer matches is marked missing; the blob's state
-  becomes `damaged` for its holders (`need_count`), a get of that chunk answers `damaged` (the reader goes to another
-  copy), and other chunks are still served. Any holder repairs it with an ordinary `put` of the chunks `need` lists;
-  the blob is `complete` again when the last one lands. A tree that no longer matches its id is rebuilt from the
+  becomes `damaged` for its holders (`need_count`), a get of that chunk answers `blob_damaged` (the reader goes to
+  another copy), and other chunks are still served. Any holder repairs it with an ordinary `put` of the chunks `need`
+  lists; the blob is `complete` again when the last one lands. A tree that no longer matches its id is rebuilt from the
   bytes, chunk by chunk.
 - `/metrics` and the status page count damaged chunks: a store that keeps finding them has a failing disk.
 
@@ -251,12 +264,13 @@ Unchanged from the earlier draft ([ST012](DECISIONS.md#st012--bytes-move-only-on
 
 A provider that stops says when, signed, before it does; apps warn their people and move what they keep.
 
-- **The record** `relay-end` (version 1, signed by the provider's key as an offer is, its own domain): `relay_id`,
-  `provider`, `issued_at`, `ends_at` (Unix ms; 0 withdraws an earlier notice). It covers the whole relay, the mailbox
-  too.
+- **The record** (pp-specs NODE_RELAY_RECORDS § The end notice): `{ end_version, provider, relay_id, issued_at,
+  ends_at, ext_b64?, signature }`, signed by the provider's key as `"pp-browser:relay-end" 00 ‖ u8 1 ‖ LenUtf8
+  provider ‖ 32 bytes relay id ‖ i64 issued_at ‖ i64 ends_at ‖ ext area`. `ends_at` is Unix ms; 0 withdraws an
+  earlier notice. It covers the whole relay, the mailbox too.
 - **Set** by the owner's app with `end-set` (unsigned call carrying the self-signed record, as `offer-set`): the same
-  checks as an offer (the owner's key held, the signature, this relay and its owner, `issued_at` at most 5 minutes
-  ahead and later than the held notice's), and `ends_at` at least `grace_s` after `issued_at`, so every account gets at
+  checks as an offer (the owner's key held, the signature, this relay and its owner, `issued_at` at most 5 minutes ahead
+  and later than the held notice's), and `ends_at` 0 or at least `grace_s` after `issued_at`, so every account gets at
   least its grace to move.
 - **Served** to anyone in `offers`' answer (`end`, the record), to accounts in `usage.ends_at`, and on the status page.
 - **What changes at the node:** nothing is cut early. Holds keep their `until`; reads and releases go on until
@@ -311,7 +325,7 @@ RF003, RF007, RF008, RF009 and RF012 carry over as ST015, ST007, ST011, ST012, S
   orphan sweep after a crash.
 - `StoreEndpoint` over an in-memory mesh: chunks out of order, a bad chunk refused and the channel kept, a resume
   from `need`, two holders putting one blob, a get with proofs checked, the window, a read timeout, a call on a
-  carrier link refused, `not_found` for a stranger on an accounts-only blob.
+  carrier link refused, `blob_not_found` for a stranger on an accounts-only blob.
 - Keeping bytes true: a chunk flipped on disk found on read and by the scrubber, `damaged` to holders, repaired by a
   `put`.
 - The node lab: a put and a get between two lab clients through one pp-node-plus; a get over a circuit refused; a
