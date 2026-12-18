@@ -36,10 +36,10 @@ directory (a network read for a local call).
 **Status:** Accepted (Hongwei, 2026-12-17)  
 **Decision:** The relay learns a ledger network from its network card (pp-ledger's `pp-ledger-network-card` v1: the
 `networkId`, the genesis hash, nodes to ask), read with pp-ledger's library. Sources, in order: the settings
-`relay.payment_ledger` (a node's multiaddr with its PeerId) and `relay.payment_genesis` (hex), for an operator with a
-shell; then the cards in the node's networks folder, put there by a package or an operator. A public network's card
-ships with the pp-node release that targets it; a development network's card is a file for our own runs and is never
-put in a public repository. The watcher reads the card's nodes with pp-ledger's client over this node's own Amp (a
+`node.relay.payment_ledger` (a node's multiaddr with its PeerId) and `node.relay.payment_genesis` (hex), for an operator
+with a shell; then the cards in the node's networks folder, put there by a package or an operator. A public network's
+card ships with the pp-node release that targets it; a development network's card is a file for our own runs and is
+never put in a public repository. The watcher reads the card's nodes with pp-ledger's client over this node's own Amp (a
 hosted runtime on the mesh, as the ledger role runs). With no card and no setting for a network, the relay makes no
 quote for it (`payment_unavailable`), and `offer-set` refuses a priced offer whose `pay_to` names it
 (`payment_unavailable`); a node only out of reach does not refuse the offer.  
@@ -96,3 +96,41 @@ them; a credit at finality removes what it counted. Nothing seen is written to `
 **Rationale:** What is not final may still go, so it is not the relay's record. Reading it again each time makes a
 dropped block need no undoing and a resend land at its new block. After a restart, the first read refills it; until
 then an account is not admitted, which costs it a wait of one read, never a credit.
+
+## RP009 — The `offers` answer reports what the relay takes and enforces
+
+**Date:** 2026-12-18  
+**Status:** Accepted (Hongwei, 2026-12-18)  
+**Decision:** `offers` answers, beside the offers, `payment_networks` (the ledger networks the relay can read) and
+`limits` (`grace_s`, the relay's grace and shortest end notice; the mailbox's; and, while the store is on, the store's
+limits it enforces now, from its settings). The node-wide budgets and the disk reserve are not reported. `limits.store`
+uses `store-list` usage's key names and units, and no offer promises it.  
+**Rationale:** The relay enforces the limits, so it is their source; an owner's app builds an offer from them and a
+friend's app shows them, before registering. `offers` is already unsigned and read first; additive keys break no
+reader. This is how NR007's "the relay reports its limits" gets built.  
+**Alternatives rejected:** `relay-identity` (the certificate's answer; limits change with settings, the certificate
+doesn't); `store-list` only (needs registration, and holds no mailbox limits).
+
+## RP010 — `offer-set` refuses an offer that promises more than the relay enforces
+
+**Date:** 2026-12-18  
+**Status:** Accepted (Hongwei, 2026-12-18)  
+**Decision:** An offer whose `limits` (`retention_days`, `max_records`, `max_bytes`) exceed the relay's settings is
+refused `invalid_request`, with the relay's limits in `body.limits`. Less than the relay enforces is allowed.  
+**Rationale:** An offer is what a friend is promised; a relay must not sign up to more than it does. Checked before
+the ledger, as a local check.  
+**Alternatives rejected:** clamping the offer (the relay would serve a record the owner didn't sign); refusing any
+difference (an owner may promise less than a generous setting).
+
+## RP011 — `offer-set` reads the `pay_to` account before taking a price
+
+**Date:** 2026-12-18  
+**Status:** Accepted (Hongwei, 2026-12-18)  
+**Decision:** A priced offer is taken only after the relay has read that its `pay_to` account exists on the offer's
+network. An account that doesn't exist is refused `payment_unavailable` (`no_account`); no ledger node answering is
+refused too (`ledger_unreachable`). Every `payment_unavailable` gains `body.reason`.  
+**Rationale:** A price nobody can pay is worse than no price: friends would get quotes that never credit. The owner
+sets an offer from an app and can try again; a refusal now beats a wrong offer held for months.  
+**Alternatives rejected:** taking the offer when the ledger can't be read, as today (an unchecked `pay_to` held until a
+quote fails); checking only at the quote (the friend finds out, not the owner).
+

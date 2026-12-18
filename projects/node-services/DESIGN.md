@@ -47,11 +47,11 @@ node-services [NS014](https://github.com/people-post/pp-specs/blob/main/programs
 | DHT, directory | Find | Find·public | core | 1 | built |
 | Ledger role (ledger relay or miner) | Value | Attest·public | core, off unless asked | — | built (pp-ledger platform-integration) |
 | Mailbox | Reach | Move·pair/group·deferred, with wake | plus | 1 | being built ([node-relay](../node-relay/)) |
-| Files | Keep | Move·deferred | plus | 1 | designed ([NR010](../node-relay/DECISIONS.md#nr010--messages-carry-no-files-files-are-a-relay-service-of-their-own)) |
-| Personal store (account lockers included) | Keep | Keep·self | plus | 1 | new (SV006) |
+| Store (blobs: attachments first, then personal storage and public posts) | Keep | Keep·self/pair/group/public, by the read rule | plus | 1 | designing ([store](../store/DESIGN.md), ST001; NR010) |
+| Personal store (account lockers included) | Keep | Keep·self | plus | 1 | new (SV006); its bytes in the store |
 | Community sequencer | Host | Attest·group (ordering, membership), anchored | plus | 1 | new (SV005) |
 | Shared group state and files | Keep | Keep·group | plus | 3 | new |
-| Public hosting (listings, posts) | Keep | Keep·public | plus | 2 | new |
+| Public hosting (listings, posts) | Keep | Keep·public | plus | 2 | new; its bytes in the store (`anyone` holds) |
 | Listing index (attribute and place queries) | Find | Find·public | plus | 2 | new |
 | Keeper (triggers ledger deadlines for a bounty) | Value | Attest, on the ledger's behalf | plus | 2 | new (SV005) |
 | Delegate (acts for an account under limited rights) | Help | Compute·self | plus | 3 | new (SV005) |

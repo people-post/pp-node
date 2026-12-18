@@ -20,5 +20,5 @@ Ordering only; status lives in [CURRENT_STATE.md](CURRENT_STATE.md). Design: [DE
 - [ ] **NR5** The app lab (a home group with the org relay down; a full node relay; a restart; two devices), a
       `pp-node-plus` release (its packages and image come with every release since home-node hn1), and the Pi as the
       first node relay
-- [ ] **NR6** The push gateway; then Amp-only accounts (NR006's last sentence); the `files` service on node relays (NR010);
+- [ ] **NR6** The push gateway; then Amp-only accounts (NR006's last sentence); the store on node relays (NR010, [store](../store/DESIGN.md));
       lockers and cards on node relays; later, content-addressed attachment references

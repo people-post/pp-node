@@ -100,14 +100,16 @@ Every mailbox limit is a setting with a default: records kept 7 days (a sender's
 records and 16 MiB per account; a node-wide budget from `mesh.capacity`. A full relay answers `busy` and its load level
 says so. The relay doesn't report its limits yet (`relay-identity` answers its `schema_version`, `relay_id` and
 `certificate_b64` only); an app shows the limits of the relay's offer it holds, or these defaults (7 days, 1,000
-records, 16 MiB).
+records, 16 MiB). relay-payment [RP009](../relay-payment/DECISIONS.md#rp009--the-offers-answer-reports-what-the-relay-takes-and-enforces)
+proposes how it reports them (in `offers`).
 
 ### 7. Files (NR010)
 
 The mailbox carries messages only, each within the sealed payload's 128 KiB; files travel apart, as today: directly
 between devices (`/pp/blob/1.0.0`) or through a relay's file store, with the message carrying a reference. The mailbox's
-limits count messages only, and `all` multiplies messages, not files. On node relays a `files` service, with limits of
-its own, comes after the mailbox. Until then an attachment's link names the sender's relay: a recipient who cannot reach
+limits count messages only, and `all` multiplies messages, not files. On node relays the store, with limits of
+its own, comes after the mailbox ([store](../store/DESIGN.md), being designed: blobs held by accounts, attachments
+first). Until then an attachment's link names the sender's relay: a recipient who cannot reach
 it fetches from the sender's devices when they are online.
 
 ### 8. Who may register: invites, owners and offers (NR008, NR011)
