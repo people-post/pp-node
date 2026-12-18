@@ -106,7 +106,9 @@ the HTTPS relay keeps its part plan behind it. What the message carries is the c
 - **Downloads are counted per account per file** (`max_downloads`, 10): an account's devices and their retries fit,
   a group of any size is not limited, and a client that fetches the same file in a loop is stopped
   ([RF010](DECISIONS.md#rf010--downloads-are-counted-per-account-per-file)). A download counts when offset 0 is served.
-- An unknown, expired, deleted or used-up file is one answer, `BLOB_NOT_FOUND`, as the HTTPS download's one 404.
+- A wrong token, and an unknown, expired, deleted or used-up file, are one answer, `BLOB_NOT_FOUND`, as the HTTPS
+  download's one 404, so a token can't be probed. A fetcher that isn't registered gets the relay's usual registration
+  answer, as any call of an unregistered account does. Every refusal of `file-get` sends the app to today's path.
 - The token is kept hashed; logs and metrics carry the `blob_id` only.
 
 ## 5. Limits and a full disk

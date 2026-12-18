@@ -64,7 +64,9 @@ Amp's message limit, about 6 s a part on a phone's uplink, and 4 MiB redone on e
 **Date:** 2026-12-18  
 **Status:** Proposed  
 **Decision:** `file-get`'s open is signed by the fetching account (any of its devices), which must be registered on
-the node, and carries the file's token. The token is kept hashed.  
+the node, and carries the file's token. The token is kept hashed. A wrong token is answered as an unknown file
+(`BLOB_NOT_FOUND`), so it can't be probed; an account that isn't registered gets the relay's usual registration
+answer.  
 **Rationale:** Both people are registered on the node that holds the file, so the node serves its own friends only,
 never whoever holds a link; paid time and admission then gate fetches as they gate the mailbox. The node already knows
 who sends to whom from the mailbox, so the signature tells it little more. The token keeps a file to those it was
