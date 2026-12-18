@@ -98,8 +98,9 @@ dropped by message id. Once the push gateway exists, an account may list Amp rel
 
 Every mailbox limit is a setting with a default: records kept 7 days (a sender's shorter `ttl_s` tier sooner); 1,000
 records and 16 MiB per account; a node-wide budget from `mesh.capacity`. A full relay answers `busy` and its load level
-says so. The relay reports its limits in `relay-identity`, so a recipient's app can show how long its relay keeps
-mail.
+says so. The relay doesn't report its limits yet (`relay-identity` answers its `schema_version`, `relay_id` and
+`certificate_b64` only); an app shows the limits of the relay's offer it holds, or these defaults (7 days, 1,000
+records, 16 MiB).
 
 ### 7. Files (NR010)
 

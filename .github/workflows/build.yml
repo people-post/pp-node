@@ -38,9 +38,9 @@ jobs:
         run: |
           ./scripts/check/check_private_infra.sh --self-test
           ./scripts/check/check_private_infra.sh
-      # pp-ledger RL013 / docs/RELEASE.md § Library tags: a release branch pins pp-ledger only at a library tag a released
-      # pp-ledger contains (RL005's "a release branch takes a pp-ledger release").
-      - name: Release pins (a release branch ships only tested pp-ledger library code)
+      # docs/RELEASE.md § Library tags: on a release branch every pp-node / pp-ledger pin is a library tag (lib-vX.Y.Z),
+      # never a candidate, a dev tag, a branch or a commit. The script is one text shared with its consumers' copies.
+      - name: Release pins (a release branch pins library tags only)
         run: ./scripts/check/check_release_pins.sh
       - name: pp-node dashboard is the generator's output
         run: python3 packaging/pp-node/monitoring/gen_grafana_dashboard.py | diff -u packaging/pp-node/monitoring/grafana-dashboard.json -

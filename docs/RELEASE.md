@@ -33,10 +33,13 @@ pp-node has two version lines on one `main` (decided 2026-12-03, Hongwei; as pp-
 - **The product**: the `pp-node` and `pp-node-plus` binaries and image, released as above (`release/X.Y`, candidates,
   `vX.Y.Z`). The two numbers are independent; `release.yml` triggers on `v<digit>…` only, never on `lib-v*`.
 
-**Pins:** the app's `main` pins any `lib-v*` tag. Its release branches pin only one whose commit a released `vX.Y.Z`
-contains (`git merge-base --is-ancestor lib-vA.B.C vX.Y.Z`), which its CI checks: an app ships only node code a
-release tested. When a release changes the library, its commit gets a `lib-v*` tag too. A ruleset keeps `lib-v*`
-tags from being moved or deleted. The `vX.Y.Z-dev.<n>` dev tags this replaces stay as history.
+**Pins** (decided 2026-12-17, Hongwei): a consumer pins `lib-v*` tags, on `main` and on its release branches alike. A
+library tag is the library's release: cut on a `main` whose checks passed, semver on its API. On a release branch a
+pp-node or pp-ledger pin is a library tag (`TAG lib-vX.Y.Z`), never a candidate, a dev tag, a branch or a commit;
+`scripts/check/check_release_pins.sh` checks that here for the pp-ledger pin, and a consumer's copy of it for its own
+pins. A product release (`vX.Y.Z`) is about the network and its operators; a consumer's own candidates test what it
+ships. When a release changes the library, its commit gets a `lib-v*` tag too. A ruleset keeps `lib-v*` tags from
+being moved or deleted. The `vX.Y.Z-dev.<n>` dev tags this replaces stay as history.
 
 ## Release candidate → release
 
