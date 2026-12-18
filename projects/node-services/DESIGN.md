@@ -47,7 +47,7 @@ node-services [NS014](https://github.com/people-post/pp-specs/blob/main/programs
 | DHT, directory | Find | Find·public | core | 1 | built |
 | Ledger role (ledger relay or miner) | Value | Attest·public | core, off unless asked | — | built (pp-ledger platform-integration) |
 | Mailbox | Reach | Move·pair/group·deferred, with wake | plus | 1 | being built ([node-relay](../node-relay/)) |
-| Files | Keep | Move·deferred | plus | 1 | designed ([NR010](../node-relay/DECISIONS.md#nr010--messages-carry-no-files-files-are-a-relay-service-of-their-own)) |
+| Files | Reach | Move·pair/group·deferred | plus | 1 | designing ([relay-files](../relay-files/DESIGN.md), RF001; NR010) |
 | Personal store (account lockers included) | Keep | Keep·self | plus | 1 | new (SV006) |
 | Community sequencer | Host | Attest·group (ordering, membership), anchored | plus | 1 | new (SV005) |
 | Shared group state and files | Keep | Keep·group | plus | 3 | new |
