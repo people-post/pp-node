@@ -107,8 +107,9 @@ proposes how it reports them (in `offers`).
 
 The mailbox carries messages only, each within the sealed payload's 128 KiB; files travel apart, as today: directly
 between devices (`/pp/blob/1.0.0`) or through a relay's file store, with the message carrying a reference. The mailbox's
-limits count messages only, and `all` multiplies messages, not files. On node relays a `files` service, with limits of
-its own, comes after the mailbox ([relay-files](../relay-files/DESIGN.md), being designed). Until then an attachment's link names the sender's relay: a recipient who cannot reach
+limits count messages only, and `all` multiplies messages, not files. On node relays the store, with limits of
+its own, comes after the mailbox ([store](../store/DESIGN.md), being designed: blobs held by accounts, attachments
+first). Until then an attachment's link names the sender's relay: a recipient who cannot reach
 it fetches from the sender's devices when they are online.
 
 ### 8. Who may register: invites, owners and offers (NR008, NR011)

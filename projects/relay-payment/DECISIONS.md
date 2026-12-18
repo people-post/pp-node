@@ -102,14 +102,14 @@ then an account is not admitted, which costs it a wait of one read, never a cred
 **Date:** 2026-12-18  
 **Status:** Proposed  
 **Decision:** `offers` answers, beside the offers, `payment_networks` (the ledger networks the relay can read) and
-`limits` (the mailbox's and, while files are on, the files' limits it enforces now, from its settings). The node-wide
-budgets and the disk reserve are not reported. `limits.files` uses `file-list` usage's key names and units, and no
-offer promises it.  
+`limits` (the mailbox's and, while the store is on, the store's limits it enforces now, from its settings). The
+node-wide budgets and the disk reserve are not reported. `limits.store` uses `store-list` usage's key names and
+units, and no offer promises it.  
 **Rationale:** The relay enforces the limits, so it is their source; an owner's app builds an offer from them and a
 friend's app shows them, before registering. `offers` is already unsigned and read first; additive keys break no
 reader. This is how NR007's "the relay reports its limits" gets built.  
 **Alternatives rejected:** `relay-identity` (the certificate's answer; limits change with settings, the certificate
-doesn't); `file-list` only (needs registration, and holds no mailbox limits).
+doesn't); `store-list` only (needs registration, and holds no mailbox limits).
 
 ## RP010 — `offer-set` refuses an offer that promises more than the relay enforces
 

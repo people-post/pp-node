@@ -173,7 +173,7 @@ account's paid time, its quotes and what was counted); changing the offer stays 
 
 ## 6. What the relay says, and what an offer may promise (proposed)
 
-*Proposed with relay-files (RP009–RP011); nothing built.* Three things the first cut left out, so an owner's app
+*Proposed with the store (RP009–RP011); nothing built.* Three things the first cut left out, so an owner's app
 builds an offer from what the relay really does, and a friend's app shows what it really gets.
 
 **The `offers` answer reports the relay** ([RP009](DECISIONS.md#rp009--the-offers-answer-reports-what-the-relay-takes-and-enforces)).
@@ -184,17 +184,19 @@ It is unsigned and open to anyone, before registering, so an invitee sees it too
 { "schema_version": 1, "offers": [ … ],
   "payment_networks": [ "pp-devnet" ],
   "limits": { "mailbox": { "retention_days": 7, "max_records": 1000, "max_bytes": 16777216 },
-              "files":   { "max_file_bytes": 67108864, "quota_bytes": 268435456, "keep_s": 604800,
-                           "max_downloads": 10, "max_pending": 4 } } }
+              "store":   { "quota_bytes": 268435456, "max_blob_bytes": 268435456, "max_hold_s": 0,
+                           "max_pending": 4, "pending_s": 86400, "read_bytes_per_day": 4294967296,
+                           "grace_s": 2592000, "anyone_by": "nobody" } } }
 ```
 
 - `payment_networks`: the ledger networks the relay can read (a card or the settings, RP003), the ones a priced offer
   may name. `[]` when none. The network's id only: the card's genesis and nodes stay the relay's.
-- `limits`: what the relay enforces now, from its settings (`node.mailbox.*`, `node.files.*`); `files` only while
-  files are on. The node-wide budgets and the disk reserve are the operator's and not reported (as in `file-list`).
-- `limits.files` uses the key names and units of `file-list`'s `usage` (relay-files), so one reader serves both;
-  `usage` keeps them beside the account's own use. An offer doesn't promise the files limits: its signed bytes hold
-  the mailbox's three only.
+- `limits`: what the relay enforces now, from its settings (`node.mailbox.*`, `node.store.*`); `store` only while
+  the store is on, with the values in force (a setting's 0 for "the quota" reported as the quota). The node-wide
+  budgets, the disk reserve and the strangers' caps are the operator's and not reported (as in `store-list`).
+- `limits.store` uses the key names and units of `store-list`'s `usage` ([store](../store/DESIGN.md)), so one reader
+  serves both; `usage` keeps them beside the account's own use. An offer doesn't promise the store's limits: its
+  signed bytes hold the mailbox's three only.
 
 **`offer-set` checks what the offer promises** ([RP010](DECISIONS.md#rp010--offer-set-refuses-an-offer-that-promises-more-than-the-relay-enforces)).
 The app copies `limits.mailbox` into the offer's `limits`; the relay refuses an offer that promises more than it
