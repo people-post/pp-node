@@ -186,7 +186,7 @@ An account's **standing** is one of three, from the relay role:
 | `node.store.max_pending` | 4 | 1–100 | Pending holds per account |
 | `node.store.pending_hours` | 24 | 1–168 | How long a pending blob may go without a chunk landing |
 | `node.store.read_bytes_per_day` | 4 GiB | 0–1 PiB | What one account may read in a day (UTC); 0: no limit; the owner has none |
-| `node.store.grace_days` | 30 | 0–365 | Grace after an account's standing ends |
+| `relay.grace_days` | 30 | 0–365 | Grace after an account's standing ends, and the shortest end notice (§ 9). The relay's, set whether or not the store is on |
 | `node.store.anyone_by` | `nobody` | `nobody`, `owner`, `accounts` | Who may hold with `read: anyone` |
 | `node.store.public_read_bytes_per_day` | 2 GiB | 0–1 PiB | What strangers may read in a day, all together |
 | `node.store.public_peer_read_bytes_per_day` | 256 MiB | 0–1 PiB | What one stranger (one PeerId) may read in a day |
@@ -271,7 +271,8 @@ A provider that stops says when, signed, before it does; apps warn their people 
 - **Set** by the owner's app with `end-set` (unsigned call carrying the self-signed record, as `offer-set`): the same
   checks as an offer (the owner's key held, the signature, this relay and its owner, `issued_at` at most 5 minutes ahead
   and later than the held notice's), and `ends_at` 0 or at least `grace_s` after `issued_at`, so every account gets at
-  least its grace to move.
+  least its grace to move. `grace_s` is the relay's (`relay.grace_days`) whether or not the store is on: one number for
+  the grace and the shortest notice, reported as `limits.grace_s` in `offers` and as `usage.grace_s`.
 - **Served** to anyone in `offers`' answer (`end`, the record), to accounts in `usage.ends_at`, and on the status page.
 - **What changes at the node:** nothing is cut early. Holds keep their `until`; reads and releases go on until
   `ends_at`. A sudden loss (a disk, a house fire) is covered by the app, not the node: a kept blob on two providers,

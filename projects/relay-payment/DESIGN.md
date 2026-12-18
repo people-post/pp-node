@@ -183,14 +183,18 @@ It is unsigned and open to anyone, before registering, so an invitee sees it too
 ```json
 { "schema_version": 1, "offers": [ … ],
   "payment_networks": [ "pp-devnet" ],
-  "limits": { "mailbox": { "retention_days": 7, "max_records": 1000, "max_bytes": 16777216 },
+  "limits": { "grace_s": 2592000,
+              "mailbox": { "retention_days": 7, "max_records": 1000, "max_bytes": 16777216 },
               "store":   { "quota_bytes": 268435456, "max_blob_bytes": 268435456, "max_hold_s": 0,
                            "max_pending": 4, "pending_s": 86400, "read_bytes_per_day": 4294967296,
-                           "grace_s": 2592000, "anyone_by": "nobody" } } }
+                           "anyone_by": "nobody" } } }
 ```
 
 - `payment_networks`: the ledger networks the relay can read (a card or the settings, RP003), the ones a priced offer
   may name. `[]` when none. The network's id only: the card's genesis and nodes stay the relay's.
+- `limits.grace_s`: the relay's grace period (`relay.grace_days`), at the top so a relay with the store off reports
+  it too: the grace after an account's standing ends and the shortest end notice ([store](../store/DESIGN.md) § 9).
+  `store-list`'s `usage.grace_s` is the same number.
 - `limits`: what the relay enforces now, from its settings (`node.mailbox.*`, `node.store.*`); `store` only while
   the store is on, with the values in force (a setting's 0 for "the quota" reported as the quota). The node-wide
   budgets, the disk reserve and the strangers' caps are the operator's and not reported (as in `store-list`).

@@ -102,9 +102,9 @@ then an account is not admitted, which costs it a wait of one read, never a cred
 **Date:** 2026-12-18  
 **Status:** Proposed  
 **Decision:** `offers` answers, beside the offers, `payment_networks` (the ledger networks the relay can read) and
-`limits` (the mailbox's and, while the store is on, the store's limits it enforces now, from its settings). The
-node-wide budgets and the disk reserve are not reported. `limits.store` uses `store-list` usage's key names and
-units, and no offer promises it.  
+`limits` (`grace_s`, the relay's grace and shortest end notice; the mailbox's; and, while the store is on, the store's
+limits it enforces now, from its settings). The node-wide budgets and the disk reserve are not reported. `limits.store`
+uses `store-list` usage's key names and units, and no offer promises it.  
 **Rationale:** The relay enforces the limits, so it is their source; an owner's app builds an offer from them and a
 friend's app shows them, before registering. `offers` is already unsigned and read first; additive keys break no
 reader. This is how NR007's "the relay reports its limits" gets built.  

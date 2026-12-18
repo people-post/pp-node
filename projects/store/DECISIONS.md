@@ -135,7 +135,7 @@ blobs that aren't public.
 **Date:** 2026-12-18  
 **Status:** Proposed  
 **Decision:** An account is **active** (registered and, on a priced relay, with paid time or admission), **in grace**
-(`grace_days`, 30 by default, from when it stopped being active: paid time ended, receipts lapsed, revoked), or
+(`relay.grace_days`, 30 by default, from when it stopped being active: paid time ended, receipts lapsed, revoked), or
 **gone**. Active accounts add (hold, extend, put); accounts in grace only get, release, list and shorten (no wider read
 rule), and their pending holds end when grace starts; when grace ends, their holds end. An account registered under an
 admission whose payment never became final gets no grace. The owner's revoke with `delete_mail` 1 (its bytes unchanged),
@@ -220,10 +220,12 @@ SQLite (large rows, a database that only grows).
 **Status:** Proposed  
 **Decision:** A relay-end record (`end_version` 1, signed by the provider's key; `provider`, `relay_id`, `issued_at`,
 `ends_at`, 0 to withdraw, `ext_b64?`) is set by `end-set` with an offer's checks, plus `ends_at` 0 or at least
-`grace_days` after `issued_at`. It is served in `offers`' answer (`end`), in `usage.ends_at`, and on the status page.
-The node cuts nothing early. It covers the whole relay. The record's bytes are pp-specs' (`NODE_RELAY_RECORDS.md`).  
+`relay.grace_days` after `issued_at` (the relay's setting, whether or not the store is on). It is served in `offers`'
+answer (`end`), in `usage.ends_at`, and on the status page. The node cuts nothing early. It covers the whole relay. The
+record's bytes are pp-specs' (`NODE_RELAY_RECORDS.md`).  
 **Rationale:** A Keep service states what happens when it stops (SV006): a signed date apps can show and act on, at
-least a grace ahead, so people move what they keep. A sudden loss is the app's to cover (two providers and audits).
-In `offers`, so anyone sees it before registering.  
+least a grace ahead, so people move what they keep. One number for the grace and the shortest notice, so a relay with
+the store off still has one, and `offers` reports it (`limits.grace_s`). A sudden loss is the app's to cover (two
+providers and audits). In `offers`, so anyone sees it before registering.  
 **Alternatives rejected:** an unsigned flag (anyone on the path could fake an end); a notice per service (a relay
 that stops stops all of them); no minimum notice (a notice that comes too late to act on).
