@@ -140,7 +140,7 @@ the HTTPS relay keeps its part plan behind it. What the message carries is the c
   `INVALID_BYTE_LENGTH`, `UPLOAD_INCOMPLETE` as theirs. Two codes are new: `bad_offset` (400, with
   `received_bytes`), and `files_unavailable` (503) with a reason: `full` (past the node's budget, or too little disk
   above the reserve: the app falls back at once), `disk` (a write failed mid-upload; that upload ends), `relayed`
-  (§ 6), `off`. `usage.why_not` names the same reasons.
+  (§ 6), `off`. `usage.why_not` names `relayed`, `full` or `off`; `disk` is one upload's failure, not a state.
 - `file-list`'s `usage` reports the limits to the account; nothing is added to `relay-identity`.
 
 ## 6. Reach: by the link a call arrives on
