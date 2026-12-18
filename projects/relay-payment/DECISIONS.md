@@ -36,10 +36,10 @@ directory (a network read for a local call).
 **Status:** Accepted (Hongwei, 2026-12-17)  
 **Decision:** The relay learns a ledger network from its network card (pp-ledger's `pp-ledger-network-card` v1: the
 `networkId`, the genesis hash, nodes to ask), read with pp-ledger's library. Sources, in order: the settings
-`relay.payment_ledger` (a node's multiaddr with its PeerId) and `relay.payment_genesis` (hex), for an operator with a
-shell; then the cards in the node's networks folder, put there by a package or an operator. A public network's card
-ships with the pp-node release that targets it; a development network's card is a file for our own runs and is never
-put in a public repository. The watcher reads the card's nodes with pp-ledger's client over this node's own Amp (a
+`node.relay.payment_ledger` (a node's multiaddr with its PeerId) and `node.relay.payment_genesis` (hex), for an operator
+with a shell; then the cards in the node's networks folder, put there by a package or an operator. A public network's
+card ships with the pp-node release that targets it; a development network's card is a file for our own runs and is
+never put in a public repository. The watcher reads the card's nodes with pp-ledger's client over this node's own Amp (a
 hosted runtime on the mesh, as the ledger role runs). With no card and no setting for a network, the relay makes no
 quote for it (`payment_unavailable`), and `offer-set` refuses a priced offer whose `pay_to` names it
 (`payment_unavailable`); a node only out of reach does not refuse the offer.  
@@ -100,7 +100,7 @@ then an account is not admitted, which costs it a wait of one read, never a cred
 ## RP009 — The `offers` answer reports what the relay takes and enforces
 
 **Date:** 2026-12-18  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-18)  
 **Decision:** `offers` answers, beside the offers, `payment_networks` (the ledger networks the relay can read) and
 `limits` (`grace_s`, the relay's grace and shortest end notice; the mailbox's; and, while the store is on, the store's
 limits it enforces now, from its settings). The node-wide budgets and the disk reserve are not reported. `limits.store`
@@ -114,7 +114,7 @@ doesn't); `store-list` only (needs registration, and holds no mailbox limits).
 ## RP010 — `offer-set` refuses an offer that promises more than the relay enforces
 
 **Date:** 2026-12-18  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-18)  
 **Decision:** An offer whose `limits` (`retention_days`, `max_records`, `max_bytes`) exceed the relay's settings is
 refused `invalid_request`, with the relay's limits in `body.limits`. Less than the relay enforces is allowed.  
 **Rationale:** An offer is what a friend is promised; a relay must not sign up to more than it does. Checked before
@@ -125,7 +125,7 @@ difference (an owner may promise less than a generous setting).
 ## RP011 — `offer-set` reads the `pay_to` account before taking a price
 
 **Date:** 2026-12-18  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-18)  
 **Decision:** A priced offer is taken only after the relay has read that its `pay_to` account exists on the offer's
 network. An account that doesn't exist is refused `payment_unavailable` (`no_account`); no ledger node answering is
 refused too (`ledger_unreachable`). Every `payment_unavailable` gains `body.reason`.  

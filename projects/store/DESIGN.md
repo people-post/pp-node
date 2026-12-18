@@ -1,6 +1,6 @@
 # The store on a node relay — design
 
-**Status:** Proposed (ST001–ST016, [DECISIONS.md](DECISIONS.md)); design only, nothing is built before it is accepted
+**Status:** Accepted (ST001–ST016, [DECISIONS.md](DECISIONS.md), Hongwei 2026-12-18); nothing built yet
 ([CURRENT_STATE.md](CURRENT_STATE.md)), order in [PHASES.md](PHASES.md).  
 **Date:** 2026-12-18  
 **Builds on:** [node-relay](../node-relay/DECISIONS.md) NR010 (files are a relay service of their own), NR007 (every
@@ -53,8 +53,9 @@ stops the endpoint before the mesh. They ask the relay role one thing through a 
 
 ## 3. The id
 
-([ST003](DECISIONS.md#st003--a-blob-is-named-by-a-tree-hash-of-its-bytes-in-1-mib-chunks); the bytes are pp-specs',
-proposed there, with vectors; the crypto library's owner confirms them.)
+([ST003](DECISIONS.md#st003--a-blob-is-named-by-a-tree-hash-of-its-bytes-in-1-mib-chunks); the bytes are pp-specs'
+(`contracts/relay/STORE.md` § The blob id), confirmed by the crypto library's owner; the vectors come from the first
+implementation.)
 
 ```
 chunk i  = bytes [i·2^20, min((i+1)·2^20, byte_length)),   n = ceil(byte_length / 2^20) ≥ 1
@@ -186,7 +187,7 @@ An account's **standing** is one of three, from the relay role:
 | `node.store.max_pending` | 4 | 1–100 | Pending holds per account |
 | `node.store.pending_hours` | 24 | 1–168 | How long a pending blob may go without a chunk landing |
 | `node.store.read_bytes_per_day` | 4 GiB | 0–1 PiB | What one account may read in a day (UTC); 0: no limit; the owner has none |
-| `relay.grace_days` | 30 | 0–365 | Grace after an account's standing ends, and the shortest end notice (§ 9). The relay's, set whether or not the store is on |
+| `node.relay.grace_days` | 30 | 0–365 | Grace after an account's standing ends, and the shortest end notice (§ 9). The relay's, set whether or not the store is on |
 | `node.store.anyone_by` | `nobody` | `nobody`, `owner`, `accounts` | Who may hold with `read: anyone` |
 | `node.store.public_read_bytes_per_day` | 2 GiB | 0–1 PiB | What strangers may read in a day, all together |
 | `node.store.public_peer_read_bytes_per_day` | 256 MiB | 0–1 PiB | What one stranger (one PeerId) may read in a day |
@@ -271,8 +272,8 @@ A provider that stops says when, signed, before it does; apps warn their people 
 - **Set** by the owner's app with `end-set` (unsigned call carrying the self-signed record, as `offer-set`): the same
   checks as an offer (the owner's key held, the signature, this relay and its owner, `issued_at` at most 5 minutes ahead
   and later than the held notice's), and `ends_at` 0 or at least `grace_s` after `issued_at`, so every account gets at
-  least its grace to move. `grace_s` is the relay's (`relay.grace_days`) whether or not the store is on: one number for
-  the grace and the shortest notice, reported as `limits.grace_s` in `offers` and as `usage.grace_s`.
+  least its grace to move. `grace_s` is the relay's (`node.relay.grace_days`) whether or not the store is on: one number
+  for the grace and the shortest notice, reported as `limits.grace_s` in `offers` and as `usage.grace_s`.
 - **Served** to anyone in `offers`' answer (`end`, the record), to accounts in `usage.ends_at`, and on the status page.
 - **What changes at the node:** nothing is cut early. Holds keep their `until`; reads and releases go on until
   `ends_at`. A sudden loss (a disk, a house fire) is covered by the app, not the node: a kept blob on two providers,

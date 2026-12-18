@@ -1,14 +1,13 @@
-# The store on a node relay — current state
+**2026-12-18:** design accepted (ST001–ST016, and relay-payment RP009–RP011; Hongwei); nothing built. Hongwei set
+files as the first loop's next phase, then the same day settled that files and storage are one store service, some
+data permanent and some with expiry, decentralized, not knowing the use. This design replaces an earlier draft,
+relay-files (RF001–RF012); DESIGN § 10 says what falls away. It joins the first walk (fl5) only if it is ready first;
+the walk doesn't wait for it.
 
-**2026-12-18:** design in draft (ST001–ST016 proposed); nothing built. Hongwei set files as the first loop's next
-phase, then the same day settled that files and storage are one store service, some data permanent and some with
-expiry, decentralized, not knowing the use. This design replaces relay-files (RF001–RF012); DESIGN § 10 says what
-falls away. It joins the first walk (fl5) only if it is ready first; the walk doesn't wait for it.
-
-- The contract is written in pp-specs `contracts/relay/` (the store's calls, the id rule and its vectors, the end
-  notice) with this design; the design follows it where they differ.
-- Waits for: Hongwei's acceptance of the whole (this design, the contract, the app's reference version), and the id
-  rule's confirmation by the crypto library's owner.
+- The contract is pp-specs `contracts/relay/STORE.md` (the calls, the id rule, the refusals) and
+  `NODE_RELAY_RECORDS.md` (the end notice, `delete_mail` on a store, `limits`), accepted the same day.
+- Waits for the work below it (PHASES): the crypto library's streaming SHA-256, core's tree code and client calls,
+  pp-specs' vectors. Step 1 needs none of it and starts with the rest when the cross-repo order says so.
 - A message changes only between updated apps: a new attachment reference version carries the blob id.
 
 What exists that it builds on:

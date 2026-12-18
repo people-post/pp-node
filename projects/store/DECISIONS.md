@@ -1,14 +1,14 @@
 # The store on a node relay — decisions
 
 Rationale for [DESIGN.md](DESIGN.md). An entry is **Accepted** when Hongwei agreed it, **Proposed** while it waits for
-him. What the relay answers is pp-specs' (`contracts/relay/`); these are how pp-node holds it. The model (one store,
-blobs, holders, a read rule, grace, an end notice) is Hongwei's, 2026-12-18; the entries are its shapes on pp-node.
-They replace an earlier draft, relay-files (RF001–RF012, in this design's history; DESIGN § 10).
+him; all were accepted 2026-12-18. What the relay answers is pp-specs' (`contracts/relay/`); these are how pp-node holds
+it. The model (one store, blobs, holders, a read rule, grace, an end notice) is Hongwei's, 2026-12-18; the entries are
+its shapes on pp-node. They replace an earlier draft, relay-files (RF001–RF012, in this design's history; DESIGN § 10).
 
 ## ST001 — One store service, of type Keep
 
 **Date:** 2026-12-18  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-18)  
 **Decision:** The node relay serves one store: blobs held by accounts, some until a time, some until released. It
 doesn't know what a blob is for. Its type is Keep; its cell Keep·self/pair/group/public by the read rule. Messaging
 (attachments held for days) is its first use; personal storage and public posts are later uses of the same calls.
@@ -23,7 +23,7 @@ separate stores per use (the same bytes, three sets of rules).
 ## ST002 — The node stores blobs, immutable opaque bytes
 
 **Date:** 2026-12-18  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-18)  
 **Decision:** A blob is bytes that never change, named by their hash. The node never knows or asks whether they are
 sealed. Names, folders, versions and keys are an app's records that point at blobs.  
 **Rationale:** Immutable bytes named by content can be checked by anyone, copied between providers unchanged, held by
@@ -34,7 +34,7 @@ names); mutable blobs (no checkable id; every copy a question).
 ## ST003 — A blob is named by a tree hash of its bytes in 1 MiB chunks
 
 **Date:** 2026-12-18  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-18)  
 **Decision:** leaf = SHA-256(00 ‖ chunk), inner = SHA-256(01 ‖ left ‖ right), the tree's shape as RFC 6962, id = 01 ‖
 SHA-256(02 ‖ u64 big-endian byte_length ‖ root), 33 bytes, as text `blob:` and base64url without padding. Chunks are 1
 MiB, the last shorter. A chunk's proof is its RFC 6962 audit path. The first byte names the scheme. An empty blob has an
@@ -51,7 +51,7 @@ the crypto library yet and less common in other stacks; a later scheme byte can 
 ## ST004 — Accounts hold blobs; a blob lives while anyone holds it
 
 **Date:** 2026-12-18  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-18)  
 **Decision:** An account holds a blob with `until` (a time, or 0: until released) against its quota. A blob with no
 hold is deleted. A hold of a blob the node has whole needs no upload. Each holder is charged the blob's full length;
 the node's budget counts it once.  
@@ -64,7 +64,7 @@ holders (a quota that moves when strangers come and go, and a side channel on wh
 ## ST005 — A read rule per hold: the relay's accounts, or anyone
 
 **Date:** 2026-12-18  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-18)  
 **Decision:** A hold says `read`: `accounts` (any account in standing on this relay may read the blob; the default) or
 `anyone` (any peer, unsigned). A blob is public while one of its live holds says `anyone`. The node setting
 `anyone_by` says who may hold with `anyone`: `nobody` (default), `owner`, `accounts`.  
@@ -78,7 +78,7 @@ holders (a friend would have to hold every attachment it fetches).
 ## ST006 — Duties come with `anyone` holds
 
 **Date:** 2026-12-18  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-18)  
 **Decision:** For public blobs: `store-report` lets anyone report one (bounded per peer per day); the operator may
 withhold one (reads and new holds answer `blob_withheld`, holders see `state: withheld`; the bytes may be deleted too,
 the answer stays `blob_withheld`); strangers' reads are capped per peer and all together per day. Blobs that aren't
@@ -92,7 +92,7 @@ operator could only purge whole accounts, or shut the store).
 ## ST007 — Control calls on the relay protocol, bytes on a Bulk protocol of their own
 
 **Date:** 2026-12-18  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-18)  
 **Decision:** `store-hold`, `store-release`, `store-list` and `store-report` are relay protocol calls
 (`/pp/rpc/relay/1.0.0`). The bytes go on `/pp/relay-store/1.0.0`, Amp class Bulk, one held channel per transfer,
 framed by Amp's message boundaries (a JSON head message, then a message of bytes).  
@@ -104,7 +104,7 @@ per chunk against the per-peer open budget).
 ## ST008 — Put by chunk number, each chunk with its proof, checked as it lands
 
 **Date:** 2026-12-18  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-18)  
 **Decision:** A `put` open names the blob (the account must hold it) and is answered `need`, the chunk ranges
 missing. Each chunk comes as `{ chunk, proof }` and its bytes; the node checks it against the id, writes it at its
 place, syncs it (and the tree and the record of what it has), then answers `need_count`. A bad chunk is refused
@@ -120,7 +120,7 @@ since chunks are checked alone); a completing call (one more round trip that say
 ## ST009 — Get by chunk number, each answer with its proof
 
 **Date:** 2026-12-18  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-18)  
 **Decision:** A `get` open (signed by an account, or unsigned for a public blob) is answered the length and chunk count;
 each request `{ chunk }` is answered `{ chunk, proof }` and the bytes, at most 4 unanswered. `blob_not_found` is one
 answer for unknown, pending, released, expired, and accounts-only to a stranger.  
@@ -133,13 +133,13 @@ blobs that aren't public.
 ## ST010 — Registration and paid time gate adding; a grace period after standing ends
 
 **Date:** 2026-12-18  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-18)  
 **Decision:** An account is **active** (registered and, on a priced relay, with paid time or admission), **in grace**
-(`relay.grace_days`, 30 by default, from when it stopped being active: paid time ended, receipts lapsed, revoked), or
-**gone**. Active accounts add (hold, extend, put); accounts in grace only get, release, list and shorten (no wider read
-rule), and their pending holds end when grace starts; when grace ends, their holds end. An account registered under an
-admission whose payment never became final gets no grace. The owner's revoke with `delete_mail` 1 (its bytes unchanged),
-or the operator, purges: the holds end at once.  
+(`node.relay.grace_days`, 30 by default, from when it stopped being active: paid time ended, receipts lapsed, revoked),
+or **gone**. Active accounts add (hold, extend, put); accounts in grace only get, release, list and shorten (no wider
+read rule), and their pending holds end when grace starts; when grace ends, their holds end. An account registered under
+an admission whose payment never became final gets no grace. The owner's revoke with `delete_mail` 1 (its bytes
+unchanged), or the operator, purges: the holds end at once.  
 **Rationale:** A store people keep things in can't drop them the day a payment or a receipt lapses; grace gives time
 to pay again or move, as mail providers do. Admission without a final payment paid nothing, so grace there would be
 free storage for a failed payment. Purge stays for abuse.  
@@ -150,7 +150,7 @@ files with no warning).
 ## ST011 — One quota for all holds, a read allowance per day, a reservation at hold
 
 **Date:** 2026-12-18  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-18)  
 **Decision:** Every limit is a setting (DESIGN § 6): one quota per account for all holds (the owner's apart), one blob's
 size (0: the quota; the only size limit), the node's budget and a disk reserve, the longest hold (0: none), pending
 holds and their time without progress, a read allowance per account per day, the grace, who may make public holds, the
@@ -167,7 +167,7 @@ know the use); checking space per chunk only (an upload refused halfway).
 ## ST012 — Bytes move only on direct or punched links
 
 **Date:** 2026-12-18  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-18)  
 **Decision:** A pending `store-hold`, `put` and `get` are served on a Direct or Punched link, and answered
 `store_unavailable` reason `relayed` on a Carrier link (Amp's `SnapshotOf(link)`, in the handler). The other calls
 are taken on any link. `usage.serving` describes the asker's link.  
@@ -179,7 +179,7 @@ protocols use Bulk, and the mesh needn't know about the store).
 ## ST013 — `store-list` says whether everyone can dial the node, as a hint
 
 **Date:** 2026-12-18  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-18)  
 **Decision:** `usage` carries `reach` (`direct`, `punch_only` or `unknown`, read as `punch_only`) and
 `reach_checked_at` (Unix ms), from the node's reachability verdict and the time of the climb that made it.  
 **Rationale:** A sender puts a blob on the node alone only where every reader can get it there. The node can say what
@@ -190,7 +190,7 @@ judge the hint's age).
 ## ST014 — The node checks its own bytes, and holders repair them
 
 **Date:** 2026-12-18  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-18)  
 **Decision:** The node checks every chunk against the tree before serving it, and a scrubber reads every complete
 blob back against its id within `scrub_days`, paced. A chunk that fails is marked missing: the blob is `damaged` to
 its holders, a get of that chunk answers `blob_damaged`, other chunks are served, and any holder repairs it with `put`.
@@ -204,7 +204,7 @@ Checking on read costs a few ms per MiB on a Pi.
 ## ST015 — A capability and a store of its own
 
 **Date:** 2026-12-18  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-18)  
 **Decision:** The store is a capability of its own (node-services SV007): `node.store.*` in the config,
 `<profile dir>/store/` on disk (`store.db` for blobs, holds, standing, reads and withheld blobs; `blobs/` for each
 blob's bytes and tree, readable only by the node's user). It asks the relay role only for an account's standing. It
@@ -217,12 +217,12 @@ SQLite (large rows, a database that only grows).
 ## ST016 — A provider that stops signs an end notice
 
 **Date:** 2026-12-18  
-**Status:** Proposed  
+**Status:** Accepted (Hongwei, 2026-12-18)  
 **Decision:** A relay-end record (`end_version` 1, signed by the provider's key; `provider`, `relay_id`, `issued_at`,
 `ends_at`, 0 to withdraw, `ext_b64?`) is set by `end-set` with an offer's checks, plus `ends_at` 0 or at least
-`relay.grace_days` after `issued_at` (the relay's setting, whether or not the store is on). It is served in `offers`'
-answer (`end`), in `usage.ends_at`, and on the status page. The node cuts nothing early. It covers the whole relay. The
-record's bytes are pp-specs' (`NODE_RELAY_RECORDS.md`).  
+`node.relay.grace_days` after `issued_at` (the relay's setting, whether or not the store is on). It is served in
+`offers`' answer (`end`), in `usage.ends_at`, and on the status page. The node cuts nothing early. It covers the whole
+relay. The record's bytes are pp-specs' (`NODE_RELAY_RECORDS.md`).  
 **Rationale:** A Keep service states what happens when it stops (SV006): a signed date apps can show and act on, at
 least a grace ahead, so people move what they keep. One number for the grace and the shortest notice, so a relay with
 the store off still has one, and `offers` reports it (`limits.grace_s`). A sudden loss is the app's to cover (two

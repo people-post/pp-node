@@ -1,7 +1,7 @@
 # Paying a relay — design
 
-**Status:** Accepted (RP001–RP003, RP005–RP008, [DECISIONS.md](DECISIONS.md), Hongwei 2026-12-17; RP004 withdrawn);
-built ([CURRENT_STATE.md](CURRENT_STATE.md)), order in [PHASES.md](PHASES.md).  
+**Status:** Accepted (RP001–RP003, RP005–RP008, [DECISIONS.md](DECISIONS.md), Hongwei 2026-12-17; RP009–RP011,
+2026-12-18; RP004 withdrawn); RP001–RP008 built ([CURRENT_STATE.md](CURRENT_STATE.md)), order in [PHASES.md](PHASES.md).  
 **Date:** 2026-12-16  
 **Builds on:** pp-specs [contracts/relay/PAYMENT.md](https://github.com/people-post/pp-specs/blob/main/contracts/relay/PAYMENT.md)
 (first-loop FL002, FL011) and [NODE_RELAY_RECORDS.md § Offer](https://github.com/people-post/pp-specs/blob/main/contracts/relay/NODE_RELAY_RECORDS.md#offer);
@@ -78,7 +78,7 @@ pp-node-plus, the edition we ship with the relay, has the ledger too.
 
 - References are 16 bytes from the system's secure random source, written as the contract says (`pp-pay/1:` + 22
   base64url characters).
-- A quote lasts 24 hours by default (`relay.payment_quote_hours`, 1 to 168). Bounds: 4 kept references per account
+- A quote lasts 24 hours by default (`node.relay.payment_quote_hours`, 1 to 168). Bounds: 4 kept references per account
   (the contract's), 10,000 relay-wide (`busy` past either).
 - A quote records what it said (`network`, `pay_to`, `amount`, `periods`) and the `issued_at` of the offer it was made
   under, so "made under the offer now in force" is a comparison, and a quote keeps its terms after a new offer.
@@ -91,10 +91,11 @@ pp-node-plus, the edition we ship with the relay, has the ledger too.
   start; idle, it reads nothing.
 - **Ledger network:** the offer's `pay_to` network, learnt from its card (pp-ledger's `pp-ledger-network-card` v1:
   `networkId`, genesis hash, nodes), read with pp-ledger's library. Sources, in order: the settings
-  `relay.payment_network`, `relay.payment_ledger` and `relay.payment_genesis`, then the cards in `relay.payment_networks`
+  `node.relay.payment_network`, `node.relay.payment_ledger` and `node.relay.payment_genesis`, then the cards in
+  `node.relay.payment_networks`
   ([RP003](DECISIONS.md#rp003--the-ledger-network-comes-from-a-network-card-or-the-settings)). The watcher reads the
-  card's nodes with pp-ledger's client over this node's own Amp, as the ledger role does. Neither: the relay can't
-  take payment on that network.
+  card's nodes with pp-ledger's client over this node's own Amp, as the ledger role does. Neither: the relay can't take
+  payment on that network.
 - **No pin of its own:** the network's id and genesis are the card's. A page with another network or genesis stops
   the watcher until a person looks.
 - **The cursor** is per (network, `pay_to`). The quote call reads the ledger's `finalizedHeight + 1` before it makes
@@ -142,11 +143,11 @@ pp-node-plus, the edition we ship with the relay, has the ledger too.
 
 | Setting | Default | What |
 |---------|---------|------|
-| `relay.payment_network` | none | A ledger network's id; with the next two it stands for a card (all three or none), over the folder's card for it |
-| `relay.payment_ledger` | none | A node of it to read: a multiaddr with its PeerId |
-| `relay.payment_genesis` | none | Its genesis hash (64 hex digits) |
-| `relay.payment_networks` | `<profile dir>/networks` | The folder of network cards (`*.json`, one card each), put there by a package or an operator; two cards for one network that disagree on its genesis are both refused |
-| `relay.payment_quote_hours` | 24 | How long a quote lasts, 1 to 168 |
+| `node.relay.payment_network` | none | A ledger network's id; with the next two it stands for a card (all three or none), over the folder's card for it |
+| `node.relay.payment_ledger` | none | A node of it to read: a multiaddr with its PeerId |
+| `node.relay.payment_genesis` | none | Its genesis hash (64 hex digits) |
+| `node.relay.payment_networks` | `<profile dir>/networks` | The folder of network cards (`*.json`, one card each), put there by a package or an operator; two cards for one network that disagree on its genesis are both refused |
+| `node.relay.payment_quote_hours` | 24 | How long a quote lasts, 1 to 168 |
 
 Each has an environment variable (`PP_NODE_RELAY_PAYMENT_LEDGER`, …), as the relay's other settings. An operator reads
 the offer and the payments from the shell with `pp-node operator offers` and `pp-node operator payments` (the
@@ -171,10 +172,10 @@ account's paid time, its quotes and what was counted); changing the offer stays 
   credits, `register` is taken; without it, `payment_required`.
 - The node lab's N-RELAY-PAY: a real local ledger network (pp-ledger's smoke library), about an hour for finality.
 
-## 6. What the relay says, and what an offer may promise (proposed)
+## 6. What the relay says, and what an offer may promise
 
-*Proposed with the store (RP009–RP011); nothing built.* Three things the first cut left out, so an owner's app
-builds an offer from what the relay really does, and a friend's app shows what it really gets.
+*Accepted with the store (RP009–RP011, Hongwei 2026-12-18); nothing built yet.* Three things the first cut left out, so
+an owner's app builds an offer from what the relay really does, and a friend's app shows what it really gets.
 
 **The `offers` answer reports the relay** ([RP009](DECISIONS.md#rp009--the-offers-answer-reports-what-the-relay-takes-and-enforces)).
 It is unsigned and open to anyone, before registering, so an invitee sees it too. Two keys are added beside `offers`
@@ -192,7 +193,7 @@ It is unsigned and open to anyone, before registering, so an invitee sees it too
 
 - `payment_networks`: the ledger networks the relay can read (a card or the settings, RP003), the ones a priced offer
   may name. `[]` when none. The network's id only: the card's genesis and nodes stay the relay's.
-- `limits.grace_s`: the relay's grace period (`relay.grace_days`), at the top so a relay with the store off reports
+- `limits.grace_s`: the relay's grace period (`node.relay.grace_days`), at the top so a relay with the store off reports
   it too: the grace after an account's standing ends and the shortest end notice ([store](../store/DESIGN.md) § 9).
   `store-list`'s `usage.grace_s` is the same number.
 - `limits`: what the relay enforces now, from its settings (`node.mailbox.*`, `node.store.*`); `store` only while
