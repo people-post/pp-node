@@ -50,7 +50,8 @@ bytes in one message (a framing of our own where Amp's suffices).
 **Decision:** Over Amp the calls are `file-start`, `file-put`, `file-complete`, `file-get`, `file-delete` and
 `file-list`. `file-put` and `file-get` are each one signed open (new domains `relay-file-put` and `relay-file-get`),
 then chunks by offset (1 MiB, at most 4 unanswered, paced by the answers). The node appends, answers each chunk with
-`received_bytes` once it is written, and answers the open with it, which is where a resume starts. `file-status`, the
+`received_bytes` once it is written, and answers the open with it, which is where a resume starts. A new `file-put`
+open for a file replaces one still held. `file-status`, the
 part plan and the unsigned download stay HTTPS-only.  
 **Rationale:** The smallest set that serves a chat attachment, plus `file-list`, which the app's quota recovery uses
 and which reports the limits. One signature per transfer; the node holds no plan, only how many bytes it has written;
