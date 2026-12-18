@@ -11,6 +11,7 @@
 #include "app/StatusHttpProtocol.h"
 #include "app/NodeHomePage.h"
 #include "app/NodeKeptPin.h"
+#include "app/NodeOwnerStatus.h"
 #include "app/StatusHttpServer.h"
 #include "app/NodeThirdPartyNotices.h"
 
@@ -420,6 +421,31 @@ public:
 #endif
   }
 
+  /** What the services tell the owner's status (home-node HN006): accounts, messages held, payment. */
+  void FillOwnerStatus(pp::node::NodeOwnerStatus& status) const {
+#if defined(PP_NODE_HAS_RELAY)
+    status.in_use.accounts = relay_.CountRegistrations();
+    if (const auto payment = relay_.Payment()) {
+      pp::node::NodeOwnerStatus::Payment shown;
+      shown.price_minor = static_cast<int64_t>(payment->price_minor);
+      shown.currency = payment->currency;
+      shown.offer_network = payment->network;
+      for (const auto& network : payment->networks) {
+        shown.networks.push_back({network.id, network.available, network.reason});
+      }
+      status.payment = std::move(shown);
+    }
+#endif
+#if defined(PP_NODE_HAS_MAILBOX)
+    if (pp::node::mailbox::MailboxStore* store = mailbox_.Store()) {
+      if (const auto totals = store->TotalsNow()) {
+        status.in_use.messages_held = static_cast<int64_t>(totals->records);
+      }
+    }
+#endif
+    (void)status;
+  }
+
   /** Before the mesh stops. */
   void Stop() {
 #if defined(PP_NODE_HAS_MAILBOX)
@@ -476,11 +502,11 @@ void ShutdownNode(pp::node::NodeBootstrapResult& boot) {
  * (registration, heartbeat) — the mesh services keep running — and is logged as an ERROR, until it proves its
  * address again.
  */
-std::shared_ptr<pp::node::RelayPins> OpenNodeRelayPins(const pp::node::NodeBootstrapResult& boot) {
+std::shared_ptr<pp::node::RelayPins> OpenNodeRelayPins(const pp::node::NodeBootstrapResult& boot,
+                                                       std::shared_ptr<pp::node::NodeUpgradeNotice> notice) {
   auto pins = std::make_shared<pp::node::RelayPins>(boot.profile_data_dir);
   // A heartbeat or registration answered 426: one clear ERROR per relay, not a failure each period.
-  pins->SetOnUpgradeRequired(
-      [notice = std::make_shared<pp::node::NodeUpgradeNotice>()](const std::string& origin) { notice->Note(origin); });
+  pins->SetOnUpgradeRequired([notice = std::move(notice)](const std::string& origin) { notice->Note(origin); });
   const pp::node::ServiceEndpointConfig& registration = boot.config.registration;
   std::weak_ptr<pp::node::RelayPins> weak = pins;
   pins->SetOnChanged([weak](const std::string& origin) {
@@ -634,6 +660,58 @@ pp::node::NodeCompatFloor MakeNodeCompatFloor(const pp::node::NodeBootstrapResul
         .count();
   });
 }
+
+/**
+ * The owner's status (projects/home-node HN006) as the page and `/status` read it, on the status server's thread: the
+ * process's start and version, whether an update is due, the mesh's relayed calls, and what the services tell
+ * (FillOwnerStatus, once they run). Thread-safe.
+ */
+class OwnerStatusSource {
+public:
+  OwnerStatusSource(pp::node::NodeBootstrapResult* boot, std::shared_ptr<pp::node::NodeUpgradeNotice> notice)
+      : boot_(boot), notice_(std::move(notice)), started_at_ms_(NowUnixMs()), relayed_today_(started_at_ms_) {}
+
+  /** What the running services add; set once they run (and again when they restart). */
+  void SetServices(std::function<void(pp::node::NodeOwnerStatus&)> fill) {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    fill_ = std::move(fill);
+  }
+
+  pp::node::NodeOwnerStatus Now() {
+    pp::node::NodeOwnerStatus status;
+    status.started_at_ms = started_at_ms_;
+    status.version = pp::node::AppVersionString();
+    status.update_due = notice_->Due();
+    std::function<void(pp::node::NodeOwnerStatus&)> fill;
+    {
+      const std::lock_guard<std::mutex> lock(mutex_);
+      if (boot_->mesh) { // the operator snapshot is read off the io lane, as the metrics read it
+        if (const auto media = boot_->mesh->OperatorSnapshot().media_relay) {
+          status.in_use.calls_now = static_cast<int64_t>(media->active_sessions);
+          status.in_use.relayed_bytes_today = relayed_today_.Today(media->bytes_relayed, NowUnixMs());
+        }
+      }
+      fill = fill_;
+    }
+    if (fill) { // outside the lock: it takes the services' own
+      fill(status);
+    }
+    return status;
+  }
+
+  static int64_t NowUnixMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
+        .count();
+  }
+
+private:
+  pp::node::NodeBootstrapResult* boot_;
+  std::shared_ptr<pp::node::NodeUpgradeNotice> notice_;
+  const int64_t started_at_ms_;
+  std::mutex mutex_;
+  pp::node::NodeDayCount relayed_today_;
+  std::function<void(pp::node::NodeOwnerStatus&)> fill_;
+};
 
 pp::node::StatusHttpSnapshot MakeSnapshot(pp::node::NodeBootstrapResult& boot) {
   pp::node::StatusHttpSnapshot snap;
@@ -948,7 +1026,14 @@ int main(int argc, char** argv) {
     return 0;
   }
 
-  const std::shared_ptr<pp::node::RelayPins> relay_pins = OpenNodeRelayPins(*boot);
+  const auto upgrade_notice = std::make_shared<pp::node::NodeUpgradeNotice>();
+  const std::shared_ptr<pp::node::RelayPins> relay_pins = OpenNodeRelayPins(*boot, upgrade_notice);
+  // The owner's status (home-node HN006), read by the page and `/status`; the services join it once they run.
+  const auto owner_status = std::make_shared<OwnerStatusSource>(&(*boot), upgrade_notice);
+  if (first_run) {
+    home_page.SetOwnerStatus(
+        [owner_status]() { return pp::node::OwnerStatusLines(owner_status->Now(), OwnerStatusSource::NowUnixMs()); });
+  }
   const std::shared_ptr<pp::node::IRelayAudience> relay_audience =
       relay_pins->AudienceFor(boot->config.registration.base_url);
   // Operator metrics for /metrics; goes before the mesh stops.
@@ -1011,7 +1096,13 @@ int main(int argc, char** argv) {
       };
     }
     if (auto started = status_http.Start(
-            *bind, std::move(auth), [boot_ptr]() { return MakeSnapshot(*boot_ptr); }, std::move(actions),
+            *bind, std::move(auth),
+            [boot_ptr, owner_status]() {
+              pp::node::StatusHttpSnapshot snap = MakeSnapshot(*boot_ptr);
+              snap.owner_status = owner_status->Now();
+              return snap;
+            },
+            std::move(actions),
             first_run ? pp::node::StatusHttpServer::PageFn(page) : pp::node::StatusHttpServer::PageFn{});
         !started) {
       root.error << "status HTTP failed: " << started.error().message;
@@ -1044,6 +1135,10 @@ int main(int argc, char** argv) {
     ShutdownNode(*boot);
     return 1;
   }
+  owner_status->SetServices([&](pp::node::NodeOwnerStatus& status) {
+    const std::lock_guard<std::mutex> lock(services_mu);
+    node_services.FillOwnerStatus(status);
+  });
   if (first_run) {
     home_page.SetClaim(
         [&]() {
@@ -1059,6 +1154,7 @@ int main(int argc, char** argv) {
   // The relay's node floor: below it, no registration and no heartbeat there (one ERROR); the mesh runs on.
   pp::node::NodeCompatFloor node_floor = MakeNodeCompatFloor(*boot, relay_pins);
   bool relay_calls_allowed = node_floor.RelayCallsAllowed();
+  upgrade_notice->SetBelowFloor(relay_calls_allowed ? std::string() : node_floor.Floor());
 
   // Publish/renew the mesh_node listing (mesh_publish): its addresses and its relays. A failed first publish is
   // retried with backoff below until the node is registered; a changed listing is published again (home-node hn5).
@@ -1118,6 +1214,7 @@ int main(int argc, char** argv) {
     const auto now = std::chrono::steady_clock::now();
     if (const bool allowed = node_floor.RelayCallsAllowed(); allowed != relay_calls_allowed) {
       relay_calls_allowed = allowed;
+      upgrade_notice->SetBelowFloor(allowed ? std::string() : node_floor.Floor());
       if (allowed) { // the floor no longer excludes this node: register there again now
         publish_pending = true;
         publish_retry_delay = kPublishRetryInitial;
@@ -1176,6 +1273,7 @@ int main(int argc, char** argv) {
   if (heartbeat && relay_calls_allowed) {
     heartbeat->SendFinal(); // before the mesh stops; bounded by a short timeout
   }
+  owner_status->SetServices({}); // the status server may still read it: not from stopped services
   {
     const std::lock_guard<std::mutex> lock(services_mu);
     node_services.Stop(); // before the mesh stops, like the ledger role

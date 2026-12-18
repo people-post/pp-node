@@ -3,6 +3,7 @@
 **2026-12-16:** hn1 (packages) built. The claim's contract is accepted (pp-specs `contracts/relay/CLAIM.md`, and
 `relays` in `LINK.md`; Hongwei, 2026-12-16); pp-cpp-core v7.2.0 has its codec and client. hn2 is built
 (steps 1–5; the app's side of the claim is fl1's). The first loop carries messages through the node, calls as today.
+**2026-12-18:** hn3 (the owner's status) built: up, reachable, in use and payment, on the page and in `/status`.
 
 **hn2, step by step** (built):
 
@@ -51,6 +52,22 @@
    shows the claim code (renewed when the page is opened past its 30 minutes) or, once claimed, the owner as
    `account:abcdef…uvwxyz`. The code is drawn as a QR (its QR form: fewer addresses, pp-cpp-third-party's
    qrcodegen) above its text form to copy.
+
+**hn3, the owner's status** (built, one pull request; HN006):
+
+- **Up:** since when (Unix ms in `/status`, "Running for 3 hours, since … UTC" on the page), the version, and whether
+  an update is due: below the relay's node floor (`NodeCompatFloor`), or a relay answered 426 (`NodeUpgradeNotice`
+  keeps both and says why, `Due()`).
+- **Reachable:** HN008's words (hn5 step 6), between Up and In use.
+- **In use:** accounts registered at the relay (the owner included), messages the mailbox holds, calls relayed now
+  and call media relayed since 00:00 UTC (the mesh's relayed bytes since start, made a day's count by
+  `NodeDayCount`). The mesh counts no calls started, so "calls relayed today" is said as the media relayed today and
+  the calls relayed now (HN006's detail). Each is left out while it can't be read, never shown as zero.
+- **Payment** (relay-payment § 4): on a relay with an owner, the price to friends, its network, and whether the node
+  can count payments there now, with the watcher's reason when not.
+- *Done:* `src/app/NodeOwnerStatus.h` (the words and the keys; `OwnerStatusSource` in `main.cpp` reads the services
+  and the mesh off the io lane, as `/metrics` does); `RelayService::CountRegistrations` and `Payment`; the page
+  shows it while the node runs; `/status` carries the same keys (docs/BUILD.md).
 
 **hn5, step by step** (built, one pull request):
 

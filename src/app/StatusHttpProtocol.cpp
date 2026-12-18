@@ -289,6 +289,9 @@ StatusHttpResponse HandleStatusHttpRequest(const StatusHttpRequest& request, con
         reach.set("dht_stats", *dht);
       }
     }
+    if (snap.owner_status) {
+      AddOwnerStatus(reach, *snap.owner_status);
+    }
     return JsonResponse(200, reach);
   }
 

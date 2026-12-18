@@ -261,6 +261,16 @@ std::optional<StatusHttpResponse> NodeHomePage::Handle(const StatusHttpRequest& 
             "the home router or the home network, so it can't open a way in for itself. Give its container the "
             "host's network (Docker: <code>network_mode: host</code>).</p>";
       }
+      // HN006: up first, then its reach, then in use and payment.
+      const std::vector<OwnerStatusLine> status = owner_status_ ? owner_status_() : std::vector<OwnerStatusLine>{};
+      const auto status_paragraph = [](const OwnerStatusLine& line) {
+        return "<p><strong>" + Html(line.heading) + ":</strong> " + Html(line.text) + "</p>";
+      };
+      for (const OwnerStatusLine& line : status) {
+        if (line.heading == "Up") {
+          body += status_paragraph(line);
+        }
+      }
       body += "<p>Its PeerId: <code>" + Html(peer_id_) + "</code></p>";
       // HN008: one of three answers, why, and one thing to try.
       body += "<p><strong>" + Html(words.text) + "</strong>";
@@ -273,6 +283,11 @@ std::optional<StatusHttpResponse> NodeHomePage::Handle(const StatusHttpRequest& 
       body += "</p>";
       if (!words.to_try.empty()) {
         body += "<p>To try: " + Html(words.to_try) + "</p>";
+      }
+      for (const OwnerStatusLine& line : status) {
+        if (line.heading != "Up") {
+          body += status_paragraph(line);
+        }
       }
       const std::optional<std::string> owner = owner_ ? owner_() : std::nullopt;
       if (owner && !owner->empty()) {
@@ -417,6 +432,11 @@ void NodeHomePage::SetClaim(ClaimFn code, TextFn owner) {
   std::lock_guard<std::mutex> lock(mutex_);
   claim_code_ = std::move(code);
   owner_ = std::move(owner);
+}
+
+void NodeHomePage::SetOwnerStatus(OwnerStatusFn lines) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  owner_status_ = std::move(lines);
 }
 
 std::string NodeHomePage::QrSvg(const std::string& text) {

@@ -108,6 +108,27 @@ public:
   /** Why the role ended on its own; none while it runs (or when it did not start). */
   std::optional<std::string> Failure() const;
 
+  /** Accounts registered here, the owner included (the owner's status page, home-node HN006); none until Start. */
+  std::optional<int64_t> CountRegistrations() const;
+
+  /** What the owner's status page says of payment (projects/relay-payment § 4): a relay with an owner only. */
+  struct PaymentView {
+    /** The offer in force to friends: its price a month in minor units (0: free, or no offer) and its currency. */
+    uint64_t price_minor = 0;
+    std::string currency;
+    /** The network its `pay_to` names (empty: free, or none named). */
+    std::string network;
+    /** The networks the relay knows (RP003), each with whether the watcher can count payments on it and why not. */
+    struct Network {
+      std::string id;
+      bool available = true;
+      std::string reason;
+    };
+    std::vector<Network> networks;
+  };
+  /** None on a relay without an owner (it takes no offer). */
+  std::optional<PaymentView> Payment() const;
+
   /**
    * While it can be claimed (started with no certificate, `transport_typed` given, no claim taken): the claim code a
    * home node shows (CLAIM.md § The claim code), with its live secret, made or renewed as needed (30 minutes, once,

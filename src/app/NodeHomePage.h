@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/NodeKeptPin.h"
+#include "app/NodeOwnerStatus.h"
 #include "app/StatusHttpProtocol.h"
 
 #include "core/base/Secret.h"
@@ -104,6 +105,13 @@ public:
    */
   void SetClaim(ClaimFn code, TextFn owner);
 
+  using OwnerStatusFn = std::function<std::vector<OwnerStatusLine>()>;
+  /**
+   * The owner's status (HN006), shown while the node runs: whether it is up (first), and in use and paid (after its
+   * reach). Read as the page is asked for; nothing in it is a secret.
+   */
+  void SetOwnerStatus(OwnerStatusFn lines);
+
   /** `text` as a QR code (low error correction, a 4-module border), an inline SVG; empty when it doesn't fit one. */
   static std::string QrSvg(const std::string& text);
 
@@ -142,6 +150,7 @@ private:
   std::function<Reach()> reach_;
   ClaimFn claim_code_;
   TextFn owner_;
+  OwnerStatusFn owner_status_;
   std::mutex mutex_;
   std::condition_variable changed_;
   State state_ = State::kStarting;
