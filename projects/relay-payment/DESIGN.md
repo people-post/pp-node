@@ -170,3 +170,49 @@ account's paid time, its quotes and what was counted); changing the offer stays 
 - The call path end to end in-process: an account asks a quote, the fake ledger gets the transfer, the watcher
   credits, `register` is taken; without it, `payment_required`.
 - The node lab's N-RELAY-PAY: a real local ledger network (pp-ledger's smoke library), about an hour for finality.
+
+## 6. What the relay says, and what an offer may promise (proposed)
+
+*Proposed with relay-files (RP009–RP011); nothing built.* Three things the first cut left out, so an owner's app
+builds an offer from what the relay really does, and a friend's app shows what it really gets.
+
+**The `offers` answer reports the relay** ([RP009](DECISIONS.md#rp009--the-offers-answer-reports-what-the-relay-takes-and-enforces)).
+It is unsigned and open to anyone, before registering, so an invitee sees it too. Two keys are added beside `offers`
+(a reader ignores keys it doesn't know):
+
+```json
+{ "schema_version": 1, "offers": [ … ],
+  "payment_networks": [ "pp-devnet" ],
+  "limits": { "mailbox": { "retention_days": 7, "max_records": 1000, "max_bytes": 16777216 },
+              "files":   { "max_file_bytes": 67108864, "quota_bytes": 268435456, "keep_s": 604800,
+                           "max_downloads": 10 } } }
+```
+
+- `payment_networks`: the ledger networks the relay can read (a card or the settings, RP003), the ones a priced offer
+  may name. `[]` when none. The network's id only: the card's genesis and nodes stay the relay's.
+- `limits`: what the relay enforces now, from its settings (`node.mailbox.*`, `node.files.*`); `files` only while
+  files are on. The node-wide budgets and the disk reserve are the operator's and not reported (as in `file-list`).
+- `file-list`'s `usage` keeps the files limits beside the account's own use.
+
+**`offer-set` checks what the offer promises** ([RP010](DECISIONS.md#rp010--offer-set-refuses-an-offer-that-promises-more-than-the-relay-enforces)).
+The app copies `limits.mailbox` into the offer's `limits`; the relay refuses an offer that promises more than it
+enforces: `retention_days`, `max_records` or `max_bytes` above its own. Promising less is allowed. Refused
+`invalid_request` with `body.limits` (the relay's), so the app rebuilds the offer from them.
+
+**`offer-set` checks the `pay_to` account** ([RP011](DECISIONS.md#rp011--offer-set-reads-the-pay_to-account-before-taking-a-price)).
+A priced offer is taken only once the relay has read, on the ledger, that its `pay_to` account exists.
+
+The order, the cheap checks first and the ledger last (today's steps 1–9 unchanged):
+
+1.–9. as § 2 The offer (the owner's key; version and algorithm; the record and its signature; this relay and its
+   owner; `who`; `issued_at`; payable; the same offer again; newer than the one held);
+10. the limits: none above the relay's (`invalid_request`, `body.limits`);
+11. a priced offer's network is one the relay can read (`payment_unavailable`, `body.reason` `no_network`);
+12. a priced offer's `pay_to` exists on that ledger: an answer that it doesn't is refused (`payment_unavailable`,
+    `body.reason` `no_account`); no answer from any ledger node is refused too (`payment_unavailable`,
+    `body.reason` `ledger_unreachable`), and the owner's app tries again; it never takes a price unchecked;
+13. taken: `{}`.
+
+`body.reason` is added to every `payment_unavailable`, `pay-quote`'s too, with the watcher's reasons
+(`no_network`, `ledger_unreachable`, `wrong_network`, `history_in_doubt`, `no_account`), so an app can say why.
+
