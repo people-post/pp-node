@@ -283,14 +283,15 @@ Settled with pp-cpp-mesh (2026-12-19). A node needs no helpers-only switch and n
    verdict classified), and maps nothing, since the mapped round runs only after a seed dial succeeds; HR008's trust in
    a configured address is applied only when a seed's dial-back is classified. Wanted: map the router anyway; with a
    configured address, report direct by configuration, with the time of the last evidence from outside (item 1's
-   answer, 0 when none) beside it, never the climb's time; and say what a
-   mapping nobody verified is (HR002 advertises only verified mappings): either "mapped, unverified" or kept and not
-   advertised. pp-node's suggestion: shown on the page as mapped and not checked, put in the owner's link and claim
-   code (the people it serves dial it there), and in no row or record.
-4. **An explicit "no query peers".** Empty `query_peer_keys` means "derive them", so a node with no helpers would, on a
-   lookup it needs, ask the configured seeds (none) and any row offering the DHT. A private node should ask nobody it
-   did not name: the mesh takes an explicit empty set, or pp-node does no lookup without helpers (the node then dials
-   only addresses it already holds).
+   answer, 0 when none) beside it, never the climb's time. A mapping nobody verified is shown on the page as mapped
+   and not checked, given to the people the node serves in the owner's link and claim code as a hint they try among
+   others, and put in no row and no record (HR002 still advertises only what was verified). The first outsider who
+   gets in through it is its evidence, by item 1.
+4. **An explicit "no query peers".** Empty `query_peer_keys` means "derive them", the same trap as the empty bootstrap
+   list: a node with no helpers would, on a lookup it needs, ask any row offering the DHT. The mesh takes an explicit
+   empty set (its API is the mesh's to shape), so a node without helpers asks nobody it did not name, and a lookup it
+   cannot make fails with a reason it can show. A guard in pp-node alone would leave the derivation reachable from
+   any other path.
 
 Known limit until the climb holds its own link (the mesh's "not yet"): before the first verdict, a reconnect to a seed
 still parks, because the climb needs a live seed link. "A node reached directly never parks" is fully true only then.
