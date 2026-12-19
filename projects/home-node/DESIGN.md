@@ -198,7 +198,8 @@ settings, the page's words, the list of parties, and what the mesh must give for
   change and every 12 hours; its heartbeat every 5 minutes where `mesh.mesh_heartbeat` is on (an organisation's fleet
   setting); a DHT record where `capabilities.dht` is on. Not listed: no row and no heartbeat, and no relay identity
   or client-compat is read, as nothing is signed for the directory. Its owner and the people it serves find it from
-  what they hold: the link (addresses and relays) and the card's `amp_relays` address hints.
+  what they hold: the link (addresses and relays) and the card's `amp_relays` address hints. It is not announced,
+  but it is not secret: whoever can read the card of someone it serves can read its address there.
 - **Listed and the DHT.** `node.listed` explicitly off with `capabilities.dht` explicitly on is an ask the node
   cannot meet (its DHT record would list it): the start is refused, with one ERROR naming both settings, as for any
   explicit ask the node cannot serve. Listed not set, so off by today's rule, with the DHT on keeps working as it does
@@ -218,16 +219,18 @@ the node opens, not from the settings.
 - **Listed, with helpers** (both as today): "Anyone can find this node in the directory. It uses public nodes
   (the organisation's, the default) to check that it can be reached, and to stay reachable through them when it
   can't be dialled." With helpers set: "… It uses the public nodes you named …".
-- **Not listed, with helpers:** "This node is not in the directory: only the people it serves can find it, from their
-  link or card. It uses public nodes (…) to check that it can be reached, and to stay reachable through them when it
-  can't be dialled."
+- **Not listed, with helpers:** "This node is not in the directory and announces itself to nobody. The people it
+  serves find it from their link or card, and anyone who can read the card of someone it serves can read its address
+  there. It uses public nodes (…) to check that it can be reached, and to stay reachable through them when it can't
+  be dialled."
 - **Listed, no helpers:** "Anyone can find this node in the directory. It uses no public node: it can be reached only
   at its own address."
 - **Private (neither):** "It is not listed and uses no public node." Then, from the parties the node opens: "It
   contacts nobody on its own apart from your router." or "It contacts nobody on its own except <the payment network
   …, the ledger network …>, which you named." Then: "It gives up: being reached behind a router without a forward
-  or a mapping; being found again when its address changes, unless it has a name that stays; being found by people it
-  doesn't serve; and a second check on its reach from outside."
+  or a mapping; being found again when its address changes, unless it has a name that stays; being found in the
+  directory by people it doesn't serve; and a second check on its reach from outside. It is not secret: anyone who
+  can read the card of someone it serves can read its address there."
 - **A mapped port:** "Your router keeps port <port> open for this node (<UPnP, NAT-PMP or PCP, the one it used>).
   Anyone on the internet can try that port; the node answers only its own protocol."
 - **Reach without helpers** (HN008's answers, one more case): "Not known yet: nobody has reached this node from
