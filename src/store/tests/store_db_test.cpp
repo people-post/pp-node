@@ -281,7 +281,8 @@ TEST_F(StoreDbTest, AGraceLetsAnAccountShortenButNotAdd) {
   LandAll(kept);
   ASSERT_EQ(Refusal(Ask("alice", pending, 10)), HoldRefusal::kNone);
 
-  auto standing = db.Settle("alice", RelayStanding::kStopped);
+  ASSERT_TRUE(db.Settle("alice", RelayStanding::kActive));
+  auto standing = db.Settle("alice", RelayStanding::kNotActive);
   ASSERT_TRUE(standing);
   EXPECT_EQ(standing->kind, AccountStanding::Kind::kGrace);
   EXPECT_EQ(standing->grace_until, now_ + 30 * kDay);
@@ -317,42 +318,57 @@ TEST_F(StoreDbTest, AGraceEndsTheHoldsWhenItEndsAndIsGivenOnce) {
   auto& db = Open();
   ASSERT_EQ(Refusal(Ask("alice", IdOf(1), 10)), HoldRefusal::kNone);
   LandAll(IdOf(1));
-  ASSERT_TRUE(db.Settle("alice", RelayStanding::kStopped));
+  ASSERT_TRUE(db.Settle("alice", RelayStanding::kActive));
+  ASSERT_TRUE(db.Settle("alice", RelayStanding::kNotActive));
   now_ += 30 * kDay - 1;
-  auto standing = db.Settle("alice", RelayStanding::kStopped);
+  auto standing = db.Settle("alice", RelayStanding::kNotActive);
   ASSERT_TRUE(standing);
   EXPECT_EQ(standing->kind, AccountStanding::Kind::kGrace);
   now_ += 1;
-  standing = db.Settle("alice", RelayStanding::kStopped);
+  standing = db.Settle("alice", RelayStanding::kNotActive);
   ASSERT_TRUE(standing);
   EXPECT_EQ(standing->kind, AccountStanding::Kind::kGone);
   EXPECT_FALSE(*db.Holds("alice", IdOf(1)));
   // Stopped again later: no second grace.
   now_ += kDay;
-  standing = db.Settle("alice", RelayStanding::kStopped);
+  standing = db.Settle("alice", RelayStanding::kNotActive);
   ASSERT_TRUE(standing);
   EXPECT_EQ(standing->kind, AccountStanding::Kind::kGone);
 }
 
 TEST_F(StoreDbTest, NoGraceForAnAccountThatKeepsNothingOrIsGone) {
   auto& db = Open();
-  auto standing = db.Settle("stranger", RelayStanding::kStopped);
+  auto standing = db.Settle("stranger", RelayStanding::kNotActive);
   ASSERT_TRUE(standing);
   EXPECT_EQ(standing->kind, AccountStanding::Kind::kGone);
 
   ASSERT_EQ(Refusal(Ask("admitted", IdOf(1), 10)), HoldRefusal::kNone);
-  standing = db.Settle("admitted", RelayStanding::kGone); // admitted on a payment never final
+  ASSERT_TRUE(db.Settle("admitted", RelayStanding::kAdmitted));
+  standing = db.Settle("admitted", RelayStanding::kNotActive); // its payment never became final
   ASSERT_TRUE(standing);
   EXPECT_EQ(standing->kind, AccountStanding::Kind::kGone);
   EXPECT_FALSE(*db.Holds("admitted", IdOf(1)));
 
   ASSERT_EQ(Refusal(Ask("abuser", IdOf(2), 10)), HoldRefusal::kNone);
+  ASSERT_TRUE(db.Settle("abuser", RelayStanding::kActive));
   auto purged = db.Purge("abuser");
   ASSERT_TRUE(purged);
   EXPECT_EQ(*purged, 1);
-  standing = db.Settle("abuser", RelayStanding::kStopped);
+  standing = db.Settle("abuser", RelayStanding::kNotActive);
   ASSERT_TRUE(standing);
   EXPECT_EQ(standing->kind, AccountStanding::Kind::kGone);
+}
+
+TEST_F(StoreDbTest, AKeyIsKeptForTheGrace) {
+  auto& db = Open();
+  auto key = db.KeyOf("alice");
+  ASSERT_TRUE(key);
+  EXPECT_FALSE(*key);
+  ASSERT_TRUE(db.KeepKey("alice", "k1"));
+  ASSERT_TRUE(db.KeepKey("alice", "k2"));
+  key = db.KeyOf("alice");
+  ASSERT_TRUE(key);
+  EXPECT_EQ(*key, std::optional<std::string>("k2"));
 }
 
 TEST_F(StoreDbTest, HoldsEndAtTheirTimeAndPendingOnesWithoutProgress) {

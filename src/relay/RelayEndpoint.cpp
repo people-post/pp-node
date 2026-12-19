@@ -51,7 +51,7 @@ Roe<void> RelayEndpoint::Start(mesh::MeshHost& mesh, RelayCallRouter router, pp:
   auto served = server->Serve(std::move(protocol),
                               [router = std::make_shared<const RelayCallRouter>(std::move(router))](
                                   pp::amp::ServedRequest request, std::shared_ptr<pp::amp::ServedReply> reply) {
-                                router->Serve(request.peer_id, request.body, reply);
+                                router->Serve(request.peer_id, request.body, reply, request.link);
                               });
   if (!served) {
     return Error("relay endpoint: " + served.error().message);

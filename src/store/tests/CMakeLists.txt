@@ -3,6 +3,7 @@ include(PpCoreTesting)
 add_executable(pp_node_store_test
   blob_files_test.cpp
   blob_id_vectors_test.cpp
+  relay_store_test.cpp
   store_db_test.cpp
   store_sweeper_test.cpp)
 target_link_libraries(pp_node_store_test PRIVATE

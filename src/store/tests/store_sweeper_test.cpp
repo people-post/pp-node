@@ -50,7 +50,7 @@ protected:
     files_ = std::move(*files);
     sweeper_ = std::make_unique<StoreSweeper>(*db_, *files_, [this](const std::string& account) {
       const auto it = standing_.find(account);
-      return it == standing_.end() ? RelayStanding::kStopped : it->second;
+      return it == standing_.end() ? RelayStanding::kNotActive : it->second;
     });
   }
 
@@ -95,11 +95,14 @@ TEST_F(StoreSweeperTest, BlobsNobodyHoldsGoWithTheirFiles) {
 
 TEST_F(StoreSweeperTest, StandingIsSettledForEveryAccount) {
   standing_["alice"] = RelayStanding::kActive;
-  standing_["bob"] = RelayStanding::kStopped;
-  standing_["carol"] = RelayStanding::kGone;
+  standing_["bob"] = RelayStanding::kActive;
+  standing_["carol"] = RelayStanding::kAdmitted;
   Put("alice", 10, 1);
   const BlobId bobs = Put("bob", 11, 2);
   Put("carol", 12, 3);
+  ASSERT_TRUE(sweeper_->Sweep());
+  standing_["bob"] = RelayStanding::kNotActive;   // stopped: a grace
+  standing_["carol"] = RelayStanding::kNotActive; // a payment never final: none
   auto counts = sweeper_->Sweep();
   ASSERT_TRUE(counts);
   EXPECT_EQ(counts->accounts_settled, 3);

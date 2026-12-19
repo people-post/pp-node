@@ -40,6 +40,11 @@ CREATE TABLE IF NOT EXISTS holds (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS holds_blob ON holds (blob_id);
 CREATE INDEX IF NOT EXISTS holds_until ON holds (until_ms);
+CREATE TABLE IF NOT EXISTS accounts (
+  account_id TEXT PRIMARY KEY,
+  confirmed INTEGER NOT NULL DEFAULT 0,
+  public_key TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS grace (
   account_id TEXT PRIMARY KEY,
   until_ms INTEGER NOT NULL
@@ -613,8 +618,17 @@ Roe<AccountStanding> StoreDb::Settle(const std::string& account_id, const RelayS
         grace_until = s.ColInt(0);
       }
     }
-    if (relay == RelayStanding::kActive) {
+    if (relay != RelayStanding::kNotActive) {
       standing.kind = AccountStanding::Kind::kActive;
+      if (relay == RelayStanding::kActive) {
+        Stmt s(db_,
+               "INSERT INTO accounts (account_id, confirmed) VALUES (?, 1) "
+               "ON CONFLICT (account_id) DO UPDATE SET confirmed = 1");
+        s.Text(1, account_id);
+        if (auto r = Done(db_, s, "marking an account"); !r) {
+          return r;
+        }
+      }
       if (grace_until) {
         Stmt s(db_, "DELETE FROM grace WHERE account_id = ?");
         s.Text(1, account_id);
@@ -622,12 +636,15 @@ Roe<AccountStanding> StoreDb::Settle(const std::string& account_id, const RelayS
       }
       return {};
     }
-    // A spent grace keeps its row (its end in the past) until the account is active again: a second stop gives no
-    // second grace.
-    auto spend = [&]() -> Roe<void> {
+    // Gone: every hold ends. A spent grace keeps its row (its end in the past) until the account is active again, so
+    // a second stop gives no second grace.
+    auto gone = [&](const bool mark_spent) -> Roe<void> {
       standing.kind = AccountStanding::Kind::kGone;
       if (auto ended = EndHoldsLocked(account_id, false); !ended) {
         return ended.error();
+      }
+      if (!mark_spent) {
+        return {};
       }
       Stmt s(db_,
              "INSERT INTO grace (account_id, until_ms) VALUES (?1, ?2) "
@@ -635,16 +652,23 @@ Roe<AccountStanding> StoreDb::Settle(const std::string& account_id, const RelayS
       s.Text(1, account_id).Int(2, now);
       return Done(db_, s, "spending a grace");
     };
-    if (relay == RelayStanding::kGone) {
-      return spend();
-    }
     if (grace_until) {
       if (now < *grace_until) {
         standing.kind = AccountStanding::Kind::kGrace;
         standing.grace_until = *grace_until;
         return {};
       }
-      return spend();
+      return gone(true);
+    }
+    Stmt confirmed(db_, "SELECT confirmed FROM accounts WHERE account_id = ?");
+    confirmed.Text(1, account_id);
+    auto paid = One(db_, confirmed, "reading an account");
+    if (!paid) {
+      return paid.error();
+    }
+    if (*paid == 0) {
+      // Never active but on an admission whose payment never became final: it paid nothing, so no grace.
+      return gone(false);
     }
     Stmt holds(db_, "SELECT COUNT(*) FROM holds WHERE account_id = ?");
     holds.Text(1, account_id);
@@ -673,6 +697,32 @@ Roe<AccountStanding> StoreDb::Settle(const std::string& account_id, const RelayS
     return done.error();
   }
   return standing;
+}
+
+Roe<void> StoreDb::KeepKey(const std::string& account_id, const std::string& public_key) {
+  const std::lock_guard<std::mutex> lock(mu_);
+  Stmt s(db_,
+         "INSERT INTO accounts (account_id, public_key) VALUES (?1, ?2) "
+         "ON CONFLICT (account_id) DO UPDATE SET public_key = ?2 WHERE public_key != ?2");
+  s.Text(1, account_id).Text(2, public_key);
+  return Done(db_, s, "keeping an account's key");
+}
+
+Roe<std::optional<std::string>> StoreDb::KeyOf(const std::string& account_id) {
+  const std::lock_guard<std::mutex> lock(mu_);
+  Stmt s(db_, "SELECT public_key FROM accounts WHERE account_id = ? AND public_key != ''");
+  s.Text(1, account_id);
+  if (!s.ok()) {
+    return Db(db_, "reading an account's key");
+  }
+  const int rc = s.Step();
+  if (rc == SQLITE_ROW) {
+    return std::optional<std::string>(s.ColText(0));
+  }
+  if (rc != SQLITE_DONE) {
+    return Db(db_, "reading an account's key");
+  }
+  return std::optional<std::string>();
 }
 
 Roe<std::vector<std::string>> StoreDb::Accounts() {
@@ -819,6 +869,24 @@ Roe<StoreTotals> StoreDb::Totals() {
   totals.holds = U(s.ColInt(5));
   totals.largest_account_bytes = U(s.ColInt(6));
   return totals;
+}
+
+Roe<bool> StoreDb::Full() {
+  const std::lock_guard<std::mutex> lock(mu_);
+  Stmt s(db_, "SELECT COALESCE(SUM(byte_length), 0) FROM blobs");
+  auto total = One(db_, s, "reading the budget");
+  if (!total) {
+    return total.error();
+  }
+  if (U(*total) >= limits_.max_total_bytes) {
+    return true;
+  }
+  if (disk_free_) {
+    if (const auto free = disk_free_(); free && *free <= limits_.disk_reserve_bytes) {
+      return true;
+    }
+  }
+  return false;
 }
 
 } // namespace pp::node::store

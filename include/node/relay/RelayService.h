@@ -8,6 +8,7 @@
 #include "node/relay/RelayPayments.h"
 #include "node/relay/RelayRegistrations.h"
 #include "node/relay/RelaySettings.h"
+#include "node/relay/RelayStanding.h"
 #include "core/net/RelayLink.h"
 #include "core/net/certificate/RelayCertificate.h"
 #include "mesh/host/MeshHost.h"
@@ -108,6 +109,12 @@ public:
   /** Why the role ended on its own; none while it runs (or when it did not start). */
   std::optional<std::string> Failure() const;
 
+  /**
+   * The account's standing now, for the services that keep things for accounts (the store): the owner is active;
+   * else registered and, on a priced relay, with paid time (or from before the price) is active, registered on an
+   * admission whose payment is not yet final is admitted; anyone else is not active. Not active until Start.
+   */
+  RelayStanding StandingOf(const std::string& account_id) const;
   /** Accounts registered here, the owner included (the owner's status page, home-node HN006); none until Start. */
   std::optional<int64_t> CountRegistrations() const;
 

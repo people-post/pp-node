@@ -17,7 +17,7 @@ Roe<StoreSweeper::Counts> StoreSweeper::Sweep() {
     return accounts.error();
   }
   for (const std::string& account : *accounts) {
-    const RelayStanding says = standing_ ? standing_(account) : RelayStanding::kStopped;
+    const RelayStanding says = standing_ ? standing_(account) : RelayStanding::kNotActive;
     if (auto settled = db_.Settle(account, says); !settled) {
       return settled.error();
     }

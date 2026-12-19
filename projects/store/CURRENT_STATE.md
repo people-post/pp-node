@@ -36,3 +36,11 @@ What exists that it builds on:
    kept leaves, whose tree is checked against the id the first time the blob is read after a start (a few blobs' leaves
    cached). pp-specs v1.8.0's store vectors pass: the ids, every chunk of the five-MiB blob in any order and served
    with the vector's path, every refused proof for its reason with nothing written.
+3. **The calls:** `RelayStore` serves `store-hold`, `store-release`, `store-list` and `store-report` on the relay
+   protocol. A signed call is checked in PROTOCOL.md's order. Next the account's standing is settled: gone is
+   `not_registered`; in grace it may list, release and shorten or narrow a hold, and nothing else (`read_only`). The
+   store keeps an account's key once it is seen active, so a grace outlives the registration. A hold that needs an
+   upload is taken only on a direct or punched link (`store_unavailable` `relayed`). A hold of a complete blob needs
+   neither an upload nor such a link. `list` carries `usage` (quota, standing, grace, why not serving). The relay
+   role tells the standing (`RelayService::StandingOf`: active, admitted, not active) and passes each call's link to
+   handlers that ask for it. `store-report` is answered and kept from step 6.

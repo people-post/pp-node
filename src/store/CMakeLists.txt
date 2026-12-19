@@ -6,6 +6,7 @@ set(PP_CAPABILITY store)
 pp_node_add_library(pp_node_store
   SOURCES
     BlobFiles.cpp
+    RelayStore.cpp
     StoreDb.cpp
     StoreSweeper.cpp
   PUBLIC_LIBS

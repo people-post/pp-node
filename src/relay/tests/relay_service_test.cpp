@@ -58,6 +58,7 @@ TEST(RelayServiceTest, StopIsIdempotent) {
   relay.Stop();
   relay.Stop();
   EXPECT_FALSE(relay.Started());
+  EXPECT_EQ(relay.StandingOf("acct"), relay::RelayStanding::kNotActive) << "a relay that is off keeps nobody active";
 }
 
 // pp-specs mesh-node-boundary MB003: the relay advertises its protocol through a registration of its own while it
@@ -87,6 +88,7 @@ TEST(RelayServiceTest, ItAdvertisesItsProtocolWhileServingAndWithdrawsOnlyItsOwn
     EXPECT_FALSE(advertises(core::kRpcRelayProtocolId)) << "not before it serves";
     ASSERT_TRUE(static_cast<bool>(relay.Serve()));
     EXPECT_TRUE(advertises(core::kRpcRelayProtocolId));
+    EXPECT_EQ(relay.StandingOf("acct"), relay::RelayStanding::kNotActive) << "not registered here";
     EXPECT_TRUE(advertises(other));
     relay.Stop();
     EXPECT_FALSE(advertises(core::kRpcRelayProtocolId)) << "withdrawn at Stop";

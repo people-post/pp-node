@@ -7,6 +7,7 @@
 #include "common/Utilities.h"
 
 #include <filesystem>
+#include <chrono>
 #include <utility>
 
 namespace pp::node::relay {
@@ -210,6 +211,35 @@ void RelayService::Stop() {
 
 std::optional<std::string> RelayService::Failure() const {
   return std::nullopt;
+}
+
+RelayStanding RelayService::StandingOf(const std::string& account_id) const {
+  if (!started_ || !registrations_) {
+    return RelayStanding::kNotActive;
+  }
+  if (owner_ && *owner_ == account_id) {
+    return RelayStanding::kActive;
+  }
+  if (!registrations_->Find(account_id)) {
+    return RelayStanding::kNotActive;
+  }
+  const auto paid_time = payments_ ? payments_->PaidTime()(account_id) : std::nullopt;
+  if (!paid_time || !payment_store_) {
+    return RelayStanding::kActive; // a free relay
+  }
+  const int64_t now =
+      options_.clock
+          ? options_.clock()
+          : std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
+                .count();
+  if (const auto paid = payment_store_->PaidUntil(account_id); paid && *paid > now) {
+    return RelayStanding::kActive;
+  }
+  if (const auto admitted = payment_store_->AdmittedUntil(account_id, now); admitted && *admitted > now) {
+    return RelayStanding::kAdmitted;
+  }
+  // Registered on a priced relay without paid time: registered before the price, until its registration ends.
+  return RelayStanding::kActive;
 }
 
 std::optional<int64_t> RelayService::CountRegistrations() const {

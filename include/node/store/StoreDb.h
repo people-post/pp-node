@@ -2,6 +2,7 @@
 
 #include "core/crypto/blob/BlobId.h"
 #include "core/net/RelayStore.h"
+#include "node/relay/RelayStanding.h"
 
 #include "common/Error.h"
 
@@ -47,15 +48,8 @@ struct StoreLimits {
   uint64_t public_peer_read_bytes_per_day = uint64_t{256} * 1024 * 1024;
 };
 
-/** What the relay role says of an account (projects/store DESIGN § 5): the store's only question to it. */
-enum class RelayStanding : uint8_t {
-  /** Registered and, on a priced relay, with paid time or admission (the owner always). */
-  kActive,
-  /** It was active and stopped (paid time ended, receipts lapsed, revoked): grace, if it has none running yet. */
-  kStopped,
-  /** Never registered, admitted on a payment never final, or purged: no grace. */
-  kGone,
-};
+/** What the relay role says of an account now (node/relay/RelayStanding.h). */
+using relay::RelayStanding;
 
 /** An account's standing at the store, grace settled (STORE.md § Standing). */
 struct AccountStanding {
@@ -237,10 +231,16 @@ public:
   // Standing.
 
   /**
-   * The account's standing now, grace settled against what the relay says: active ends a grace; the first time it is
-   * stopped starts one (its pending holds end); a grace past its end, or gone, ends every hold.
+   * The account's standing now, grace settled against what the relay says (STORE.md § Gates): active or admitted ends
+   * a grace (active marks the account as having paid, or needing no payment); not active starts one for an account
+   * marked so that keeps something (its pending holds end), and else, or past the grace, ends every hold. A spent
+   * grace is not given twice.
    */
   Roe<AccountStanding> Settle(const std::string& account_id, RelayStanding relay);
+  /** Keeps the key an account signs with (from its registration), so it can still sign in its grace. */
+  Roe<void> KeepKey(const std::string& account_id, const std::string& public_key);
+  /** The key kept for the account; none when none. */
+  Roe<std::optional<std::string>> KeyOf(const std::string& account_id);
   /** Every account with a hold or a grace running. */
   Roe<std::vector<std::string>> Accounts();
   /** Ends every hold of the account and its grace (a purge); how many holds. */
@@ -263,6 +263,8 @@ public:
   Roe<void> Unwithhold(const BlobId& blob_id);
 
   Roe<StoreTotals> Totals();
+  /** Past the budget, or the disk at or below the reserve: nothing new fits (`usage.why_not` `full`). */
+  Roe<bool> Full();
 
   const StoreLimits& Limits() const { return limits_; }
   const std::string& Path() const { return path_; }
