@@ -251,10 +251,10 @@ std::optional<StatusHttpResponse> NodeHomePage::Handle(const StatusHttpRequest& 
       const Reach reach = reach_ ? reach_() : Reach{};
       // On a bridge no router answers the container, and a forward to the host can't be verified from inside it; a
       // carrier or double NAT is not the bridge's doing.
-      const bool bridge_reason =
-          reach.reason.empty() || reach.reason == "no_router_protocol" || reach.reason == "forward_unverified";
+      const std::string& reason = reach.facts.reason;
+      const bool bridge_reason = reason.empty() || reason == "no_router_protocol" || reason == "forward_unverified";
       std::string body;
-      const ReachWords words = ReachWordsFor(reach.path, reach.reason);
+      const ReachWords words = ReachWordsFor(reach.facts);
       if (bridge_suspected_ && words.answer != "direct" && bridge_reason) {
         body +=
             "<p class=\"error\">This node seems to run in a container on a bridge network. There it can't see "
@@ -284,10 +284,22 @@ std::optional<StatusHttpResponse> NodeHomePage::Handle(const StatusHttpRequest& 
       if (!words.to_try.empty()) {
         body += "<p>To try: " + Html(words.to_try) + "</p>";
       }
+      if (!words.router.empty()) {
+        body += "<p>" + Html(words.router) + "</p>";
+      }
+      // HN010: the node's kind under its reach, then in use and payment, then who it talks to.
+      std::string talks_to;
       for (const OwnerStatusLine& line : status) {
-        if (line.heading != "Up") {
+        if (line.heading == "Kind") {
+          body += "<p>" + Html(line.text) + "</p>";
+        } else if (line.heading == "Talks to") {
+          talks_to += "<li>" + Html(line.text) + "</li>";
+        } else if (line.heading != "Up") {
           body += status_paragraph(line);
         }
+      }
+      if (!talks_to.empty()) {
+        body += "<h2>Who this node talks to</h2><p>The last 24 hours.</p><ul>" + talks_to + "</ul>";
       }
       const std::optional<std::string> owner = owner_ ? owner_() : std::nullopt;
       if (owner && !owner->empty()) {

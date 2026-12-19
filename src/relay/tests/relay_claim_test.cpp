@@ -334,6 +334,13 @@ TEST(RelayClaimAddressesTest, TheCodeListsHomeAddressesFirstAndTheLinkVerifiedOn
   EXPECT_EQ(relay::ClaimCodeAddresses({"/ip4/192.168.1.20/udp/4001/adp/2"}, {}),
             (std::vector<std::string>{"/ip4/192.168.1.20/udp/4001/adp/2"}))
       << "a home without IPv6 and nothing verified: its LAN address";
+  // A router mapping nobody verified (projects/home-node DESIGN § 8): a hint after what was verified.
+  const std::vector<std::string> hints = {"/ip4/198.51.100.7/udp/43786/adp/2"};
+  EXPECT_EQ(relay::ClaimLinkAddresses({"/ip4/192.168.1.20/udp/4001/adp/2"}, {}, hints),
+            (std::vector<std::string>{"/ip4/198.51.100.7/udp/43786/adp/2", "/ip4/192.168.1.20/udp/4001/adp/2"}));
+  EXPECT_EQ(relay::ClaimCodeAddresses({"/ip4/192.168.1.20/udp/4001/adp/2"}, {}, hints),
+            (std::vector<std::string>{"/ip4/192.168.1.20/udp/4001/adp/2", "/ip4/198.51.100.7/udp/43786/adp/2"}))
+      << "the code is read at home: the LAN address first";
 }
 
 // Claimed, not yet restarted: the old services answer `busy` with a retry, relay_identity still answers.

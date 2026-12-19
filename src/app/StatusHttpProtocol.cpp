@@ -241,8 +241,7 @@ StatusHttpResponse HandleStatusHttpRequest(const StatusHttpRequest& request, con
     }
     reach.set("host_running", snap.host_running);
     { // HN008: the owner's words for the verdict beside the mesh's keys
-      const ReachWords words =
-          ReachWordsFor(reach.getString("path").value_or(""), reach.getString("reason").value_or(""));
+      const ReachWords words = ReachWordsFor(ReachFactsFrom(reach));
       Object said;
       said.set("answer", words.answer);
       said.set("text", words.text);
@@ -251,6 +250,9 @@ StatusHttpResponse HandleStatusHttpRequest(const StatusHttpRequest& request, con
       }
       if (!words.to_try.empty()) {
         said.set("try", words.to_try);
+      }
+      if (!words.router.empty()) {
+        said.set("router", words.router);
       }
       reach.set("reach", said);
     }

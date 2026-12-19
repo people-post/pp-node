@@ -1,5 +1,7 @@
 #pragma once
 
+#include "app/NodeReach.h"
+
 #include "app/NodeKeptPin.h"
 #include "app/NodeOwnerStatus.h"
 #include "app/StatusHttpProtocol.h"
@@ -69,10 +71,8 @@ public:
   struct Reach {
     /** "reachable" or another status word; empty: not known yet. */
     std::string status;
-    /** Why not reached directly (`no_router_protocol`, `double_nat`, …); empty: none given. */
-    std::string reason;
-    /** The verdict's path: `direct`, `mapped`, `relayed`, `unreachable`; empty or `unknown`: not known yet. */
-    std::string path;
+    /** The verdict (path, reason, basis, mapping; ReachFactsFrom); an empty path: not known yet. */
+    ReachFacts facts;
   };
 
   /**

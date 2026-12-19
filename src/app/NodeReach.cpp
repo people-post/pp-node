@@ -1,5 +1,8 @@
 #include "app/NodeReach.h"
 
+#include "app/NodeOwnerStatus.h"
+#include "app/NodeParties.h"
+
 #include <utility>
 
 namespace pp::node {
@@ -46,24 +49,66 @@ bool MediaRelayServesOn(const bool configured, const std::string_view path) {
 }
 
 ReachWords ReachWordsFor(const std::string_view path, const std::string_view reason) {
+  ReachFacts facts;
+  facts.path = std::string(path);
+  facts.reason = std::string(reason);
+  return ReachWordsFor(facts);
+}
+
+ReachFacts ReachFactsFrom(const Object& reach) {
+  ReachFacts facts;
+  facts.path = reach.getString("path").value_or("");
+  facts.reason = reach.getString("reason").value_or("");
+  facts.basis = reach.getString("basis").value_or("");
+  facts.evidence_at_ms = reach.getIf<int64_t>("evidence_at_ms").value_or(0);
+  facts.mapping = reach.getString("mapping").value_or("");
+  facts.address = reach.getString("address").value_or("");
+  facts.unverified_mapping = reach.getString("unverified_mapping").value_or("");
+  return facts;
+}
+
+ReachWords ReachWordsFor(const ReachFacts& facts) {
   ReachWords words;
-  if (path == "direct" || path == "mapped") {
+  if (!facts.mapping.empty()) { // HN010: a mapped port, verified or not
+    const bool verified = facts.unverified_mapping.empty();
+    const int port = AddressPort(verified ? facts.address : facts.unverified_mapping);
+    if (port > 0 && (facts.path == "mapped" || !verified)) {
+      words.router = "Your router keeps port " + std::to_string(port) + " open for this node (" +
+                     MappingProtocolWords(facts.mapping) + ")" +
+                     (verified ? "." : "; mapped, not checked: nobody has come in through it yet.") +
+                     " Anyone on the internet can try that port; the node answers only its own protocol.";
+    }
+  }
+  if (facts.path == "direct" || facts.path == "mapped") {
     words.answer = "direct";
-    words.text = "Reachable directly.";
+    if (facts.basis == "configured") { // HR008 trusts the operator's address; the page says what it rests on
+      words.text = "Reachable directly, at the address you configured.";
+      words.reason = facts.evidence_at_ms > 0 ? "No public node checks it; last reached from outside at " +
+                                                    UtcMinuteWords(facts.evidence_at_ms) + "."
+                                              : "No public node checks it; not reached from outside yet.";
+    } else {
+      words.text = "Reachable directly.";
+    }
     return words;
   }
-  if (path == "relayed") {
+  if (facts.path == "relayed") {
     words.answer = "public_node";
     words.text = "Reachable through a public node.";
-  } else if (path == "unreachable") {
+  } else if (facts.path == "unreachable") {
     words.answer = "not_reachable";
     words.text = "Not reachable.";
+  } else if (facts.reason == "no_inbound_seen") { // no helper and no address: nobody checked (HN010)
+    words.answer = "not_known";
+    words.text = "Not known yet:";
+    words.reason = "nobody has reached this node from outside your network since it started.";
+    words.to_try = "Open the app from a phone off your Wi-Fi.";
+    return words;
   } else {
     words.answer = "checking";
     words.text = "Checking how the node can be reached.";
     return words;
   }
-  if (const ReasonWords* known = FindReason(reason)) {
+  if (const ReasonWords* known = FindReason(facts.reason)) {
     words.reason = known->reason;
     words.to_try = known->to_try;
   } else if (words.answer == "not_reachable") {

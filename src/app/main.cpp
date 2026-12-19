@@ -5,6 +5,7 @@
 #include "app/NodeMetrics.h"
 #include "app/NodeServiceAsks.h"
 #include "app/NodeMeshPublish.h"
+#include "app/NodeParties.h"
 #include "app/NodeReach.h"
 #include "app/NodeUpgradeNotice.h"
 #include "app/StatusHttpProtocol.h"
@@ -558,7 +559,7 @@ void ShutdownNode(pp::node::NodeBootstrapResult& boot) {
  * The node's relay identity (pp-specs contracts/relay/CERTIFICATE_V2.md): the relay it registers at is expected to
  * prove `registration.relay_id` (PP_NODE_REGISTRATION_RELAY_ID; the compiled prod relay's with the compiled URL, whose
  * build certificate is the floor), kept in `relay_pins.json` in its data directory with the highest certificate seen
- * (`relay-identity`, `client-compat`, the build): its transport key's PeerId is the audience. With none named a
+ * (`relay-identity`, the build): its transport key's PeerId is the audience. With none named a
  * release build refuses to register there (logged as an ERROR naming the setting) and a developer build pins that
  * relay's first valid certificate, with a warning; the build's placeholder (`pending`) is refused in every build. A
  * relay that serves another relay's certificate, none valid, or one not listing its origin stops the relay calls
@@ -739,6 +740,7 @@ public:
     if (fill) { // outside the lock: it takes the services' own
       fill(status);
     }
+    AddOutward(status);
     return status;
   }
 
@@ -748,6 +750,33 @@ public:
   }
 
 private:
+  /** Who the node talks to (HN009, HN010), while its mesh runs: after the services, whose payment and accounts it
+   * reads. */
+  void AddOutward(pp::node::NodeOwnerStatus& status) const {
+    if (!boot_->mesh || !boot_->mesh->IsRunning()) {
+      return;
+    }
+    pp::node::NodePartiesInput in;
+    in.outward = boot_->config.outward;
+    in.mesh = boot_->mesh->Parties();
+    if (boot_->config.mesh.mesh_publish) {
+      in.directory = pp::node::UrlHost(boot_->config.registration.base_url);
+    }
+    if (const auto reach = pp::node::TryParseObject(boot_->mesh->ReachabilityOpsStatusJson())) {
+      const pp::node::ReachFacts facts = pp::node::ReachFactsFrom(*reach);
+      in.mapping = facts.mapping;
+      in.mapping_verified = facts.unverified_mapping.empty();
+      in.mapping_address = in.mapping_verified ? facts.address : facts.unverified_mapping;
+    }
+    if (status.payment) {
+      for (const pp::node::NodeOwnerStatus::Payment::Network& network : status.payment->networks) {
+        in.payment_networks.push_back(network.id);
+      }
+    }
+    in.accounts = status.in_use.accounts;
+    status.outward = pp::node::NodeOwnerStatus::Outward{in.outward, pp::node::NodePartiesFor(in)};
+  }
+
   pp::node::NodeBootstrapResult* boot_;
   std::shared_ptr<pp::node::NodeUpgradeNotice> notice_;
   const int64_t started_at_ms_;
@@ -789,7 +818,62 @@ pp::node::StatusHttpSnapshot MakeSnapshot(pp::node::NodeBootstrapResult& boot) {
 
 constexpr char kOperatorResetUsage[] =
     "\n  operator reset   With the node stopped: move its data and kept PIN aside into <data dir>/reset-<time>/;\n"
-    "                   it starts as a new node (projects/home-node HN003). Any build; no PIN.\n";
+    "                   it starts as a new node (projects/home-node HN003). Any build; no PIN.\n"
+    "  operator status  With the node running: its reach, its kind and who it talks to (projects/home-node HN010),\n"
+    "                   read from its status server (--status-addr, PP_NODE_STATUS_ADDR; default 127.0.0.1:18518;\n"
+    "                   PP_NODE_STATUS_TOKEN when it has one). --json: the whole status. Any build; no PIN.\n";
+
+/** `pp-node operator status`: the running node's `/status`, in words (or as it is, `json`). */
+int RunOperatorStatus(const std::string& addr_spec, const bool json) {
+  const auto bind = pp::node::ParseStatusHttpBind(addr_spec);
+  if (!bind) {
+    std::cerr << "pp-node operator status: the status server is off (an empty --status-addr or PP_NODE_STATUS_ADDR)\n";
+    return 2;
+  }
+  // A node that listens on every address answers on loopback too.
+  const std::string host = bind->host == "0.0.0.0" ? std::string("127.0.0.1") : bind->host;
+  const std::string where = host + ":" + std::to_string(bind->port);
+  std::map<std::string, std::string> headers;
+  if (const std::string token = EnvOrEmpty("PP_NODE_STATUS_TOKEN"); !token.empty()) {
+    headers["Authorization"] = "Bearer " + token;
+  }
+  const auto got = pp::core::HttpClient::Get("http://" + where + "/status", headers);
+  if (!got) {
+    std::cerr << "pp-node operator status: no node answers at " << where << " (" << got.error().message
+              << "); is it running, with its status server there?\n";
+    return 1;
+  }
+  if (got->status_code != 200) {
+    std::cerr << "pp-node operator status: the node at " << where << " answered " << got->status_code
+              << (got->status_code == 401 ? " (set PP_NODE_STATUS_TOKEN to its token)" : "") << "\n";
+    return 1;
+  }
+  if (json) {
+    std::cout << got->body << "\n";
+    return 0;
+  }
+  const auto status = pp::node::TryParseObject(got->body);
+  if (!status) {
+    std::cerr << "pp-node operator status: the node at " << where << " answered something other than its status\n";
+    return 1;
+  }
+  if (const pp::node::Object* said = status->getObject("reach")) {
+    std::cout << said->getString("text").value_or("");
+    if (const auto reason = said->getString("reason")) {
+      std::cout << " " << *reason;
+    }
+    std::cout << "\n";
+    if (const auto to_try = said->getString("try")) {
+      std::cout << "To try: " << *to_try << "\n";
+    }
+    if (const auto router = said->getString("router")) {
+      std::cout << *router << "\n";
+    }
+  }
+  const std::string parties = pp::node::NodePartiesText(*status);
+  std::cout << (parties.empty() ? "Who it talks to is shown once its mesh runs.\n" : parties);
+  return 0;
+}
 
 /**
  * `pp-node operator …` (projects/node-relay NR012): certify this relay from the shell. The node's own options
@@ -800,8 +884,18 @@ int RunOperator(int argc, char** argv) {
   std::vector<std::string> args;
   std::string pin;
   std::string profile_override = EnvOrEmpty("PP_NODE_PROFILE");
+  std::string status_addr_spec =
+      std::string(pp::node::kDefaultStatusHttpBindHost) + ":" + std::to_string(pp::node::kDefaultStatusHttpBindPort);
+  if (const char* env_addr = std::getenv("PP_NODE_STATUS_ADDR")) {
+    status_addr_spec = env_addr;
+  }
+  bool json = false;
   for (int i = 2; i < argc; ++i) {
-    if (std::strcmp(argv[i], "--pin") == 0 && i + 1 < argc) {
+    if (std::strcmp(argv[i], "--status-addr") == 0 && i + 1 < argc) {
+      status_addr_spec = argv[++i];
+    } else if (std::strcmp(argv[i], "--json") == 0) {
+      json = true;
+    } else if (std::strcmp(argv[i], "--pin") == 0 && i + 1 < argc) {
       pin = argv[++i];
     } else if (std::strcmp(argv[i], "--profile") == 0 && i + 1 < argc) {
       profile_override = argv[++i];
@@ -819,6 +913,9 @@ int RunOperator(int argc, char** argv) {
     } else {
       args.emplace_back(argv[i]);
     }
+  }
+  if (args.size() == 1 && args[0] == "status") {
+    return RunOperatorStatus(status_addr_spec, json);
   }
   if (args.size() == 1 && args[0] == "reset") {
     pp::node::NodeBootstrapOptions options;
@@ -1039,8 +1136,7 @@ int main(int argc, char** argv) {
           if (!reach) {
             return {};
           }
-          return {reach->getString("status").value_or(""), reach->getString("reason").value_or(""),
-                  reach->getString("path").value_or("")};
+          return {reach->getString("status").value_or(""), pp::node::ReachFactsFrom(*reach)};
         });
   }
 

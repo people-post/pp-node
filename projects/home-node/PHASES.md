@@ -17,7 +17,7 @@ per phase, a commit per step.
   on, media relay off on the relayed rung, the relays in the node's link (a pp-specs contract change), the three
   answers on the page. *Shows:* fl3: a node behind an ordinary home router is
   reached by a friend's app (the app's side: reading the link's relays, with its next pins).
-- [ ] **hn6 Named parties** (HN009–HN011; pp-specs NS018; after pp-cpp-mesh's items in DESIGN § 8). The two settings
+- [x] **hn6 Named parties** (HN009–HN011; pp-specs NS018; after pp-cpp-mesh's items in DESIGN § 8). The two settings
   and the old names, the hop policy from the helpers, listed off, the `426` rule in place of the daily client-compat
   read, the page's kind line and "Who this node talks to", `parties`, `pp-node operator status`. *Shows:* an operator
   reads every outside party their node talks to, and a private node talks to none on its own.

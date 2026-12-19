@@ -24,13 +24,15 @@ Since pp-cpp-mesh v13.9.0 (pp-specs [mesh-node-boundary](https://github.com/peop
 MB001–MB003), the mesh owns what this capability used to write for itself; the node only says what the mesh cannot
 know.
 
-- **Seeds and query peers (MB001).** The mesh registers the seeds' endpoints (`mesh.bootstrap_peers`) and the
+- **Seeds and query peers (MB001).** The mesh registers the seeds' endpoints (the node's helpers, `node.helpers`) and the
   directory nodes a host pushes (`MeshHost::SetDirectoryRows`), and derives the DHT's and directory's query peers from
   them, re-deriving them when either changes. Since pp-cpp-mesh v14.5.0 a row is asked only for what it offers: DHT
   questions go to the configured seeds and the rows offering `dht`, directory questions to the configured seeds, and
   parking to the configured seeds and the rows offering `circuit_relay`. A peer that answers that it does not serve a
   protocol is not asked again for a minute, doubling to 30, until its row changes what it offers. `ConfigureNodeAmpDht` and
-  `ConfigureNodeAmpDirectory` given no keys use the mesh's; the org seed gives none. (`CollectNodeQueryPeerKeys`, a
+  `ConfigureNodeAmpDirectory` given no keys use the mesh's (the org seed gives none); a node gives its helpers' keys
+  with `derive_query_peers_when_empty` off (`StartOrgSeedServices`' `query_peer_keys`), so it asks no node it did not
+  name, not even when it has no helpers (projects/home-node HN009, pp-cpp-mesh v14.6.0). (`CollectNodeQueryPeerKeys`, a
   forwarder onto the mesh's derivation, went in lib-v3.0.0.)
 - **The node's own row (MB002).** `LocalMeshOwnRow` says what the node is (its account and keys, its services, its
   version); `MeshHost::SetOwnDirectoryRow` serves it, with the PeerId, the wire version and the host's addresses at

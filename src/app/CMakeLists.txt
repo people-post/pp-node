@@ -26,6 +26,7 @@ NodeKeptPin.cpp
 NodeOwnerStatus.cpp
 NodeMeshPublish.cpp
 NodeOutward.cpp
+NodeParties.cpp
 NodeReach.cpp
 NodeReset.cpp
 NodeMetrics.cpp
@@ -97,6 +98,7 @@ tests/node_kept_pin_test.cpp
 tests/node_owner_status_test.cpp
 tests/node_mesh_publish_test.cpp
 tests/node_outward_test.cpp
+tests/node_parties_test.cpp
 tests/node_reach_test.cpp
 tests/node_reset_test.cpp
 tests/node_third_party_notices_test.cpp
@@ -107,6 +109,7 @@ NodeKeptPin.cpp
 NodeOwnerStatus.cpp
 NodeMeshPublish.cpp
 NodeOutward.cpp
+NodeParties.cpp
 NodeReach.cpp
 NodeReset.cpp
 NodeUpgradeNotice.cpp
