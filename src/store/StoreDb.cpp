@@ -843,6 +843,17 @@ Roe<void> StoreDb::Withhold(const BlobId& blob_id) {
   return Done(db_, s, "withholding a blob");
 }
 
+Roe<bool> StoreDb::IsWithheld(const BlobId& blob_id) {
+  const std::lock_guard<std::mutex> lock(mu_);
+  Stmt s(db_, "SELECT EXISTS (SELECT 1 FROM withheld WHERE blob_id = ?)");
+  s.Blob(1, Key(blob_id));
+  auto withheld = One(db_, s, "reading withheld blobs");
+  if (!withheld) {
+    return withheld.error();
+  }
+  return *withheld != 0;
+}
+
 Roe<void> StoreDb::Unwithhold(const BlobId& blob_id) {
   const std::lock_guard<std::mutex> lock(mu_);
   Stmt s(db_, "DELETE FROM withheld WHERE blob_id = ?");

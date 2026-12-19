@@ -261,6 +261,8 @@ public:
 
   Roe<void> Withhold(const BlobId& blob_id);
   Roe<void> Unwithhold(const BlobId& blob_id);
+  /** The operator withholds it; stays so after its bytes are gone (STORE.md § Read by anyone). */
+  Roe<bool> IsWithheld(const BlobId& blob_id);
 
   Roe<StoreTotals> Totals();
   /** Past the budget, or the disk at or below the reserve: nothing new fits (`usage.why_not` `full`). */

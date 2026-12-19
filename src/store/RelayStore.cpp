@@ -1,5 +1,6 @@
 #include "node/store/RelayStore.h"
 
+#include "StoreGate.h"
 #include "node/relay/RelaySignedCall.h"
 
 #include "core/net/RelaySignBytes.h"
@@ -15,32 +16,10 @@ namespace {
 
 using relay::RelayAnswer;
 
-/** A store refusal (STORE.md § Refusals): its status, its code, `{error}` and whatever else the body says. */
-RelayAnswer Refuse(const char* code, const int status, Object body = {}) {
-  RelayAnswer answer;
-  answer.status = status;
-  answer.code = code;
-  if (!body.entries().contains("error")) {
-    body.set("error", code);
-  }
-  answer.body = std::move(body);
-  return answer;
-}
-
-RelayAnswer Unavailable(const char* reason) {
-  Object body;
-  body.set("reason", reason);
-  return Refuse(kStoreUnavailableCode, 503, std::move(body));
-}
-
 RelayAnswer Ok(Object body = {}) {
   RelayAnswer answer;
   answer.body = std::move(body);
   return answer;
-}
-
-RelayAnswer Failed(const std::string& what) {
-  return relay::RelayError(500, what);
 }
 
 std::optional<BlobId> IdIn(const Object& body) {
@@ -108,12 +87,15 @@ const relay::SignedCallSpec& ListSpec() {
 
 struct RelayStore::State {
   Deps deps;
+  StoreGate gate;
 
-  int64_t Now() const { return deps.clock ? deps.clock() : deps.db->Now(); }
+  using Caller = StoreGate::Caller;
+
+  int64_t Now() const { return gate.Now(); }
 
   bool Direct(const relay::RelayCaller& caller) const { return !deps.direct || deps.direct(caller.link); }
 
-  bool IsOwner(const std::string& account) const { return deps.owner && *deps.owner == account; }
+  bool IsOwner(const std::string& account) const { return gate.IsOwner(account); }
 
   bool AnyoneAllowed(const std::string& account) const {
     switch (deps.anyone_by) {
@@ -126,46 +108,8 @@ struct RelayStore::State {
     }
   }
 
-  /** The registration's key, or the one kept for the account's grace. */
-  relay::CallerKey Keys() const {
-    return [registered = deps.registrations.Keys(), db = deps.db](
-               const std::string& account_id, const Object& body) -> std::variant<std::string, RelayAnswer> {
-      auto key = registered(account_id, body);
-      if (std::holds_alternative<std::string>(key)) {
-        return key;
-      }
-      if (auto kept = db->KeyOf(account_id); kept && *kept) {
-        return **kept;
-      }
-      return key;
-    };
-  }
-
-  struct Caller {
-    std::string account;
-    AccountStanding standing;
-  };
-  /** The signed call's check, then the account's standing; the refusal when either fails. */
   std::variant<Caller, RelayAnswer> Check(const relay::SignedCallSpec& spec, const Object& body) const {
-    const auto check = relay::CheckSignedCall(spec, body, deps.audience, Now(), Keys());
-    if (!check.ok()) {
-      return check.refusal;
-    }
-    const std::string& account = check.call->account_id;
-    const relay::RelayStanding said = deps.standing ? deps.standing(account) : relay::RelayStanding::kNotActive;
-    auto settled = deps.db->Settle(account, said);
-    if (!settled) {
-      return Failed(settled.error().message);
-    }
-    if (settled->kind == AccountStanding::Kind::kGone) {
-      return relay::RelayRefusal("not_registered", "this account has no standing here");
-    }
-    if (said != relay::RelayStanding::kNotActive) {
-      if (const auto registration = deps.registrations.Find(account)) {
-        (void)deps.db->KeepKey(account, registration->public_key);
-      }
-    }
-    return Caller{account, *settled};
+    return gate.Check(spec, body);
   }
 
   /** The account's `usage` (STORE.md § Limits), on the link `caller` came on. */
@@ -228,15 +172,15 @@ struct RelayStore::State {
     if (!Direct(via)) {
       auto blob = deps.db->Blob(id);
       if (!blob) {
-        return Failed(blob.error().message);
+        return StoreFailed(blob.error().message);
       }
       if (!*blob || (*blob)->state != StoreState::kComplete) {
-        return Unavailable("relayed");
+        return StoreUnavailable("relayed");
       }
     }
     auto held = deps.db->Hold(ask);
     if (!held) {
-      return Failed(held.error().message);
+      return StoreFailed(held.error().message);
     }
     switch (held->refusal) {
       case HoldRefusal::kNone:
@@ -244,24 +188,24 @@ struct RelayStore::State {
       case HoldRefusal::kInvalidRequest:
         return relay::RelayRefusal("invalid_request", "a length that is not the blob's, of 0, or an until not ahead");
       case HoldRefusal::kBlobTooLarge:
-        return Refuse(kBlobTooLargeCode, 413);
+        return StoreRefusal(kBlobTooLargeCode, 413);
       case HoldRefusal::kQuotaExceeded: {
         Object refusal;
         refusal.set("usage", StoreUsageToJson(UsageOf(caller, via)));
-        return Refuse(kQuotaExceededCode, 413, std::move(refusal));
+        return StoreRefusal(kQuotaExceededCode, 413, std::move(refusal));
       }
       case HoldRefusal::kPendingLimit:
-        return Refuse(kPendingLimitCode, 429);
+        return StoreRefusal(kPendingLimitCode, 429);
       case HoldRefusal::kReadOnly:
-        return Refuse(kReadOnlyCode, 403);
+        return StoreRefusal(kReadOnlyCode, 403);
       case HoldRefusal::kNotOffered:
-        return Refuse(kNotOfferedCode, 403);
+        return StoreRefusal(kNotOfferedCode, 403);
       case HoldRefusal::kBlobWithheld:
-        return Refuse(kBlobWithheldCode, 451);
+        return StoreRefusal(kBlobWithheldCode, 451);
       case HoldRefusal::kFull:
-        return Unavailable("full");
+        return StoreUnavailable("full");
     }
-    return Failed("an unknown refusal");
+    return StoreFailed("an unknown refusal");
   }
 
   RelayAnswer Release(const Object& body) const {
@@ -270,7 +214,7 @@ struct RelayStore::State {
       return std::move(*refused);
     }
     if (auto released = deps.db->Release(std::get<Caller>(checked).account, *IdIn(body)); !released) {
-      return Failed(released.error().message);
+      return StoreFailed(released.error().message);
     }
     return Ok();
   }
@@ -295,7 +239,7 @@ struct RelayStore::State {
     }
     auto page = deps.db->List(caller.account, after, static_cast<size_t>(limit));
     if (!page) {
-      return Failed(page.error().message);
+      return StoreFailed(page.error().message);
     }
     StoreListPage answer;
     answer.holds = std::move(page->rows);
@@ -311,7 +255,20 @@ struct RelayStore::State {
   }
 };
 
-RelayStore::RelayStore(Deps deps) : state_(std::make_shared<State>(State{std::move(deps)})) {}
+namespace {
+
+StoreGate GateOf(const RelayStore::Deps& deps) {
+  return StoreGate(StoreGate::Deps{.db = deps.db,
+                                   .registrations = deps.registrations,
+                                   .standing = deps.standing,
+                                   .audience = deps.audience,
+                                   .owner = deps.owner,
+                                   .clock = deps.clock});
+}
+
+} // namespace
+
+RelayStore::RelayStore(Deps deps) : state_(std::make_shared<State>(State{deps, GateOf(deps)})) {}
 
 void RelayStore::AddTo(relay::RelayCallRouter& router) const {
   router.AddLinked(

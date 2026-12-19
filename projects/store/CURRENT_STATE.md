@@ -44,3 +44,17 @@ What exists that it builds on:
    neither an upload nor such a link. `list` carries `usage` (quota, standing, grace, why not serving). The relay
    role tells the standing (`RelayService::StandingOf`: active, admitted, not active) and passes each call's link to
    handlers that ask for it. `store-report` is answered and kept from step 6.
+4. **The bytes:** `StoreEndpoint` serves `/pp/relay-store/1.0.0` on an Amp port: Bulk, one held channel per transfer, an
+   8 s wait for each next message. A channel's messages are handled one at a time, in order, on the host's workers, and
+   its sends go through the io lane. Every JSON message the node sends is a relay protocol answer. A refusal naming a
+   chunk (`bad_chunk`, `blob_damaged`) keeps the channel; any other ends the transfer, then closes the channel. A signed
+   open is checked as `RelayStore` checks a call (the gate is shared, `StoreGate`): the signature, the standing, then
+   the link (direct or punched, read from `SnapshotOf`), then the blob. A `put` needs a hold and an active account. Its
+   chunks are checked against the id as they land, written and synced, then recorded. One writer at a time, so two
+   holders can put one blob at once. A chunk the node has is answered as taken. A `get` needs standing, or for the
+   unsigned open a blob anyone may read; any other blob it can't have is `blob_not_found`. Its chunks are checked
+   against the kept leaves before they are sent, and counted against the read allowance (`read_limit` with `retry_at`).
+   A withheld blob answers `blob_withheld`, even after its bytes are gone (`StoreDb::IsWithheld`). A peer may have 4
+   transfers open, and all peers 32 (a transfer may hold a window of chunks). Over an in-memory mesh with core's own
+   client: chunks out of order, a bad chunk refused and the channel kept, a resume from `need`, two holders putting one
+   blob at once, a get checked against the id, the gates, the read allowance, a quiet channel closed.

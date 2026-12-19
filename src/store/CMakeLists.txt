@@ -2,11 +2,14 @@ include(PpNodeLibrary)
 set(PP_CAPABILITY store)
 
 # The store, a service the relay serves (projects/store ST015; node-services SV007): blobs held by accounts, its state
-# in SQLite (StoreDb), each blob's bytes and leaves in files (BlobFiles), and its upkeep (StoreSweeper). Headless.
+# in SQLite (StoreDb), each blob's bytes and leaves in files (BlobFiles), its calls on the relay protocol
+# (RelayStore), its bytes on /pp/relay-store/1.0.0 (StoreEndpoint) and its upkeep (StoreSweeper). Headless.
 pp_node_add_library(pp_node_store
   SOURCES
     BlobFiles.cpp
     RelayStore.cpp
+    StoreEndpoint.cpp
+    StoreGate.cpp
     StoreDb.cpp
     StoreSweeper.cpp
   PUBLIC_LIBS
