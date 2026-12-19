@@ -5,8 +5,8 @@
 (steps 1–5; the app's side of the claim is fl1's). The first loop carries messages through the node, calls as today.
 **2026-12-18:** hn3 (the owner's status) built: up, reachable, in use and payment, on the page and in `/status`. hn5's
 relayed rung fixed: the node parks on its seeds when nothing else reaches it (step 1 below).
-**2026-12-19:** hn6 (named parties, pp-specs NS018) designed: HN009–HN011 proposed, DESIGN § 8. Nothing built; it
-waits for pp-cpp-mesh's items (§ 8) and Hongwei's answer on the details.
+**2026-12-19:** hn6 (named parties, pp-specs NS018) designed: HN009–HN011 accepted (Hongwei, 2026-12-19), DESIGN § 8.
+Nothing built; it waits for pp-cpp-mesh's items (§ 8), planned as v14.6.0.
 
 **hn2, step by step** (built):
 

@@ -1,7 +1,7 @@
 # A node at home — design
 
-**Status:** Accepted (Hongwei, 2026-12-15; HN001–HN008, [DECISIONS.md](DECISIONS.md)); HN009–HN011 (§ 8) proposed
-2026-12-19. What is built: [CURRENT_STATE.md](CURRENT_STATE.md); order in [PHASES.md](PHASES.md).  
+**Status:** Accepted (Hongwei, 2026-12-15; HN001–HN008, [DECISIONS.md](DECISIONS.md); HN009–HN011, § 8, 2026-12-19).
+What is built: [CURRENT_STATE.md](CURRENT_STATE.md); order in [PHASES.md](PHASES.md).  
 **Date:** 2026-12-15  
 **Builds on:** pp-specs [first-loop](https://github.com/people-post/pp-specs/blob/main/programs/first-loop/README.md)
 (FL007: done means people who are not experts, on home networks, without a shell; FL008: a home node becomes

@@ -140,8 +140,7 @@ reachability JSON.
 ## HN009 — Two settings, helpers and listed, each with one meaning
 
 **Date:** 2026-12-19  
-**Status:** Proposed (the direction is pp-specs node-services NS018, accepted by Hongwei 2026-12-19; these details
-wait for him)  
+**Status:** Accepted (Hongwei, 2026-12-19; the direction is pp-specs node-services NS018)  
 **Decision:** A node has two settings for what it does outward on its own, and everything it does outward derives
 from them ([DESIGN § 8](DESIGN.md#8-who-the-node-talks-to-hn009hn011)).
 
@@ -171,7 +170,7 @@ drop an explicit ask).
 ## HN010 — The node says who it talks to, on the page and from a shell
 
 **Date:** 2026-12-19  
-**Status:** Proposed (NS018 item 7)  
+**Status:** Accepted (Hongwei, 2026-12-19; NS018 item 7)  
 **Decision:** The status lists every outside party the node contacted, or that contacted it on a schedule, in the
 last 24 hours: who, for what, who opened it, how often, and when last. The page shows it as "Who this node talks
 to", `/status` as `parties`, and `pp-node operator status` prints the page's words from a shell (it reads the running
@@ -185,7 +184,7 @@ needs a shell path (a server has no browser on it).
 ## HN011 — No separate read of the directory's client-compat; an update due rides the row's answer
 
 **Date:** 2026-12-19  
-**Status:** Proposed (NS018 item 5)  
+**Status:** Accepted (Hongwei, 2026-12-19; NS018 item 5)  
 **Decision:** The node stops reading the directory's `client-compat` once a day (`NodeCompatFloor`). It learns that
 it is too old from the answer to a call it makes anyway: the row's publish or the heartbeat answered `426`. Then it
 makes no further call to that directory for a day, says so once (the page's "update due" and one ERROR), and tries once
