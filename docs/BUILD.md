@@ -68,7 +68,7 @@ PP_NODE_AMP_UDP_PORT=18517 ./build/src/app/node/pp-node --pin "$PP_PIN"
   - `--status-addr host:port` or `PP_NODE_STATUS_ADDR` (empty disables; default loopback)
   - `--status-token` / `PP_NODE_STATUS_TOKEN` optional Bearer auth (gates both endpoints)
   - `/status` also carries the owner's status (projects/home-node HN006): `version`, `started_at_ms`, `update_due`
-    (a sentence, only when one is), `in_use` (`accounts`, `messages_held`, `calls_now`, `relayed_bytes_today`: each
+    (a sentence, only when one is), `in_use` (`accounts`, `messages_held`, `calls_now`, `calls_today`, `relayed_bytes_today`: each
     only while it can be read) and, on a relay with an owner, `payment` (`price_minor`, `currency`, `network`,
     `can_take_payment`, `why_not`, `networks`). The home page says the same in words.
   - It runs on pp-cpp-core's HTTP library (`pp::http`). A request must arrive within 5 s of its first byte (408 after),
