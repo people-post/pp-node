@@ -43,7 +43,8 @@ std::vector<uint8_t> Bytes(size_t size, uint8_t fill) {
 TEST_F(BlobFilesTest, ChunksLandInAnyOrderAndReadBack) {
   const uint64_t length = 2 * kMiB + 7;
   std::vector<uint8_t> whole;
-  for (uint8_t fill : {1, 2, 3}) {
+  for (const int n : {1, 2, 3}) {
+    const auto fill = static_cast<uint8_t>(n);
     const auto chunk = Bytes(fill == 3 ? 7 : kMiB, fill);
     whole.insert(whole.end(), chunk.begin(), chunk.end());
   }
