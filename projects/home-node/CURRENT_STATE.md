@@ -83,7 +83,9 @@ Nothing built; it waits for pp-cpp-mesh's items (§ 8), planned as v14.6.0.
    reach its owner wires, and the climb said `unreachable`. Found by the node lab's store scenario
    (projects/store step 8), with a node behind a symmetric NAT. The same run found the mesh's dial-back answered over
    the link to the seed (so such a node was told `direct`); pp-cpp-mesh v14.4.0 dials back from a socket of its own,
-   pinned with the store. Now N9's K is `relayed` through its seed. 11.1.0 has neither fix.
+   pinned with the store. Now N9's K is `relayed` through its seed. 11.1.0 has neither fix. pp-cpp-mesh v14.4.1
+   (pinned 2026-12-19): a node judged direct or mapped is no longer parked again each time a seed's link reconnects
+   (seen on a home node: a seed's link came back every minute, and each time the node parked on two seeds).
 2. **Its relays in the directory row.** pp-cpp-core v7.7.0 (`RegistrationPublishOpts::relays`: `relays`, and
    `multiaddrs` even when empty). The node sends both lists (`MeshListingFor`): its configured addresses, else the
    public ones it advertises, and `MeshHost::AdvertisedRelays()`. A node with relays and no address claims no serving

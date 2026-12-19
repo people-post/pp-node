@@ -45,7 +45,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR) # the top-level project (
 endif()
 
 # pp-node's own version (CS018). A release passes both from its tag (release.yml); a development build is this line's.
-set(PP_NODE_VERSION "11.2.0" CACHE STRING "Numeric pp-node version for CMake project()")
+set(PP_NODE_VERSION "11.3.0" CACHE STRING "Numeric pp-node version for CMake project()")
 set(PP_NODE_RELEASE_VERSION "" CACHE STRING "Full release version (e.g. 10.1.0-rc.1); empty: PP_NODE_VERSION")
 
 project(pp-node VERSION ${PP_NODE_VERSION} LANGUAGES CXX C)
