@@ -4,6 +4,7 @@
 #include "common/Utilities.h"
 
 #include <utility>
+#include <variant>
 
 namespace pp::node::relay {
 using namespace ::pp::core;
@@ -11,6 +12,12 @@ namespace {
 
 auto Log() {
   return logging::getLogger("pp-node");
+}
+
+using Reason = core::RelayPaymentUnavailableReason;
+
+PaymentWatcher::Availability Unavailable(const Reason code, std::string why) {
+  return PaymentWatcher::Availability{.available = false, .reason = std::move(why), .code = code};
 }
 
 // A reason the page's chain isn't the network the card names; none when it is.
@@ -77,7 +84,7 @@ void PaymentWatcher::ReadOnce() {
 void PaymentWatcher::ReadNetwork(const std::string& network, const std::vector<uint64_t>& pay_tos, const int64_t now) {
   auto ledger = options_.ledger ? options_.ledger(network) : nullptr;
   if (!ledger) {
-    Stopped(network, "no network card or setting for ledger network " + network);
+    Stopped(network, Unavailable(Reason::kNoNetwork, "no network card or setting for ledger network " + network));
     return;
   }
   auto status = ledger->Status();
@@ -86,11 +93,12 @@ void PaymentWatcher::ReadNetwork(const std::string& network, const std::vector<u
     return;
   }
   if (status->network_id != ledger->NetworkId()) {
-    Stopped(network, "the ledger node serves network " + status->network_id + ", not " + network);
+    Stopped(network, Unavailable(Reason::kWrongNetwork,
+                                 "the ledger node serves network " + status->network_id + ", not " + network));
     return;
   }
   if (status->doubt) {
-    Stopped(network, "the ledger's history is in doubt: " + *status->doubt);
+    Stopped(network, Unavailable(Reason::kHistoryInDoubt, "the ledger's history is in doubt: " + *status->doubt));
     return;
   }
   for (const uint64_t pay_to : pay_tos) {
@@ -100,7 +108,7 @@ void PaymentWatcher::ReadNetwork(const std::string& network, const std::vector<u
       return;
     }
     if (*read) {
-      Stopped(network, **read);
+      Stopped(network, std::move(**read));
       return;
     }
     ReadTail(*ledger, PaymentTarget{.network = network, .pay_to = pay_to});
@@ -141,24 +149,30 @@ void PaymentWatcher::ReadTail(PaymentLedger& ledger, const PaymentTarget& target
   TailRead(target.network);
 }
 
-Roe<std::optional<std::string>> PaymentWatcher::ReadTarget(PaymentLedger& ledger, const PaymentTarget& target,
-                                                           const LedgerStatus& status, const int64_t now) {
+Roe<std::optional<PaymentWatcher::Availability>> PaymentWatcher::ReadTarget(PaymentLedger& ledger,
+                                                                            const PaymentTarget& target,
+                                                                            const LedgerStatus& status,
+                                                                            const int64_t now) {
   auto held = store_->Cursor(target);
   if (!held) {
     return held.error();
   }
   if (!*held) {
     // A reference is always kept with its cursor (PutQuote); start one should a store have lost it.
-    auto start = StartFrom(ledger, target.pay_to, status);
-    if (!start) {
-      return start.error();
+    const CursorStart start = StartFrom(ledger, target.pay_to, status);
+    if (const auto* why = std::get_if<Availability>(&start)) {
+      if (why->code == Reason::kLedgerUnreachable) {
+        return Error(why->reason);
+      }
+      return std::optional<Availability>(*why);
     }
+    const auto& cursor = std::get<PaymentCursor>(start);
     Log().warning << "relay payments: no cursor for " << target.network << " account " << target.pay_to
-                  << "; reading from block " << start->next_height;
-    if (auto put = store_->PutCursor(target, *start); !put) {
+                  << "; reading from block " << cursor.next_height;
+    if (auto put = store_->PutCursor(target, cursor); !put) {
       return put.error();
     }
-    return std::optional<std::string>();
+    return std::optional<Availability>();
   }
   PaymentCursor cursor = **held;
   for (int i = 0; i < options_.max_pages; ++i) {
@@ -167,12 +181,13 @@ Roe<std::optional<std::string>> PaymentWatcher::ReadTarget(PaymentLedger& ledger
       return page.error();
     }
     if (auto wrong = WrongChain(ledger, page->network_id, page->genesis_hash)) {
-      return std::optional<std::string>(*wrong);
+      return std::optional<Availability>(Unavailable(Reason::kWrongNetwork, *wrong));
     }
     if (page->rewound) {
-      return std::optional<std::string>("the ledger's history is in doubt: its block " +
-                                        std::to_string(cursor.next_height - 1) +
-                                        " is not the final one this relay read; a person must look");
+      return std::optional<Availability>(
+          Unavailable(Reason::kHistoryInDoubt, "the ledger's history is in doubt: its block " +
+                                                   std::to_string(cursor.next_height - 1) +
+                                                   " is not the final one this relay read; a person must look"));
     }
     const PaymentCursor next{.next_height = page->next_height, .last_hash = page->last_hash};
     auto credits = store_->Count(target, ledger.GenesisHash(), page->transfers, next, now);
@@ -189,56 +204,69 @@ Roe<std::optional<std::string>> PaymentWatcher::ReadTarget(PaymentLedger& ledger
     }
     cursor = next;
   }
-  return std::optional<std::string>();
+  return std::optional<Availability>();
 }
 
-Roe<PaymentCursor> PaymentWatcher::StartFrom(PaymentLedger& ledger, const uint64_t pay_to, const LedgerStatus& status) {
+PaymentWatcher::CursorStart PaymentWatcher::StartFrom(PaymentLedger& ledger, const uint64_t pay_to,
+                                                      const LedgerStatus& status) {
   // An empty page from past the final height: its next height and last hash are the cursor (RP006).
   const uint64_t from = status.finalized_height ? *status.finalized_height + 1 : 0;
   auto page = ledger.TransfersTo(pay_to, from, "");
   if (!page) {
-    return page.error();
+    return Unavailable(Reason::kLedgerUnreachable, "the ledger node does not answer: " + page.error().message);
   }
   if (auto wrong = WrongChain(ledger, page->network_id, page->genesis_hash)) {
-    return Error(*wrong);
+    return Unavailable(Reason::kWrongNetwork, *wrong);
   }
   return PaymentCursor{.next_height = page->next_height, .last_hash = page->last_hash};
 }
 
-Roe<PaymentCursor> PaymentWatcher::StartCursor(const PaymentTarget& target) {
-  if (auto now = Available(target.network); !now.available) {
-    return Error(now.reason);
-  }
+PaymentWatcher::Checked PaymentWatcher::CheckAccount(const PaymentTarget& target) {
   auto ledger = options_.ledger ? options_.ledger(target.network) : nullptr;
   if (!ledger) {
-    return Error("no network card or setting for ledger network " + target.network);
+    return Checked{
+        .why = Unavailable(Reason::kNoNetwork, "no network card or setting for ledger network " + target.network)};
   }
   auto status = ledger->Status();
   if (!status) {
-    Failed(target.network, "the ledger node does not answer: " + status.error().message);
-    return Error("the ledger node does not answer: " + status.error().message);
+    const std::string why = "the ledger node does not answer: " + status.error().message;
+    Failed(target.network, why);
+    return Checked{.why = Unavailable(Reason::kLedgerUnreachable, why)};
   }
   if (status->network_id != ledger->NetworkId()) {
-    return Error("the ledger node serves network " + status->network_id + ", not " + target.network);
+    return Checked{.why = Unavailable(Reason::kWrongNetwork, "the ledger node serves network " + status->network_id +
+                                                                 ", not " + target.network)};
   }
   if (status->doubt) {
-    return Error("the ledger's history is in doubt: " + *status->doubt);
+    return Checked{.why = Unavailable(Reason::kHistoryInDoubt, "the ledger's history is in doubt: " + *status->doubt)};
   }
-  // PAYMENT.md § What the relay counts: no quote while the `pay_to` account doesn't exist.
   auto exists = ledger->AccountExists(target.pay_to);
   if (!exists) {
-    return Error("the ledger node can't say whether account " + std::to_string(target.pay_to) +
-                 " exists: " + exists.error().message);
+    return Checked{.why = Unavailable(Reason::kLedgerUnreachable, "the ledger node can't say whether account " +
+                                                                      std::to_string(target.pay_to) +
+                                                                      " exists: " + exists.error().message)};
   }
   if (!*exists) {
-    return Error("the offer's pay_to account " + std::to_string(target.pay_to) + " does not exist on " +
-                 target.network);
+    return Checked{.why = Unavailable(Reason::kNoAccount, "the pay_to account " + std::to_string(target.pay_to) +
+                                                              " does not exist on " + target.network)};
   }
-  auto start = StartFrom(*ledger, target.pay_to, *status);
-  if (!start) {
-    return start.error();
+  return Checked{.ledger = std::move(ledger), .status = std::move(*status)};
+}
+
+PaymentWatcher::CursorStart PaymentWatcher::StartCursor(const PaymentTarget& target) {
+  if (auto now = Available(target.network); !now.available) {
+    return now;
   }
-  return start;
+  // PAYMENT.md § What the relay counts: no quote while the `pay_to` account doesn't exist.
+  Checked checked = CheckAccount(target);
+  if (!checked.ledger) {
+    return std::move(checked.why);
+  }
+  return StartFrom(*checked.ledger, target.pay_to, checked.status);
+}
+
+PaymentWatcher::Availability PaymentWatcher::CheckPayTo(const PaymentTarget& target) {
+  return CheckAccount(target).why;
 }
 
 PaymentWatcher::Availability PaymentWatcher::Available(const std::string& network) const {
@@ -246,15 +274,15 @@ PaymentWatcher::Availability PaymentWatcher::Available(const std::string& networ
     const std::lock_guard<std::mutex> lock(mu_);
     if (auto it = networks_.find(network); it != networks_.end()) {
       if (it->second.stopped) {
-        return Availability{.available = false, .reason = *it->second.stopped};
+        return *it->second.stopped;
       }
       if (it->second.failures >= kFailuresBeforeUnavailable) {
-        return Availability{.available = false, .reason = it->second.last_failure};
+        return Unavailable(Reason::kLedgerUnreachable, it->second.last_failure);
       }
     }
   }
   if (!options_.ledger || !options_.ledger(network)) {
-    return Availability{.available = false, .reason = "no network card or setting for ledger network " + network};
+    return Unavailable(Reason::kNoNetwork, "no network card or setting for ledger network " + network);
   }
   return Availability{};
 }
@@ -268,13 +296,13 @@ void PaymentWatcher::Failed(const std::string& network, const std::string& why) 
   }
 }
 
-void PaymentWatcher::Stopped(const std::string& network, const std::string& why) {
+void PaymentWatcher::Stopped(const std::string& network, Availability why) {
   const std::lock_guard<std::mutex> lock(mu_);
   auto& n = networks_[network];
-  if (n.stopped != why) {
-    Log().warning << "relay payments: can't take payment on " << network << ": " << why;
+  if (!n.stopped || n.stopped->reason != why.reason) {
+    Log().warning << "relay payments: can't take payment on " << network << ": " << why.reason;
   }
-  n.stopped = why;
+  n.stopped = std::move(why);
 }
 
 void PaymentWatcher::Succeeded(const std::string& network) {

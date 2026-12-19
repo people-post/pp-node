@@ -1001,12 +1001,172 @@ def media_publishers(s):
     s.expect("every seat gone: the node holds no seat and no session", gone, "")
 
 
+# N9's numbers (projects/store PHASES step 8). The node's budget is the smallest it takes (node.store.max_total_bytes);
+# the blob spans four chunks, so a get asks every chunk the client keeps in flight at once (pp-cpp-core's 4).
+STORE_BUDGET = 16 * 1024 * 1024
+STORE_BLOB = 3 * 1024 * 1024 + 7
+STORE_BIG = 14 * 1024 * 1024
+# A device sized for bulk (a server's socket buffer, pp-cpp-mesh's kServerUdpBufferBytes); the other devices keep the
+# OS's default, as an app's mesh binds a device that serves no one (README § What it found).
+STORE_DEVICE_BUFFER = 8 * 1024 * 1024
+STORE_VERDICT_S = 90  # K's reach climb: its first verdict
+
+
+def port_forward(router, lan_ip):
+    """A home router's port forward: UDP PORT on its WAN address to `lan_ip` (made by `behind_nat`)."""
+    rules = (
+        "table ip nat {\n"
+        "  chain pre {\n"
+        "    type nat hook prerouting priority -100;\n"
+        f'    iifname "wan" udp dport {PORT} dnat to {lan_ip}:{PORT}\n'
+        "  }\n"
+        "}\n"
+    )
+    subprocess.run(["ip", "netns", "exec", router, "nft", "-f", "-"], input=rules, text=True, check=True)
+
+
+def store(s):
+    """N9 — the store on a node relay (projects/store). A public pp-node P (circuit relay on). The store's node H, a
+    pp-node-plus behind a symmetric NAT with a port forward: devices reach it on its router's address. Owned by O: O
+    behind a cone NAT with a socket sized for bulk, I (an invitee) behind another with the OS's default. O holds a blob
+    of four chunks and puts it; O gets it back, every byte matching; I holds the same blob without an upload and gets
+    it with the OS's default socket buffer. A hold past H's budget:
+    store_unavailable full. /status's store and /metrics' pp_store_* count the blob once; after a restart O gets it
+    again. A second, K, behind a symmetric NAT without a forward, is reached only through P and parks there; C
+    (an invitee at K, behind a symmetric NAT) reaches it through P (Amp nested in a circuit: a carrier link), where the
+    store is not served (relayed) and a hold that needs an upload and a get are refused store_unavailable relayed; K's
+    /status says it is reached through a public node, and its list that friends reach it by punching."""
+    p_ip = public_node(s)
+    p = s.server("p", "node", p_ip, "pp-node", {"PP_NODE_CAP_CIRCUIT_RELAY": "1"})
+    p.start()
+    h_lan, h_wan = behind_nat(s, "h", 1, "a", "symmetric")
+    port_forward("r1", h_lan)
+    k_lan, _ = behind_nat(s, "k", 5, "b", "symmetric")
+    behind_nat(s, "o", 2, "b", "cone")
+    behind_nat(s, "i", 3, "a", "cone")
+    behind_nat(s, "c", 4, "b", "symmetric")
+    store_env = {
+        "PP_NODE_RELAY_ENABLED": "1",
+        "PP_NODE_BOOTSTRAP_PEERS": p.multiaddr(),
+        "PP_NODE_STORE_MAX_TOTAL_BYTES": str(STORE_BUDGET),
+        "PP_NODE_STORE_DISK_RESERVE_BYTES": "0",
+    }
+    h = s.server("h", "h", h_lan, "pp-node-plus", store_env)
+    k = s.server("k", "k", k_lan, "pp-node-plus", store_env)
+    o = s.client("o", "o", "--udp-receive-buffer-bytes", str(STORE_DEVICE_BUFFER))
+    i = s.client("i", "i")
+    c = s.client("c", "c")
+
+    operator_key = os.path.join(s.out, f"{s.name}-operator.key")
+    if os.path.exists(operator_key):
+        os.remove(operator_key)
+    for node in (h, k):
+        code = node.operator("self-certify", "--operator-key", operator_key, "--owner", o.account)
+        s.expect(f"the operator self-certifies {node.name.upper()}, owner O", code == 0, code)
+        node.start()
+    relay = h.peer_id
+    for device in (o, i):
+        device.do("endpoint", peer=relay, multiaddr=addr(relay, h_wan))
+    for device in (o, c):
+        device.do("endpoint", peer=p.peer_id, multiaddr=p.multiaddr())
+
+    ident = o.do("relay_identity", node=relay)
+    relay_id = ident.get("relay_id")
+    s.expect("O reaches H on its router's forward: relay_identity", ident.get("ok"), ident)
+    if not relay_id:
+        return
+    o.do("card", owned_relays=[relay_id])
+    s.expect("O registers at H", o.do("relay_register", node=relay).get("ok"), "")
+    invite = o.do("invite", **{"for": i.account})
+    i.do("relay_identity", node=relay)
+    joined = i.do("relay_register", node=relay, invite=invite.get("invite"))
+    s.expect("I registers at H with O's invite", joined.get("ok"), joined)
+
+    listed = o.do("store_list", node=relay)
+    usage = listed.get("usage") or {}
+    s.expect("O's list at H: served on its direct link; H's reach verified direct",
+             listed.get("ok") and usage.get("serving") and usage.get("reach") == "direct", listed)
+    held = o.do("store_hold", node=relay, size=STORE_BLOB, salt=1)
+    s.expect("O holds a blob of four chunks: pending, every chunk needed",
+             held.get("ok") and held.get("state") == "pending" and held.get("need_count") == 4, held)
+    put = o.do("store_put", node=relay, size=STORE_BLOB, salt=1)
+    s.expect("O puts it: complete", put.get("ok") and put.get("complete"), put)
+    got = o.do("store_get", node=relay, size=STORE_BLOB, salt=1)
+    s.expect("O gets it back: every byte matches", got.get("ok") and got.get("matches"), got)
+    s.results["o_put_ms"], s.results["o_get_ms"] = put.get("ms"), got.get("ms")
+
+    again = i.do("store_hold", node=relay, size=STORE_BLOB, salt=1)
+    s.expect("I holds the same blob: complete, no upload", again.get("ok") and again.get("state") == "complete", again)
+    # The OS's default receive buffer, as an app's mesh binds: since pp-cpp-amp v9.10.0 a Bulk burst is paced to it
+    # (README § What it found); before, this get stalled and closed at about 10 s.
+    default_get = i.do("store_get", node=relay, size=STORE_BLOB, salt=1, timeout=60)
+    s.results["get_with_default_buffer"] = {key: default_get.get(key) for key in ("ok", "matches", "ms", "error")}
+    s.expect("I gets it with the OS's default socket buffer within 5 s, every byte",
+             default_get.get("ok") and default_get.get("matches") and default_get.get("ms", 1e9) <= 5000, default_get)
+
+    full = i.do("store_hold", node=relay, size=STORE_BIG, salt=3)
+    s.expect("I's hold past H's budget: store_unavailable full",
+             full.get("code") == "store_unavailable" and full.get("reason") == "full", full)
+
+    shown = h.status().get("store") or {}
+    s.expect("/status: the store on, one blob, its bytes once, of the budget",
+             shown.get("on") and shown.get("blobs") == 1 and shown.get("bytes") == STORE_BLOB
+             and shown.get("budget_bytes") == STORE_BUDGET, shown)
+    m = h.metrics()
+    s.expect("pp_store_blobs{state=complete} 1, pp_store_bytes the blob once, two holds until released",
+             metric(m, "pp_store_blobs", state="complete") == 1 and metric(m, "pp_store_bytes") == STORE_BLOB
+             and metric(m, "pp_store_holds", kind="until_released") == 2,
+             {key: metric(m, key) for key in ("pp_store_blobs", "pp_store_bytes", "pp_store_holds")})
+
+    code, seconds = h.stop()
+    s.expect("H stops in order on SIGTERM", code == 0 and seconds <= 10, {"exit": code, "seconds": seconds})
+    h.start()
+    after = o.do("store_get", node=relay, size=STORE_BLOB, salt=1)
+    s.expect("after a restart O gets it again, every byte", after.get("ok") and after.get("matches"), after)
+
+    # K, reachable only through P: neither its own address nor a router mapping reaches it (pp-cpp-mesh v14.4's
+    # dial-back comes from a socket of its own), so it parks on P, its seed (the node's hop policy).
+    relayed = s.results["k_relayed"] = {}
+    said = until(lambda: (lambda st: st if st.get("path") == "relayed" else None)(k.status()),
+                 STORE_VERDICT_S, step=1) or k.status()
+    relayed["status"] = {key: said.get(key)
+                         for key in ("path", "reason", "relays", "reach", "dial_back_dialed", "dial_back_observed")}
+    s.expect(f"K's /status within {STORE_VERDICT_S} s: relayed through P, \"Reachable through a public node.\"",
+             said.get("path") == "relayed" and p.peer_id in (said.get("relays") or [])
+             and (said.get("reach") or {}).get("answer") == "public_node", relayed["status"])
+    relayed["p_reservations"] = metric(p.metrics(), "pp_circuit_relay_reservations")
+    for device in (o, c):
+        carried = device.do("carrier", node=p.peer_id, to=k.peer_id, timeout_ms=15000)
+        s.expect(f"{device.name.upper()} reaches K through P: a carrier link",
+                 carried.get("ok") and carried.get("links") == ["carrier"], carried)
+    k_ident = c.do("relay_identity", node=k.peer_id)
+    s.expect("C reads K's identity over the carrier", k_ident.get("ok"), k_ident)
+    s.expect("O, K's owner, registers there over the carrier", o.do("relay_register", node=k.peer_id).get("ok"), "")
+    invite = o.do("invite", **{"for": c.account}, relay=k_ident.get("relay_id", ""))
+    joined = c.do("relay_register", node=k.peer_id, invite=invite.get("invite"))
+    s.expect("C registers at K with O's invite, over the carrier", joined.get("ok"), joined)
+    over = c.do("store_list", node=k.peer_id)
+    usage = over.get("usage") or {}
+    s.expect("C's list over the carrier: not served there (relayed); K reached by punching (punch_only)",
+             over.get("ok") and not usage.get("serving") and usage.get("why_not") == "relayed"
+             and usage.get("reach") == "punch_only", over)
+    pending = c.do("store_hold", node=k.peer_id, size=STORE_BLOB, salt=1)
+    s.expect("C's hold that needs an upload, over the carrier: store_unavailable relayed",
+             pending.get("code") == "store_unavailable" and pending.get("reason") == "relayed", pending)
+    refused = c.do("store_get", node=k.peer_id, size=STORE_BLOB, salt=1)
+    s.expect("C's get over the carrier: store_unavailable relayed",
+             refused.get("code") == "store_unavailable" and refused.get("reason") == "relayed", refused)
+    shown = k.status().get("store") or {}
+    s.expect("K's /status: store on, nothing held", shown.get("on") and shown.get("blobs") == 0, shown)
+
+
 SCENARIOS = {
     "N1": circuit_relay,
     "N1-cold": circuit_relay_cold,
     "N2": relay_role,
     "N3": media_relay,
     "N3-pub": media_publishers,
+    "N9": store,
 }
 
 # Run again between versions (NL004): which processes take the older side, each way round. A run whose older side
@@ -1024,7 +1184,8 @@ VERSIONS = {
     "N3-pub": [{"node": "old"}, {"b": "old-seat"}],
 }
 
-SCENARIO_EDITION = {"N1": "pp-node", "N1-cold": "pp-node", "N2": "pp-node-plus", "N3": "pp-node", "N3-pub": "pp-node"}
+SCENARIO_EDITION = {"N1": "pp-node", "N1-cold": "pp-node", "N2": "pp-node-plus", "N3": "pp-node", "N3-pub": "pp-node",
+                    "N9": "pp-node-plus"}
 
 
 def older_side_missing(base, versions, args):

@@ -1,4 +1,4 @@
-#include "relay/RelaySqlite.h"
+#include "node/relay/RelaySqlite.h"
 
 #include <filesystem>
 

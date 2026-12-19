@@ -53,7 +53,7 @@ struct RelayRegistrations::State {
   std::shared_ptr<RegistrationStore> store;
   Options options;
   mutable std::mutex mu;
-  OnInviteRevoked on_revoked;
+  std::vector<OnInviteRevoked> on_revoked;
   PaidTime paid_time;
   /** The receipt revokes held (the store's, read once), under `mu`. */
   mutable std::vector<core::ProviderReceiptRevoke> revokes;
@@ -566,13 +566,13 @@ struct RelayRegistrations::State {
         receipt_revoke = std::move(*issued);
       }
     }
-    OnInviteRevoked notify;
+    std::vector<OnInviteRevoked> notify;
     {
       const std::lock_guard<std::mutex> lock(mu);
       notify = on_revoked;
     }
-    if (notify) {
-      notify(invitee, delete_mail);
+    for (const OnInviteRevoked& tell : notify) {
+      tell(invitee, delete_mail);
     }
     RelayAnswer answer;
     answer.body.set("revoked", true);
@@ -694,9 +694,9 @@ void RelayRegistrations::SetPaidTime(PaidTime paid_time) {
   state_->paid_time = std::move(paid_time);
 }
 
-void RelayRegistrations::SetOnInviteRevoked(OnInviteRevoked on_revoked) {
+void RelayRegistrations::AddOnInviteRevoked(OnInviteRevoked on_revoked) {
   const std::lock_guard<std::mutex> lock(state_->mu);
-  state_->on_revoked = std::move(on_revoked);
+  state_->on_revoked.push_back(std::move(on_revoked));
 }
 
 } // namespace pp::node::relay

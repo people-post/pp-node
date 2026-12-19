@@ -79,7 +79,9 @@ relayed rung fixed: the node parks on its seeds when nothing else reaches it (st
    beside the mesh host) with a hop policy of its seeds (`NodeHopPolicy`: each a seed, a rendezvous and an
    introducer, pushed again every 5 s). Before that nothing parked: the mesh parks a serving node only through the
    reach its owner wires, and the climb said `unreachable`. Found by the node lab's store scenario
-   (projects/store step 8), with a node behind a symmetric NAT.
+   (projects/store step 8), with a node behind a symmetric NAT. The same run found the mesh's dial-back answered over
+   the link to the seed (so such a node was told `direct`); pp-cpp-mesh v14.4.0 dials back from a socket of its own,
+   pinned with the store. Now N9's K is `relayed` through its seed. 11.1.0 has neither fix.
 2. **Its relays in the directory row.** pp-cpp-core v7.7.0 (`RegistrationPublishOpts::relays`: `relays`, and
    `multiaddrs` even when empty). The node sends both lists (`MeshListingFor`): its configured addresses, else the
    public ones it advertises, and `MeshHost::AdvertisedRelays()`. A node with relays and no address claims no serving

@@ -32,6 +32,12 @@
   paid time and admission; `pay-quote` answers `seen` and `admitted_until`. Tested on the fake ledger: admission and
   its end, counted and seen together, a dropped block, a resend, a ledger that can't read ahead, the credit at finality.
 
+- RP009–RP011 (built with the store, its step 6): `offers` answers `payment_networks`, `limits` (`RelayLimitsNow`:
+  the grace, `node.relay.grace_days`; the mailbox's limits while it runs; the store's while it is on) and the end
+  notice `end-set` takes (`payments.db`'s `end_notice`). `offer-set` passes the mailbox's limits to core's check
+  (`invalid_request` with `body.limits`) and, last, reads a priced offer's `pay_to` on the ledger
+  (`PaymentWatcher::CheckPayTo`). Every `payment_unavailable`, `pay-quote`'s too, carries `body.reason`.
+
 `/status`'s payment section and the owner's page line came with home-node hn3: the price to friends, its network,
 and whether the relay can count payments there now, and why not.
 

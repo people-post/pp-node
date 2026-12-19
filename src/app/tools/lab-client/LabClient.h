@@ -6,6 +6,7 @@
 // commands (a watch's mail, a bridge opened to it, a seat's frames) it says as an event line of its own or counts.
 
 #include "tools/common/AmpPeer.h"
+#include "tools/lab-client/LabStore.h"
 
 #include "core/crypto/CryptoTypes.h"
 #include "core/crypto/MlDsa.h"
@@ -54,6 +55,8 @@ public:
     uint16_t port = 4001;
     std::vector<std::string> seeds;
     core::ByteVector account_seed; // empty: a random account
+    /** The socket's receive buffer; 0: the OS default, as an app's mesh binds a device that serves no one. */
+    size_t udp_receive_buffer_bytes = 0;
   };
   using Emit = std::function<void(const Object& line)>;
 
@@ -139,6 +142,8 @@ private:
   std::unique_ptr<tools::AmpPeer> peer_;
   std::unique_ptr<mesh::CircuitClientCoordinator> circuit_;
   std::unique_ptr<mesh::MediaRelayClientCoordinator> media_;
+  /** The store's calls and bytes, and carriers (LabStore). */
+  std::unique_ptr<LabStore> store_;
   /** This device's seat on a node's media relay (one at a time, as a device holds one), and what it heard. */
   std::shared_ptr<Media> seat_;
   std::optional<LabAccount> account_;

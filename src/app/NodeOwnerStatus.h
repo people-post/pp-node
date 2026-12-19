@@ -54,11 +54,33 @@ struct NodeOwnerStatus {
     std::string offer_network;
   };
   std::optional<Payment> payment;
+
+  /** The store, on a relay (projects/store DESIGN § 11); none in a build without it, or with the relay off. */
+  struct Store {
+    /** Off by its setting (`node.store.enabled`); the rest is empty then. */
+    bool on = true;
+    /** Past its budget, or the disk at its reserve: nothing new fits. */
+    bool full = false;
+    uint64_t blobs = 0;
+    uint64_t bytes = 0;
+    /** The node's budget (`node.store.max_total_bytes`). */
+    uint64_t budget_bytes = 0;
+    /** The most one account holds, bytes (shown as a share: no names, no ids). */
+    uint64_t largest_account_bytes = 0;
+    uint64_t damaged_chunks = 0;
+    uint64_t reports = 0;
+    /** The node is reached only through public nodes: friends get blobs once their phone is punched to it. */
+    bool reached_through_public_node = false;
+  };
+  std::optional<Store> store;
+
+  /** When the relay ends, from its provider's end notice (Unix ms); none without one. */
+  std::optional<int64_t> ends_at;
 };
 
 /** One line of the page: a heading's word and a sentence. */
 struct OwnerStatusLine {
-  /** "Up", "In use" or "Payment". */
+  /** "Up", "In use", "Payment", "Store" or "Ending". */
   std::string heading;
   std::string text;
 };
@@ -67,8 +89,10 @@ struct OwnerStatusLine {
 std::vector<OwnerStatusLine> OwnerStatusLines(const NodeOwnerStatus& status, int64_t now_ms);
 
 /**
- * The keys `/status` adds: `version`, `started_at_ms`, `update_due` (when one is), `in_use` (what can be read) and
- * `payment` (on a relay with an owner: `price_minor`, `currency`, `can_take_payment`, `why_not`, `networks`).
+ * The keys `/status` adds: `version`, `started_at_ms`, `update_due` (when one is), `in_use` (what can be read),
+ * `payment` (on a relay with an owner: `price_minor`, `currency`, `can_take_payment`, `why_not`, `networks`), `store`
+ * (on a relay with the store: `on`, `full`, `blobs`, `bytes`, `budget_bytes`, `largest_account_share`,
+ * `damaged_chunks`, `reports`) and `ends_at` (when its provider gave an end notice).
  */
 void AddOwnerStatus(Object& into, const NodeOwnerStatus& status);
 

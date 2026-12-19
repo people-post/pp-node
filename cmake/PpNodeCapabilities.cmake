@@ -8,8 +8,9 @@ set(PP_CAPABILITY_BELOW_node base people payment net)
 # The relay role, an add-on only pp-node-plus links (node-services SV007), and the services it serves.
 set(PP_CAPABILITY_BELOW_relay base people payment net)
 set(PP_CAPABILITY_BELOW_mailbox base people payment net relay)
+set(PP_CAPABILITY_BELOW_store base people payment net relay)
 # pp-node's ledger role: a pp-ledger relay or miner on the node's mesh.
 set(PP_CAPABILITY_BELOW_ledger base)
-set(PP_CAPABILITY_ORDER_EXTRA node relay mailbox ledger)
+set(PP_CAPABILITY_ORDER_EXTRA node relay mailbox store ledger)
 get_filename_component(PP_CAPABILITIES_DIR "${CMAKE_CURRENT_LIST_DIR}/../capabilities" ABSOLUTE)
 set(PP_CAPABILITIES_APP_MODULES PpNodeCapabilitiesBuild)

@@ -111,3 +111,20 @@ TEST(RelaySettingsTest, PaymentSettingsAreCheckedAndGoTogether) {
   EXPECT_EQ(s->payment_networks, "/var/lib/pp-node/networks");
   EXPECT_TRUE(unknown.empty());
 }
+
+// projects/store DESIGN § 9: one grace for the relay, and the shortest end notice.
+TEST(RelaySettingsTest, TheGraceIsZeroToAYear) {
+  EXPECT_EQ(relay::RelaySettings::Read(nullptr, {})->grace_days, 30);
+  Object section;
+  section.set("grace_days", int64_t{366});
+  EXPECT_FALSE(static_cast<bool>(relay::RelaySettings::Read(&section, {})));
+  section.set("grace_days", int64_t{0});
+  std::vector<std::string> unknown;
+  const auto s = relay::RelaySettings::Read(&section, {}, &unknown);
+  ASSERT_TRUE(static_cast<bool>(s));
+  EXPECT_EQ(s->grace_days, 0);
+  EXPECT_TRUE(unknown.empty());
+  FakeEnv env;
+  env.vars["PP_NODE_RELAY_GRACE_DAYS"] = "90";
+  EXPECT_EQ(relay::RelaySettings::Read(nullptr, env.Lookup())->grace_days, 90);
+}

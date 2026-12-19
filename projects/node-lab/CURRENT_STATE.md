@@ -1,6 +1,6 @@
 # The node lab — current state
 
-**As of:** 2026-12-12
+**As of:** 2026-12-18
 
 NL001–NL009 accepted (Hongwei, 2026-12-11). The first cut is built ([PHASES.md](PHASES.md) 1, 2 and 4; 3 and 5 wait
 for the hosted runner), N3's seats and the old seat, and pp-cpp-mesh v13.5.0's `publishers` across versions (6a–6c);
@@ -21,6 +21,12 @@ how to run it:
 - **N1-cold** (N1 without A's park, on pp-cpp-amp v9.4.0 and pp-cpp-mesh v13.4.0) passes five runs of five, and five
   of five with v10.1.0's `pp-node` (a new device, an older node); its refusal of an unknown PeerId arrives at about
   6.0 s. The build before those pins fails it three runs of three: the channel closes at 5.0 s (`closed`).
+- **N9** (the store, projects/store step 8; 2026-12-19) passes three runs of three, about 25 s a run, on
+  pp-cpp-amp v9.11.0 and pp-cpp-mesh v14.4.0. It found three things, all fixed and now checked: a Bulk get into the
+  OS's default socket stalled (pp-cpp-amp v9.10.0), the mesh's dial-back told a node behind a NAT it was direct
+  (pp-cpp-mesh v14.4.0), and the node never wired the mesh's reach for its relayed rung (projects/home-node hn5
+  step 1). The client's store commands:
+  `carrier`, `store_hold`, `store_put`, `store_get`, `store_list`; `--udp-receive-buffer-bytes` sizes its socket.
 - **The nightly** (`.github/workflows/lab-nightly.yml`, 09:53 UTC) is written, not yet run on the hosted runner:
   informational for two weeks from its first run on `main` (NL007), then the gate goes into `docs/RELEASE.md`.
 - **What it found** (tools/lab/README.md § What it found): a device whose link to the node was cold lost it at Amp's

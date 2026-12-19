@@ -11,9 +11,10 @@
 #include "node/Names.h"
 
 /**
- * What the relay role's SQLite stores share (RegistrationStore, PaymentStore): a prepared statement, a script, and
- * opening a store's file with its schema version checked (projects/node-services SV007: `<work dir>/<file>`, 0600 in a
- * 0700 folder; a newer schema is refused untouched, NR001).
+ * What the SQLite stores of the relay role (RegistrationStore, PaymentStore) and of the services above it (the store's
+ * StoreDb) share: a prepared statement, a script, and opening a store's file with its schema version checked
+ * (projects/node-services SV007: `<work dir>/<file>`, 0600 in a 0700 folder; a newer schema is refused untouched,
+ * NR001). Its users link SQLite themselves.
  */
 namespace pp::node::relay::sqlite {
 using namespace ::pp::core;

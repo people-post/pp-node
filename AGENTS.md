@@ -83,7 +83,7 @@ builds their images and runs the image smoke, and configures every supported mod
 
 | Task | Where to look |
 |------|---------------|
-| A node service (relay, mailbox, ledger) | `include/node/<service>/`, `src/<service>/`, `docs/services/`, [`cmake/PpNodeServices.cmake`](cmake/PpNodeServices.cmake) |
+| A node service (relay, mailbox, store, ledger) | `include/node/<service>/`, `src/<service>/`, `docs/services/`, [`cmake/PpNodeServices.cmake`](cmake/PpNodeServices.cmake) |
 | What a node hosts for the mesh | `include/node/hosting/`, `src/hosting/`, [docs/services/hosting.md](docs/services/hosting.md) |
 | The binaries' start, config, status HTTP | `src/app/node/`, [docs/CONFIGURATION.md](docs/CONFIGURATION.md) |
 | Moving a pin | [`cmake/PpPins.cmake`](cmake/PpPins.cmake); a library release is tagged `lib-v*` after the green merge |

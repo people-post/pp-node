@@ -68,8 +68,12 @@ bool PumpUntil(const std::vector<AmpPeer*>& peers, Pred&& done, const int timeou
   return done();
 }
 
-/** A new identity (random) on a socket bound to `bind_ep`, started; it takes inbound associations when asked. */
-pp::Roe<std::unique_ptr<AmpPeer>> MakeAmpPeer(const pp::adp::IpEndpoint& bind_ep, bool accept_inbound);
+/**
+ * A new identity (random) on a socket bound to `bind_ep`, started; it takes inbound associations when asked. Its receive
+ * buffer `receive_buffer_bytes` (0: the OS default).
+ */
+pp::Roe<std::unique_ptr<AmpPeer>> MakeAmpPeer(const pp::adp::IpEndpoint& bind_ep, bool accept_inbound,
+                                              size_t receive_buffer_bytes = 0);
 
 /** The failure type a mesh completion carries for `Result` (docs/ERRORS.md in pp-cpp-mesh). */
 template <typename Result>

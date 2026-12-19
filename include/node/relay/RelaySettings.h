@@ -46,6 +46,12 @@ struct RelaySettings {
   std::string payment_networks;
   /** `payment_quote_hours` / PP_NODE_RELAY_PAYMENT_QUOTE_HOURS: how long a quote lasts, 1 to 168. */
   int64_t payment_quote_hours = 24;
+  /**
+   * `grace_days` / PP_NODE_RELAY_GRACE_DAYS, 0 to 365: the grace after an account's standing ends, in which it can still
+   * take out what the relay keeps for it, and the shortest end notice its provider may give (projects/store DESIGN § 9;
+   * `limits.grace_s` in `offers`). The relay's, whether or not its store is on.
+   */
+  int64_t grace_days = 30;
 
   using Env = SettingsEnv;
 

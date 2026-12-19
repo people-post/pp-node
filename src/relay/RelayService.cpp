@@ -7,6 +7,7 @@
 #include "common/Utilities.h"
 
 #include <filesystem>
+#include <chrono>
 #include <utility>
 
 namespace pp::node::relay {
@@ -96,6 +97,7 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
     }
   });
   registrations_->AddCalls(calls_);
+  limits_ = std::make_shared<RelayLimitsNow>(static_cast<uint64_t>(options.settings.grace_days) * 24 * 60 * 60);
   // The owner's offer (projects/relay-payment): only a relay that names its owner takes one.
   if (certificate_ && owner_) {
     auto payments = PaymentStore::Open(options.work_dir);
@@ -103,6 +105,10 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
       return payments.error();
     }
     payment_store_ = std::shared_ptr<PaymentStore>(std::move(*payments));
+    // The watcher that credits quotes (idle, it reads nothing) and reads an offer's `pay_to`. Its ledgers are the node
+    // app's (RP003).
+    payment_watcher_ = std::make_shared<PaymentWatcher>(
+        payment_store_, PaymentWatcher::Options{.ledger = options.payment_ledger, .clock = options.clock});
     offers_ = std::make_unique<RelayOffers>(
         payment_store_,
         RelayOffers::Options{.relay_id = certificate_->relay_id,
@@ -119,11 +125,11 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
                                return std::nullopt;
                              },
                              .known_networks = options.payment_networks,
+                             .check_pay_to = [watcher = payment_watcher_](
+                                                 const PaymentTarget& target) { return watcher->CheckPayTo(target); },
+                             .limits = limits_,
                              .clock = options.clock});
     offers_->AddCalls(calls_);
-    // Quotes, and the watcher that credits them (idle, it reads nothing). Its ledgers are the node app's (RP003).
-    payment_watcher_ = std::make_shared<PaymentWatcher>(
-        payment_store_, PaymentWatcher::Options{.ledger = options.payment_ledger, .clock = options.clock});
     payments_ = std::make_unique<RelayPayments>(
         payment_store_, payment_watcher_,
         RelayPayments::Options{
@@ -197,6 +203,7 @@ void RelayService::Stop() {
   payments_.reset();
   payment_watcher_.reset();
   offers_.reset();
+  limits_.reset();
   payment_store_.reset();
   registrations_.reset();
   registration_store_.reset();
@@ -212,12 +219,50 @@ std::optional<std::string> RelayService::Failure() const {
   return std::nullopt;
 }
 
+RelayStanding RelayService::StandingOf(const std::string& account_id) const {
+  if (!started_ || !registrations_) {
+    return RelayStanding::kNotActive;
+  }
+  if (owner_ && *owner_ == account_id) {
+    return RelayStanding::kActive;
+  }
+  // A revoked invite leaves the registration collect-only: not active, so what it keeps goes into its grace.
+  if (const auto registered = registrations_->Find(account_id); !registered || registered->collect_only) {
+    return RelayStanding::kNotActive;
+  }
+  const auto paid_time = payments_ ? payments_->PaidTime()(account_id) : std::nullopt;
+  if (!paid_time || !payment_store_) {
+    return RelayStanding::kActive; // a free relay
+  }
+  const int64_t now =
+      options_.clock
+          ? options_.clock()
+          : std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
+                .count();
+  if (const auto paid = payment_store_->PaidUntil(account_id); paid && *paid > now) {
+    return RelayStanding::kActive;
+  }
+  if (const auto admitted = payment_store_->AdmittedUntil(account_id, now); admitted && *admitted > now) {
+    return RelayStanding::kAdmitted;
+  }
+  // Registered on a priced relay without paid time: registered before the price, until its registration ends.
+  return RelayStanding::kActive;
+}
+
 std::optional<int64_t> RelayService::CountRegistrations() const {
   if (!started_ || !registration_store_) {
     return std::nullopt;
   }
   auto count = registration_store_->CountRegistrations();
   return count ? std::optional<int64_t>(*count) : std::nullopt;
+}
+
+std::optional<int64_t> RelayService::EndsAt() const {
+  if (!started_ || !offers_) {
+    return std::nullopt;
+  }
+  const auto notice = offers_->EndNotice();
+  return notice ? std::optional<int64_t>(notice->ends_at) : std::nullopt;
 }
 
 std::optional<RelayService::PaymentView> RelayService::Payment() const {

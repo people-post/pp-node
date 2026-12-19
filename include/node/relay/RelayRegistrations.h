@@ -100,9 +100,12 @@ public:
   using PaidTime = std::function<std::optional<int64_t>(const std::string& account_id)>;
   void SetPaidTime(PaidTime paid_time);
 
-  /** Told when the owner revokes an invite: the invitee, and whether its waiting mail goes now. */
+  /**
+   * Told when the owner revokes an invite: the invitee, and whether what the relay keeps for it goes now (`delete_mail`:
+   * its waiting mail, its store holds). Each service that keeps things for accounts adds one.
+   */
   using OnInviteRevoked = std::function<void(const std::string& invitee, bool delete_mail)>;
-  void SetOnInviteRevoked(OnInviteRevoked on_revoked);
+  void AddOnInviteRevoked(OnInviteRevoked on_revoked);
 
 private:
   struct State;

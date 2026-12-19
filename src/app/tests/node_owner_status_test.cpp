@@ -131,4 +131,54 @@ TEST(NodeOwnerStatusTest, DayCount) {
   EXPECT_EQ(count.Today(45, kDay + 2 * kDayMs + kHourMs), 15u);
 }
 
+// projects/store DESIGN § 11: the store's line, in words; its keys on /status.
+TEST(NodeOwnerStatusTest, TheStoreLineAndTheEndNotice) {
+  NodeOwnerStatus status = Running();
+  EXPECT_EQ(Find(pp::node::OwnerStatusLines(status, status.started_at_ms), "Store"), "") << "no store: no line";
+
+  NodeOwnerStatus::Store store;
+  store.blobs = 3;
+  store.bytes = 400'000'000;
+  store.budget_bytes = 2'000'000'000;
+  store.largest_account_bytes = 300'000'000;
+  status.store = store;
+  std::string line = Find(pp::node::OwnerStatusLines(status, status.started_at_ms), "Store");
+  EXPECT_NE(line.find("On. 3 files, 400 MB of 2.0 GB; the most one account keeps is 75%."), std::string::npos) << line;
+  EXPECT_NE(line.find("Files move only on direct or punched links."), std::string::npos) << line;
+  EXPECT_EQ(line.find("damaged"), std::string::npos) << line;
+
+  status.store->full = true;
+  status.store->reached_through_public_node = true;
+  status.store->damaged_chunks = 1;
+  status.store->reports = 2;
+  line = Find(pp::node::OwnerStatusLines(status, status.started_at_ms), "Store");
+  EXPECT_EQ(line.rfind("Full: it takes nothing new.", 0), 0u) << line;
+  EXPECT_NE(line.find("reached only through public nodes"), std::string::npos) << line;
+  EXPECT_NE(line.find("1 damaged piece waiting"), std::string::npos) << line;
+  EXPECT_NE(line.find("2 reports of public files waiting"), std::string::npos) << line;
+
+  Object out;
+  pp::node::AddOwnerStatus(out, status);
+  const Object* keys = out.getObject("store");
+  ASSERT_TRUE(keys);
+  EXPECT_EQ(keys->getIf<bool>("on").value_or(false), true);
+  EXPECT_EQ(keys->getIf<bool>("full").value_or(false), true);
+  EXPECT_EQ(keys->getIf<int64_t>("bytes").value_or(0), 400'000'000);
+  EXPECT_EQ(keys->getIf<int64_t>("reports").value_or(0), 2);
+  EXPECT_DOUBLE_EQ(keys->getIf<double>("largest_account_share").value_or(0), 0.75);
+  EXPECT_FALSE(out.contains("ends_at"));
+
+  status.store = NodeOwnerStatus::Store{};
+  status.store->on = false;
+  status.ends_at = kDay + 30 * kDayMs;
+  const auto lines = pp::node::OwnerStatusLines(status, status.started_at_ms);
+  EXPECT_EQ(Find(lines, "Store").rfind("Off (node.store.enabled)", 0), 0u) << Find(lines, "Store");
+  EXPECT_NE(Find(lines, "Ending").find("ends on 2027-01-17 00:00 UTC"), std::string::npos) << Find(lines, "Ending");
+  Object off;
+  pp::node::AddOwnerStatus(off, status);
+  ASSERT_TRUE(off.getObject("store"));
+  EXPECT_FALSE(off.getObject("store")->contains("bytes"));
+  EXPECT_EQ(off.getIf<int64_t>("ends_at").value_or(0), kDay + 30 * kDayMs);
+}
+
 } // namespace

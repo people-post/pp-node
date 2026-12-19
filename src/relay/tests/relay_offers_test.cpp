@@ -1,6 +1,9 @@
-// The owner's offer on a node relay (pp-specs NODE_RELAY_RECORDS.md § Offer, § Giving a relay its offer;
-// projects/relay-payment): `offers` serves what the relay holds, `offer-set` takes a newer one the owner signed, checked
-// with the owner's key as the node holds it (RP002), and refuses an earlier one, so nobody can put an older price back.
+// The owner's offer on a node relay (pp-specs NODE_RELAY_RECORDS.md § Offer, § Giving a relay its offer, § What the
+// relay says of itself, § The end notice; projects/relay-payment): `offers` serves what the relay holds, the networks
+// it reads and the limits it enforces; `offer-set` takes a newer one the owner signed, checked with the owner's key as
+// the node holds it (RP002), and refuses an earlier one, so nobody can put an older price back, one promising more
+// than the relay enforces (RP010), and a price whose `pay_to` the ledger doesn't confirm (RP011); `end-set` takes the
+// provider's end notice, at least a grace period ahead.
 
 #include "node/relay/RelayOffers.h"
 
@@ -11,6 +14,7 @@
 #include "core/crypto/MlDsa.h"
 #include "core/crypto/SignedBytes.h"
 #include "core/crypto/TypedBlob.h"
+#include "core/net/RelayPayment.h"
 #include "core/net/certificate/NodeRelayRecords.h"
 #include "core/net/certificate/RelayCertificate.h"
 
@@ -37,6 +41,8 @@ namespace {
 
 constexpr int64_t kNow = 1796169600000; // 2026-12-02
 constexpr int64_t kMinute = 60 * 1000;
+constexpr uint64_t kGraceS = 30 * 24 * 3600;
+constexpr int64_t kGraceMs = static_cast<int64_t>(kGraceS) * 1000;
 const std::string kNetwork = "pp-test-net";
 
 /** An account: its signing key from a seed. */
@@ -77,6 +83,12 @@ protected:
                                             .owner = owner_.id,
                                             .owner_key = [this]() { return owner_key_; },
                                             .known_networks = [this]() { return known_networks_; },
+                                            .check_pay_to =
+                                                [this](const relay::PaymentTarget& target) {
+                                                  read_pay_to_.push_back(target);
+                                                  return pay_to_;
+                                                },
+                                            .limits = limits_,
                                             .clock = [this]() { return now_; }});
     router_ = relay::RelayCallRouter{};
     offers_->AddCalls(router_);
@@ -114,6 +126,28 @@ protected:
     return router_.Route("QmSomePeer", std::vector<uint8_t>(text.begin(), text.end()));
   }
   relay::RelayAnswer Set(const Object& offer) { return Call("offer-set", offer); }
+  relay::RelayAnswer SetEnd(const Object& notice) { return Call("end-set", notice); }
+
+  /** The owner's end notice for this relay. */
+  Object EndJson(const int64_t issued_at, const int64_t ends_at) const {
+    RelayEndNotice notice;
+    notice.provider = owner_.id;
+    notice.relay_id = relay_id_;
+    notice.issued_at = issued_at;
+    notice.ends_at = ends_at;
+    const core::ByteVector secret = owner_.signing.secret_key;
+    auto signed_notice = SignRelayEndNotice(notice, [secret](const core::ByteVector& bytes) -> Roe<std::string> {
+      return Base64Encode(SignTyped(secret, bytes).value());
+    });
+    return RelayEndNoticeToJson(signed_notice.value());
+  }
+
+  /** `offers`' whole answer, read as an app reads it. */
+  RelayOffersAnswer Answer() {
+    const auto answer = Call("offers", Object{});
+    EXPECT_EQ(answer.status, 200);
+    return ReadRelayOffersAnswer(answer.body, relay_id_, owner_.id, owner_.public_key).value();
+  }
 
   /** The offers `offers` answers. */
   std::vector<Object> Served() {
@@ -136,6 +170,9 @@ protected:
   RelayId relay_id_;
   std::optional<std::string> owner_key_ = owner_.public_key;
   std::vector<std::string> known_networks_ = {kNetwork};
+  std::shared_ptr<relay::RelayLimitsNow> limits_ = std::make_shared<relay::RelayLimitsNow>(kGraceS);
+  relay::PaymentWatcher::Availability pay_to_;
+  std::vector<relay::PaymentTarget> read_pay_to_;
   int64_t now_ = kNow;
   fs::path dir_ = fs::temp_directory_path() /
                   ("pp-relay-offers-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -211,6 +248,8 @@ TEST_F(RelayOffersTest, APricedOfferIsTakenOnANetworkTheRelayCanRead) {
   ASSERT_TRUE(in_force);
   EXPECT_EQ(in_force->price_minor, 500u);
   EXPECT_EQ(RelayOfferPayTo(*in_force)->network_id, kNetwork);
+  ASSERT_EQ(read_pay_to_.size(), 1u) << "its pay_to read on the ledger, once";
+  EXPECT_EQ(read_pay_to_[0], (relay::PaymentTarget{.network = kNetwork, .pay_to = 4242}));
 
   // Free again: a newer offer at price 0.
   EXPECT_EQ(Set(OfferJson(kNow + kMinute)).status, 200);
@@ -221,7 +260,9 @@ TEST_F(RelayOffersTest, APricedOfferOnANetworkTheRelayCantReadIsPaymentUnavailab
   known_networks_.clear();
   const auto refused = Set(OfferJson(kNow, 500));
   EXPECT_EQ(refused.code, "payment_unavailable");
+  EXPECT_EQ(refused.body.getString("reason").value_or(""), "no_network");
   EXPECT_TRUE(Served().empty());
+  EXPECT_TRUE(read_pay_to_.empty()) << "the ledger is read last";
   EXPECT_EQ(Set(OfferJson(kNow)).status, 200) << "a free offer needs no network";
 
   // The contract's order: an older priced offer reads invalid_request before its network is looked at.
@@ -251,6 +292,98 @@ TEST_F(RelayOffersTest, TheKeptOwnerKeyIsTheClaimingAccountsOnly) {
   EXPECT_EQ(fs::status(fs::path(relay_dir) / relay::kRelayOwnerKeyFileName).permissions() & fs::perms::all,
             fs::perms::owner_read | fs::perms::owner_write);
 #endif
+}
+
+// RP011: a price is taken only once the ledger says its pay_to account exists; no answer is a refusal too.
+TEST_F(RelayOffersTest, APricedOfferWaitsForTheLedgerToConfirmItsPayTo) {
+  pay_to_ = {.available = false, .reason = "no such account", .code = RelayPaymentUnavailableReason::kNoAccount};
+  auto refused = Set(OfferJson(kNow, 500));
+  EXPECT_EQ(refused.status, 503);
+  EXPECT_EQ(refused.code, "payment_unavailable");
+  EXPECT_EQ(refused.body.getString("reason").value_or(""), "no_account");
+  pay_to_ = {.available = false, .reason = "no node", .code = RelayPaymentUnavailableReason::kLedgerUnreachable};
+  refused = Set(OfferJson(kNow, 500));
+  EXPECT_EQ(refused.body.getString("reason").value_or(""), "ledger_unreachable");
+  EXPECT_TRUE(Served().empty());
+
+  pay_to_ = {};
+  EXPECT_EQ(Set(OfferJson(kNow, 500)).status, 200) << "the owner's app tries again";
+  EXPECT_EQ(offers_->InForce(RelayOfferWho::Friends)->price_minor, 500u);
+}
+
+// RP009: beside the offers, the networks the relay reads and what it enforces, open to anyone.
+TEST_F(RelayOffersTest, TheAnswerSaysWhatTheRelayReadsAndEnforces) {
+  RelayOffersAnswer answer = Answer();
+  EXPECT_EQ(answer.payment_networks, std::vector<std::string>{kNetwork});
+  ASSERT_TRUE(answer.limits);
+  EXPECT_EQ(answer.limits->grace_s, kGraceS);
+  EXPECT_FALSE(answer.limits->store) << "the store is off";
+  EXPECT_FALSE(answer.end);
+
+  const RelayMailboxLimits mailbox{.retention_days = 7, .max_records = 1000, .max_bytes = 16777216};
+  const RelayStoreLimits store{.quota_bytes = 256u << 20,
+                               .max_blob_bytes = 256u << 20,
+                               .max_pending = 4,
+                               .pending_s = 86400,
+                               .read_bytes_per_day = 4ull << 30,
+                               .anyone_by = "owner"};
+  limits_->SetMailbox(mailbox);
+  limits_->SetStore(store);
+  answer = Answer();
+  EXPECT_EQ(answer.limits, (RelayLimits{.grace_s = kGraceS, .mailbox = mailbox, .store = store}));
+  limits_->SetStore(std::nullopt);
+  EXPECT_FALSE(Answer().limits->store);
+}
+
+// RP010: an offer may promise less than the relay enforces, never more; the refusal says what the relay enforces.
+TEST_F(RelayOffersTest, AnOfferPromisingMoreThanTheRelayEnforcesIsRefusedWithItsLimits) {
+  EXPECT_EQ(Set(OfferJson(kNow - 2 * kMinute)).status, 200) << "no mailbox: nothing to check it against";
+  limits_->SetMailbox(RelayMailboxLimits{.retention_days = 5, .max_records = 1000, .max_bytes = 16777216});
+  const auto refused = Set(OfferJson(kNow - kMinute)); // promises 7 days
+  EXPECT_EQ(refused.code, "invalid_request");
+  const auto* limits = refused.body.getObject("limits");
+  ASSERT_TRUE(limits);
+  const auto read = RelayLimitsFromJson(*limits);
+  ASSERT_TRUE(read);
+  EXPECT_EQ(read->mailbox.retention_days, 5u);
+  EXPECT_EQ(read->grace_s, kGraceS);
+  EXPECT_EQ(Set(OfferJson(kNow, 0, nullptr, nullptr, std::nullopt, RelayOfferWho::Friends, 3)).status, 200);
+}
+
+TEST_F(RelayOffersTest, TheEndNoticeIsTakenServedAndWithdrawn) {
+  EXPECT_FALSE(offers_->EndNotice());
+  const Object notice = EndJson(kNow, kNow + kGraceMs);
+  ASSERT_EQ(SetEnd(notice).status, 200);
+  EXPECT_EQ(SetEnd(notice).status, 200) << "the held notice again";
+  ASSERT_TRUE(offers_->EndNotice());
+  EXPECT_EQ(offers_->EndNotice()->ends_at, kNow + kGraceMs);
+  const auto served = Call("offers", Object{});
+  ASSERT_TRUE(served.body.getObject("end"));
+  EXPECT_EQ(*served.body.getObject("end"), notice) << "served as received";
+  EXPECT_EQ(Answer().end->ends_at, kNow + kGraceMs);
+
+  Open();
+  EXPECT_EQ(offers_->EndNotice()->ends_at, kNow + kGraceMs) << "kept across a restart";
+
+  // Sooner than a grace period after it is issued, older, or not the owner's: refused, and the held one stands.
+  EXPECT_EQ(SetEnd(EndJson(kNow + kMinute, kNow + kMinute + kGraceMs - 1)).code, "invalid_request");
+  EXPECT_EQ(SetEnd(EndJson(kNow - kMinute, kNow + 2 * kGraceMs)).code, "invalid_request");
+  EXPECT_EQ(offers_->EndNotice()->ends_at, kNow + kGraceMs);
+
+  // A later notice moves the end; ends_at 0 withdraws it.
+  ASSERT_EQ(SetEnd(EndJson(kNow + kMinute, kNow + 2 * kGraceMs)).status, 200);
+  EXPECT_EQ(offers_->EndNotice()->ends_at, kNow + 2 * kGraceMs);
+  ASSERT_EQ(SetEnd(EndJson(kNow + 2 * kMinute, 0)).status, 200);
+  EXPECT_FALSE(offers_->EndNotice());
+  EXPECT_FALSE(Call("offers", Object{}).body.getObject("end"));
+  EXPECT_EQ(SetEnd(EndJson(kNow + kMinute, kNow + 3 * kGraceMs)).code, "invalid_request")
+      << "an older notice can't come back after the withdrawal";
+}
+
+TEST_F(RelayOffersTest, WithoutTheOwnersKeyNoEndNoticeIsTaken) {
+  owner_key_.reset();
+  EXPECT_EQ(SetEnd(EndJson(kNow, kNow + kGraceMs)).code, "invalid_request");
+  EXPECT_FALSE(offers_->EndNotice());
 }
 
 } // namespace

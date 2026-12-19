@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <mutex>
 #include <utility>
+#include <variant>
 
 namespace pp::node::relay {
 using namespace ::pp::core;
@@ -119,10 +120,15 @@ struct RelayPayments::State {
       return RelayRefusal("payment_unavailable", pay_to.error().message);
     }
     const PaymentTarget target{.network = pay_to->network_id, .pay_to = pay_to->account};
-    auto start = watcher ? watcher->StartCursor(target) : Roe<PaymentCursor>(Error("this relay reads no ledger"));
-    if (!start) {
-      return RelayRefusal("payment_unavailable", start.error().message);
+    if (!watcher) {
+      return RelayPaymentUnavailable(core::RelayPaymentUnavailableReasonName(RelayPaymentUnavailableReason::kNoNetwork),
+                                     "this relay reads no ledger");
     }
+    const PaymentWatcher::CursorStart started = watcher->StartCursor(target);
+    if (const auto* why = std::get_if<PaymentWatcher::Availability>(&started)) {
+      return RelayPaymentUnavailable(core::RelayPaymentUnavailableReasonName(why->code), why->reason);
+    }
+    const PaymentCursor start = std::get<PaymentCursor>(started);
     const PaymentQuote quote{.reference = core::PayReferenceText(Random()),
                              .account_id = account,
                              .network = target.network,
@@ -132,7 +138,7 @@ struct RelayPayments::State {
                              .offer_issued_at_ms = offer->issued_at,
                              .created_ms = now,
                              .expires_at_ms = now + options.quote_ms};
-    if (auto put = store->PutQuote(quote, *start); !put) {
+    if (auto put = store->PutQuote(quote, start); !put) {
       return RelayError(500, put.error().message);
     }
     return Answer(quote, *paid_until, now);

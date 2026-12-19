@@ -8,6 +8,7 @@
 #include "node/relay/RelayPayments.h"
 #include "node/relay/RelayRegistrations.h"
 #include "node/relay/RelaySettings.h"
+#include "node/relay/RelayStanding.h"
 #include "core/net/RelayLink.h"
 #include "core/net/certificate/RelayCertificate.h"
 #include "mesh/host/MeshHost.h"
@@ -108,8 +109,25 @@ public:
   /** Why the role ended on its own; none while it runs (or when it did not start). */
   std::optional<std::string> Failure() const;
 
+  /**
+   * The account's standing now, for the services that keep things for accounts (the store): the owner is active;
+   * else registered and, on a priced relay, with paid time (or from before the price) is active, registered on an
+   * admission whose payment is not yet final is admitted; anyone else is not active, a registration the owner revoked
+   * (collect-only) too. Not active until Start.
+   */
+  RelayStanding StandingOf(const std::string& account_id) const;
   /** Accounts registered here, the owner included (the owner's status page, home-node HN006); none until Start. */
   std::optional<int64_t> CountRegistrations() const;
+
+  /**
+   * What the relay enforces, for `offers`' `limits` (RP009) and `offer-set`'s check (RP010): each service it serves
+   * sets its own while it runs, and clears them when it stops. Null until Start.
+   */
+  const std::shared_ptr<RelayLimitsNow>& Limits() const { return limits_; }
+  /** The relay's grace period (`node.relay.grace_days`), in seconds; 0 until Start. */
+  uint64_t GraceS() const { return limits_ ? limits_->GraceS() : 0; }
+  /** When the relay ends, from its provider's end notice (Unix ms); none without one, or with no owner. */
+  std::optional<int64_t> EndsAt() const;
 
   /** What the owner's status page says of payment (projects/relay-payment § 4): a relay with an owner only. */
   struct PaymentView {
@@ -160,6 +178,7 @@ private:
   std::unique_ptr<RelayRegistrations> registrations_;
   std::shared_ptr<RegistrationStore> registration_store_;
   std::shared_ptr<PaymentStore> payment_store_;
+  std::shared_ptr<RelayLimitsNow> limits_;
   std::unique_ptr<RelayOffers> offers_;
   std::shared_ptr<PaymentWatcher> payment_watcher_;
   std::unique_ptr<RelayPayments> payments_;

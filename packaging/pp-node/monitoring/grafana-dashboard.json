@@ -2140,6 +2140,241 @@
           "refId": "B"
         }
       ]
+    },
+    {
+      "type": "row",
+      "title": "Store",
+      "id": 39,
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 106
+      },
+      "panels": []
+    },
+    {
+      "type": "timeseries",
+      "title": "Store bytes",
+      "id": 40,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 107
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "pp_store_bytes{deployment_environment=~\"$env\",host_name=~\"$host\"}",
+          "legendFormat": "{{host_name}} | {{deployment_environment}} kept",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (host_name, deployment_environment, reader) (pp_store_read_bytes_today{deployment_environment=~\"$env\",host_name=~\"$host\"})",
+          "legendFormat": "{{host_name}} | {{deployment_environment}} read today {{reader}}",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Store blobs and holds",
+      "id": 41,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 107
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (host_name, deployment_environment, state) (pp_store_blobs{deployment_environment=~\"$env\",host_name=~\"$host\"})",
+          "legendFormat": "{{host_name}} | {{deployment_environment}} blobs {{state}}",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (host_name, deployment_environment, kind) (pp_store_holds{deployment_environment=~\"$env\",host_name=~\"$host\"})",
+          "legendFormat": "{{host_name}} | {{deployment_environment}} holds {{kind}}",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "pp_store_holds_public{deployment_environment=~\"$env\",host_name=~\"$host\"}",
+          "legendFormat": "{{host_name}} | {{deployment_environment}} public holds",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "pp_store_withheld{deployment_environment=~\"$env\",host_name=~\"$host\"}",
+          "legendFormat": "{{host_name}} | {{deployment_environment}} withheld",
+          "refId": "D"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Store health",
+      "id": 42,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Damaged chunks that keep coming back mean a failing disk; reports wait for pp-node-plus operator store.",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 107
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "pp_store_full{deployment_environment=~\"$env\",host_name=~\"$host\"}",
+          "legendFormat": "{{host_name}} | {{deployment_environment}} full",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "pp_store_damaged_chunks{deployment_environment=~\"$env\",host_name=~\"$host\"}",
+          "legendFormat": "{{host_name}} | {{deployment_environment}} damaged chunks",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "pp_store_reports{deployment_environment=~\"$env\",host_name=~\"$host\"}",
+          "legendFormat": "{{host_name}} | {{deployment_environment}} reports waiting",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "pp_store_transfers{deployment_environment=~\"$env\",host_name=~\"$host\"}",
+          "legendFormat": "{{host_name}} | {{deployment_environment}} transfers",
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "increase(pp_store_scrub_chunks_lost_total{deployment_environment=~\"$env\",host_name=~\"$host\"}[1d])",
+          "legendFormat": "{{host_name}} | {{deployment_environment}} chunks lost (1 d)",
+          "refId": "E"
+        }
+      ]
     }
   ]
 }

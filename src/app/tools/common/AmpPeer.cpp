@@ -24,7 +24,8 @@ void PumpPeers(const std::vector<AmpPeer*>& peers) {
   }
 }
 
-pp::Roe<std::unique_ptr<AmpPeer>> MakeAmpPeer(const pp::adp::IpEndpoint& bind_ep, const bool accept_inbound) {
+pp::Roe<std::unique_ptr<AmpPeer>> MakeAmpPeer(const pp::adp::IpEndpoint& bind_ep, const bool accept_inbound,
+                                              const size_t receive_buffer_bytes) {
   auto keys = pp::crypto::MlDsa::GenerateKeyPair();
   if (!keys) {
     return keys.error();
@@ -34,7 +35,9 @@ pp::Roe<std::unique_ptr<AmpPeer>> MakeAmpPeer(const pp::adp::IpEndpoint& bind_ep
     return peer_id.error();
   }
 
-  auto bound = pp::adp::OsUdpDatagramIo::Bind(bind_ep);
+  pp::adp::UdpSocketOptions socket_options;
+  socket_options.receive_buffer_bytes = receive_buffer_bytes;
+  auto bound = pp::adp::OsUdpDatagramIo::Bind(bind_ep, socket_options);
   if (!bound) {
     return bound.error();
   }

@@ -47,6 +47,8 @@
 | `PP_NODE_RELAY_CERTIFICATE` | `node.relay.certificate` | The file holding the relay's certificate ([Node services](#pp-node-services-node)) |
 | `PP_NODE_MAILBOX_ENABLED` | `node.mailbox.enabled` | Same bool forms. The mailbox, a service the relay serves; default **on**, but it runs only while the relay role does |
 | `PP_NODE_MAILBOX_RETENTION_DAYS` / `_MAX_RECORDS` / `_MAX_BYTES` / `_MAX_TOTAL_BYTES` | `node.mailbox.*` | Whole numbers within their bounds ([Node services](#pp-node-services-node)); anything else fails the start, naming the key |
+| `PP_NODE_STORE_ENABLED` | `node.store.enabled` | Same bool forms. The store, a service the relay serves; default **on**, but it runs only while the relay role does |
+| `PP_NODE_STORE_<KEY>` | `node.store.<key>` | Each store setting by its key in capitals (`PP_NODE_STORE_QUOTA_BYTES`, `PP_NODE_STORE_ANYONE_BY`, …), within its bounds ([Node services](#pp-node-services-node)) |
 | `PP_NODE_LEDGER_DIR` | ledger work directory | Or `--ledger-dir`; default `<profile data dir>/ledger`. pp-ledger's own `config.json`, keys and data — its schema, not this file's ([pp-ledger PLATFORM_INTEGRATION.md](https://github.com/people-post/pp-ledger/blob/main/docs/architecture/PLATFORM_INTEGRATION.md)) |
 
 **Mesh heartbeat (opt-in):** with `mesh_publish` **and** `mesh_heartbeat` on (`PP_NODE_MESH_HEARTBEAT=1`; off by default — it tells the directory when this node is up and from which address, so it is meant for org-run seeds) and `registration.base_url` set, pp-node signs and posts a liveness heartbeat every 5 minutes, re-registers when the directory forgot it, and reports `retiring` on SIGTERM/SIGINT (fixed interval). A failed first registration is retried with backoff (10 s doubling to 5 min). On a **loopback** status bind, `POST /control/state` moves the reported state (same Bearer token when set; other binds answer 405; JSON `Content-Type` required, requests with an `Origin` header or a non-loopback `Host` get 403):
@@ -60,12 +62,13 @@ States only advance `active` → `draining` → `retiring`; `draining` → `acti
 
 ## pp-node services (`node`)
 
-The settings of a node's optional services, one section each (`node.<service>`; projects/node-relay NR001, node-services SV007): the relay role (`relay`) and each service a relay serves (`mailbox`). They are the same whichever build has the service. A build without the service ignores its section, with one log line, unless the section asks for it (`enabled: true`, or `PP_NODE_<SERVICE>_ENABLED`): then the node refuses to start, so an operator never believes a service runs that does not.
+The settings of a node's optional services, one section each (`node.<service>`; projects/node-relay NR001, node-services SV007): the relay role (`relay`) and each service a relay serves (`mailbox`, `store`). They are the same whichever build has the service. A build without the service ignores its section, with one log line, unless the section asks for it (`enabled: true`, or `PP_NODE_<SERVICE>_ENABLED`): then the node refuses to start, so an operator never believes a service runs that does not.
 
 ```json
 { "node": { "relay": { "enabled": true },
             "mailbox": { "retention_days": 7, "max_records": 1000, "max_bytes": 16777216,
-                         "max_total_bytes": 1073741824 } } }
+                         "max_total_bytes": 1073741824 },
+            "store": { "quota_bytes": 268435456, "max_total_bytes": 2147483648 } } }
 ```
 
 | Key | Default | Bounds | What |
@@ -77,20 +80,63 @@ The settings of a node's optional services, one section each (`node.<service>`; 
 | `node.relay.payment_genesis` | none | 64 hex digits | That network's genesis hash |
 | `node.relay.payment_networks` | `<profile dir>/networks` | a folder | Network cards (`*.json`, one each) for the ledger networks the relay can read; two cards for one network that disagree on its genesis are both refused, and the start log names what was not read |
 | `node.relay.payment_quote_hours` | 24 | 1–168 | How long a quote for payment lasts |
+| `node.relay.grace_days` | 30 | 0–365 | The grace after an account stops (its registration ends, or the owner revokes its invite without deleting): it can still take out what the relay keeps for it. Also the shortest end notice the owner may give (`end-set`). Reported to anyone as `limits.grace_s` in `offers` |
 | `node.mailbox.enabled` | `true` | | The mailbox, a service the relay serves; it runs only while `node.relay.enabled` is on |
 | `node.mailbox.retention_days` | 7 | 1–30 | How long a record waits at most; a sender's `ttl_s`, or an urgent record (2 min), sooner |
 | `node.mailbox.max_records` | 1000 | 1–1,000,000 | Records waiting per account; past it the mailbox takes nothing new for that account (`busy`) |
 | `node.mailbox.max_bytes` | 16 MiB | 256 KiB–64 GiB | Bytes waiting per account (the sealed records), the same way |
 | `node.mailbox.max_total_bytes` | 1 GiB | 1 MiB–1 TiB | Bytes waiting in every mailbox together: the node's budget; past it the mailbox takes nothing new (`busy`) |
+| `node.store.enabled` | `true` | | The store, a service the relay serves (projects/store): friends' apps keep files here, opaque to the node; it runs only while `node.relay.enabled` is on |
+| `node.store.quota_bytes` | 256 MiB | 1 MiB–1 PiB | All of one account's holds, pending ones included; each holder is charged a blob's full length |
+| `node.store.owner_quota_bytes` | 0 | 0–1 PiB | The owner's quota; 0: the node's budget |
+| `node.store.max_blob_bytes` | 0 | 0–1 PiB | One blob; 0: the account's quota |
+| `node.store.max_total_bytes` | 2 GiB | 16 MiB–1 PiB | All blobs together, each counted once: the node's budget; past it the store takes nothing new (`store_full`) |
+| `node.store.disk_reserve_bytes` | 1 GiB | 0–1 TiB | Free disk the store never uses |
+| `node.store.max_hold_days` | 0 | 0–36500 | The longest hold; 0: no limit, and only then may a hold last until released |
+| `node.store.max_pending` | 4 | 1–100 | Holds per account still being uploaded |
+| `node.store.pending_hours` | 24 | 1–168 | How long an upload may go without a piece landing before its hold ends |
+| `node.store.read_bytes_per_day` | 4 GiB | 0–1 PiB | What one account may read in a day (UTC); 0: no limit. The owner has none |
+| `node.store.anyone_by` | `nobody` | `nobody`, `owner`, `accounts` | Who may keep a file anyone can read (a public link); reports of such files reach the operator |
+| `node.store.public_read_bytes_per_day` | 2 GiB | 0–1 PiB | What readers without an account may read in a day, all together |
+| `node.store.public_peer_read_bytes_per_day` | 256 MiB | 0–1 PiB | What one such reader (one PeerId) may read in a day |
+| `node.store.scrub_days` | 30 | 1–365 | Every blob is read back and checked within this many days; a damaged piece is asked again of a holder's app |
+| `node.store.scrub_bytes_per_s` | 8 MiB | 64 KiB–1 GiB | How fast that reading goes |
 
-A value of the wrong type or out of bounds fails the start, naming the key; a key a section does not know is logged and ignored. The mailbox's store is `<profile dir>/mailbox/mailbox.db`.
+A value of the wrong type or out of bounds fails the start, naming the key; a key a section does not know is logged and ignored. The mailbox's store is `<profile dir>/mailbox/mailbox.db`; the store's is `<profile dir>/store` (`store.db` and
+`blobs/`). `offers` reports to anyone what the relay enforces of both (`limits`), and an owner's offer that promises
+more is refused.
 
 What is past its time (mail, registrations, challenges) is deleted every 10 minutes and at each start. A sender may
 send 120 records a minute (and one not registered here 120 a minute from one Amp peer), as the HTTPS relay allows.
 `/metrics` adds `pp_relay_calls_total{op,outcome}`, `pp_relay_registrations`, `pp_mailbox_records`,
 `pp_mailbox_bytes`, `pp_mailbox_accounts` and `pp_mailbox_watches`; a relay with an owner adds
 `pp_relay_offer_price_minor`, `pp_relay_pay_quotes{state}`, `pp_relay_pay_open_accounts` and
-`pp_relay_pay_network_available{network}`.
+`pp_relay_pay_network_available{network}`. The store adds `pp_store_*` ([METRICS.md](METRICS.md)).
+
+### The store (`pp-node operator store`)
+
+The store keeps friends' files as opaque blobs (pp-specs [`contracts/relay/STORE.md`](https://github.com/people-post/pp-specs/blob/main/contracts/relay/STORE.md);
+projects/store). It moves bytes only on direct or punched links, never through a public node; a node reached only
+through public nodes still serves friends whose phones get punched to it, and its status page says so. The owner's
+status page has a "Store" line: on, off or full, bytes of the budget, the largest share one account keeps (no names),
+damaged pieces waiting for a friend's app, and reports waiting.
+
+With the node stopped (as for the commands below), a pp-node-plus reads and acts on its store:
+
+```bash
+pp-node-plus operator store                                 # blobs by state, bytes, holds, reports waiting
+pp-node-plus operator store accounts [--account account:…]  # each account's holds and bytes; one account's holds
+pp-node-plus operator store purge account:…                 # end every hold of the account, and its grace
+pp-node-plus operator store reports                         # reports of public blobs, newest first
+pp-node-plus operator store dismiss <blob_id>               # drop a blob's reports, keeping it
+pp-node-plus operator store withhold <blob_id> [--delete]   # stop serving it; --delete deletes its bytes too
+pp-node-plus operator store unwithhold <blob_id>            # serve it again
+```
+
+The node never reads what a blob holds: an account's blobs are sealed by its app. A public blob (`anyone_by`) is the
+one kind a stranger can report; `withhold` answers its reads and new holds with `blob_withheld`, and the mark stays
+after `--delete`, so the same bytes are not taken back. `purge` is the tool for an account's blobs that are not public.
+When the owner gives an end notice (the app's `end-set`), the status page says when the relay ends.
 
 ### Paying the relay
 

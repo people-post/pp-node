@@ -2,6 +2,7 @@
 
 #include "common/CivilTime.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <ctime>
 
@@ -137,6 +138,41 @@ std::vector<OwnerStatusLine> OwnerStatusLines(const NodeOwnerStatus& status, int
     }
     lines.push_back({"Payment", text});
   }
+
+  if (status.store) {
+    const NodeOwnerStatus::Store& store = *status.store;
+    std::string text;
+    if (!store.on) {
+      text = "Off (node.store.enabled): your friends can't keep files here.";
+    } else {
+      text = store.full ? "Full: it takes nothing new. " : "On. ";
+      text += Plural(static_cast<int64_t>(store.blobs), "file", "files") + ", " + Bytes(store.bytes) + " of " +
+              Bytes(store.budget_bytes);
+      if (store.bytes > 0) {
+        text += "; the most one account keeps is " +
+                std::to_string(store.largest_account_bytes * 100 / std::max<uint64_t>(store.bytes, 1)) + "%";
+      }
+      text += ". Files move only on direct or punched links";
+      text += store.reached_through_public_node
+                  ? ": this node is reached only through public nodes, so a friend gets files once their phone is "
+                    "punched to it."
+                  : ".";
+      if (store.damaged_chunks > 0) {
+        text += " " + Plural(static_cast<int64_t>(store.damaged_chunks), "damaged piece", "damaged pieces") +
+                " waiting for a friend's app to send it again.";
+      }
+      if (store.reports > 0) {
+        text += " " + Plural(static_cast<int64_t>(store.reports), "report", "reports") +
+                " of public files waiting (pp-node-plus operator store reports).";
+      }
+    }
+    lines.push_back({"Store", text});
+  }
+
+  if (status.ends_at) {
+    lines.push_back({"Ending", "You said this relay ends on " + UtcMinute(*status.ends_at) +
+                                   ". Your friends' apps tell them, so they can move what it keeps."});
+  }
   return lines;
 }
 
@@ -190,6 +226,25 @@ void AddOwnerStatus(Object& into, const NodeOwnerStatus& status) {
     }
     payment.set("networks", ArrayValue(std::move(networks)));
     into.set("payment", payment);
+  }
+  if (status.store) {
+    const NodeOwnerStatus::Store& s = *status.store;
+    Object store;
+    store.set("on", s.on);
+    if (s.on) {
+      store.set("full", s.full);
+      store.set("blobs", static_cast<int64_t>(s.blobs));
+      store.set("bytes", static_cast<int64_t>(s.bytes));
+      store.set("budget_bytes", static_cast<int64_t>(s.budget_bytes));
+      store.set("largest_account_share",
+                s.bytes > 0 ? static_cast<double>(s.largest_account_bytes) / static_cast<double>(s.bytes) : 0.0);
+      store.set("damaged_chunks", static_cast<int64_t>(s.damaged_chunks));
+      store.set("reports", static_cast<int64_t>(s.reports));
+    }
+    into.set("store", store);
+  }
+  if (status.ends_at) {
+    into.set("ends_at", *status.ends_at);
   }
 }
 

@@ -1,7 +1,7 @@
 # pp-node (people-post): the headless mesh node — its two builds
 # (pp-node, pp-node-plus; projects/node-relay NR001), its add-on and ledger services (capabilities/relay,
-# capabilities/mailbox, capabilities/ledger), what a node hosts for the mesh (node: src/hosting), its packaging, tests and
-# lab tools. The capabilities it builds on (base, product, people, net) are pp-cpp-core's, at the pin
+# capabilities/mailbox, capabilities/store, capabilities/ledger), what a node hosts for the mesh (node: src/hosting), its
+# packaging, tests and lab tools. The capabilities it builds on (base, product, people, net) are pp-cpp-core's, at the pin
 # (cmake/PpPins.cmake); the mesh and Amp are added here (cmake/PpCppMesh.cmake, cmake/PpCppAmp.cmake). Linux and macOS:
 #
 #   cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -92,8 +92,8 @@ set(PP_APP_ROOT "${_pp_root}") # pp-node's relay certificates (config/relay-cert
 # own selector, since PP_CAPABILITIES is the whole build's (CS018). A project that adds pp-node asks for what it links,
 # e.g. node (pp::node_hosting) alone. pp-cpp-core's root reads PP_CAPABILITIES: here a variable of pp-node's directory
 # only, and the cache entry core's root makes for it is dropped again unless it was there before (a consumer's own).
-set(PP_NODE_CAPABILITIES "product;node;relay;mailbox;ledger" CACHE STRING
-    "pp-node's capabilities to build, each with what is below it (;-list: product node relay mailbox ledger)")
+set(PP_NODE_CAPABILITIES "product;node;relay;mailbox;store;ledger" CACHE STRING
+    "pp-node's capabilities to build, each with what is below it (;-list: product node relay mailbox store ledger)")
 if(PP_NODE_BUILD_APPS)
   foreach(_pp_capability product node relay mailbox)
     if(NOT _pp_capability IN_LIST PP_NODE_CAPABILITIES)
@@ -132,7 +132,7 @@ include(PpNodeLibrary)
 include(PpNodeNoUiDeps)
 include(PpNodeNotices)
 set(_pp_node_folder_node hosting)
-foreach(_pp_capability node relay mailbox ledger)
+foreach(_pp_capability node relay mailbox store ledger)
   if(_pp_capability IN_LIST PP_CAPABILITIES_BUILT)
     if(_pp_capability STREQUAL "ledger" AND NOT PP_WITH_LEDGER)
       continue()

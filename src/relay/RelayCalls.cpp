@@ -80,6 +80,14 @@ RelayAnswer RelayRefusal(const std::string& code, const std::string& detail) {
   return answer;
 }
 
+RelayAnswer RelayPaymentUnavailable(const std::string_view reason, const std::string& detail) {
+  RelayAnswer answer = RelayRefusal("payment_unavailable", detail);
+  if (!reason.empty()) {
+    answer.body.set("reason", std::string(reason));
+  }
+  return answer;
+}
+
 RelayAnswer RelayError(const int status, const std::string& detail) {
   RelayAnswer answer;
   answer.status = status;
@@ -102,17 +110,22 @@ void RelayCallRouter::Add(const std::string& op, RelayCallHandler handler) {
   handlers_[op] = std::move(handler);
 }
 
+void RelayCallRouter::AddLinked(const std::string& op, RelayLinkedHandler handler) {
+  linked_[op] = std::move(handler);
+}
+
 void RelayCallRouter::AddHeld(const std::string& op, RelayHeldHandler handler) {
   held_[op] = std::move(handler);
 }
 
 void RelayCallRouter::Remove(const std::string& op) {
   handlers_.erase(op);
+  linked_.erase(op);
   held_.erase(op);
 }
 
 void RelayCallRouter::Serve(const std::string& peer_id, const std::vector<uint8_t>& frame,
-                            const std::shared_ptr<pp::amp::ServedReply>& reply) const {
+                            const std::shared_ptr<pp::amp::ServedReply>& reply, const pp::amp::LinkHandle link) const {
   if (!held_.empty()) {
     const auto request = TryParseObject(std::string(frame.begin(), frame.end()));
     const std::string op = request ? request->getString("op").value_or("") : std::string();
@@ -132,10 +145,11 @@ void RelayCallRouter::Serve(const std::string& peer_id, const std::vector<uint8_
       return;
     }
   }
-  (void)reply->Reply(EncodeRelayAnswer(Route(peer_id, frame)));
+  (void)reply->Reply(EncodeRelayAnswer(Route(peer_id, frame, link)));
 }
 
-RelayAnswer RelayCallRouter::Route(const std::string& peer_id, const std::vector<uint8_t>& frame) const {
+RelayAnswer RelayCallRouter::Route(const std::string& peer_id, const std::vector<uint8_t>& frame,
+                                   const pp::amp::LinkHandle link) const {
   const auto request = TryParseObject(std::string(frame.begin(), frame.end()));
   if (!request) {
     RelayAnswer answer = RelayRefusal("relay_upgrade_required", "the request is not a JSON object");
@@ -149,7 +163,8 @@ RelayAnswer RelayCallRouter::Route(const std::string& peer_id, const std::vector
     return answer;
   }
   const auto it = handlers_.find(*op);
-  if (it == handlers_.end()) {
+  const auto linked = linked_.find(*op);
+  if (it == handlers_.end() && linked == linked_.end()) {
     RelayAnswer answer = RelayRefusal("relay_upgrade_required", "this relay does not serve " + *op);
     CountCall("unknown", answer);
     return answer;
@@ -160,7 +175,8 @@ RelayAnswer RelayCallRouter::Route(const std::string& peer_id, const std::vector
   }
   static const Object kNoBody;
   const Object* body = request->getObject("body");
-  RelayAnswer answer = it->second(peer_id, body ? *body : kNoBody);
+  RelayAnswer answer = it != handlers_.end() ? it->second(peer_id, body ? *body : kNoBody)
+                                             : linked->second(RelayCaller{peer_id, link}, body ? *body : kNoBody);
   CountCall(*op, answer);
   return answer;
 }
