@@ -136,3 +136,60 @@ answer comes with the verdict's reason in one sentence (no router protocol, mapp
 public node admitted it, no probe answered) and one thing the owner can try.  
 **Rationale:** FL008: the node says plainly when it can't be reached. A person can act on one sentence, not on a
 reachability JSON.
+
+## HN009 — Two settings, helpers and listed, each with one meaning
+
+**Date:** 2026-12-19  
+**Status:** Proposed (the direction is pp-specs node-services NS018, accepted by Hongwei 2026-12-19; these details
+wait for him)  
+**Decision:** A node has two settings for what it does outward on its own, and everything it does outward derives
+from them ([DESIGN § 8](DESIGN.md#8-who-the-node-talks-to-hn009hn011)).
+
+- **Helpers** (`node.helpers`, `PP_NODE_HELPERS`): the public nodes the node may use to look others up, to have its
+  reach checked from outside, and to park on when it cannot be dialled. Not set: the build's default list (the
+  organisation's seeds, pp-cpp-core's list, on a production build), shown on the page as a default. Empty (`[]`, or
+  `none` in the environment): none. Parking and lookups use the helpers only, never another node the directory
+  listed.
+- **Listed** (`node.listed`, `PP_NODE_LISTED`): whether the node publishes its directory row (and its heartbeat where
+  that is on, and a DHT record where the DHT is on). Not set: today's rule (listed when the node has configured
+  addresses). Off turns the DHT off too: a DHT server is known to strangers by what it does.
+
+Today's names are read as the new ones when those are not set: `mesh.bootstrap_peers` / `PP_NODE_BOOTSTRAP_PEERS` as
+helpers (an empty list meant the default, and still does), `mesh.mesh_publish` / `PP_NODE_MESH_PUBLISH` as listed. They
+are documented as the old names and removed in a major version. `mesh.mesh_heartbeat` stays: an organisation's fleet
+setting, and it needs listed.  
+**Rationale:** NS018: a default the operator cannot see is a dependency. Two settings cover the kinds of node people
+run, and an operator chooses without knowing what parking, a probe or a query peer is. Mapping the old names keeps
+every released node's behaviour at upgrade.  
+**Alternatives rejected:** an empty `bootstrap_peers` meaning none (it has meant the default since release 1, and
+compose files pass empty variables); one private mode (NS018); a switch per behaviour (NS018); a listed node keeping
+the DHT when listed is off (a DHT record would list it).
+
+## HN010 — The node says who it talks to, on the page and from a shell
+
+**Date:** 2026-12-19  
+**Status:** Proposed (NS018 item 7)  
+**Decision:** The status lists every outside party the node contacted, or that contacted it on a schedule, in the
+last 24 hours: who, for what, who opened it, how often, and when last. The page shows it as "Who this node talks
+to", `/status` as `parties`, and `pp-node operator status` prints the page's words from a shell (it reads the running
+node's status port). The page says what the node's kind gives up ([DESIGN § 8](DESIGN.md#8-who-the-node-talks-to-hn009hn011)),
+and that a mapped port is open.  
+**Rationale:** The choice in HN009 is only checkable if the node shows what it does. An operator without the app
+needs a shell path (a server has no browser on it).  
+**Alternatives rejected:** the list in the app only (a server's operator has no app); the mesh's link table as it is
+(PeerIds and protocol ids are not words).
+
+## HN011 — No separate read of the directory's client-compat; an update due rides the row's answer
+
+**Date:** 2026-12-19  
+**Status:** Proposed (NS018 item 5)  
+**Decision:** The node stops reading the directory's `client-compat` once a day (`NodeCompatFloor`). It learns that
+it is too old from the answer to a call it makes anyway: the row's publish or the heartbeat answered `426`. Then it
+makes no further call to that directory for a day, says so once (the page's "update due" and one ERROR), and tries once
+a day after. A node that is not listed makes no such call, and its owner's app says when an update is due, from the
+node's version, which the app already reads. The relay identity keeps its other two sources (the build's certificate
+and `relay-identity`).  
+**Rationale:** One call fewer a day for every node, and none at all for a node that is not listed. The `426` already
+says what the daily read said, at the moment it matters.  
+**Alternatives rejected:** keeping the read for listed nodes only (two paths to the same fact); asking the app's
+backend for the latest version (a party the node would contact for no service).
