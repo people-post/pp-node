@@ -6,6 +6,7 @@
 #include "core/product/os/OsThreadName.h"
 #include "app/NodeEnvOverlay.h"
 #include "app/NodeKeptPin.h"
+#include "app/NodeOutward.h"
 #include "app/NodeReach.h"
 #include "app/NodeReset.h"
 #include "core/product/DeploymentProfile.h"
@@ -50,6 +51,20 @@ Roe<NodeDataDir> OpenPpNodeDataDir(const NodeBootstrapOptions& options) {
   }
 
   ApplyPpNodeConfigEnvOverlays(*config);
+  // The two settings for what the node does outward (home-node HN009): over the old names, before the mesh's defaults.
+  auto ask = ReadNodeOutwardAsk(config->node, std::getenv("PP_NODE_HELPERS"), std::getenv("PP_NODE_LISTED"));
+  if (!ask) {
+    return ask.error();
+  }
+  const char* old_publish = std::getenv("PP_NODE_MESH_PUBLISH");
+  std::vector<std::string> outward_warnings;
+  auto outward = ApplyNodeOutward(*ask, config->mesh, old_publish != nullptr && *old_publish != '\0', outward_warnings);
+  if (!outward) {
+    return outward.error();
+  }
+  for (const std::string& warning : outward_warnings) {
+    logging::getLogger("pp-node").warning << warning;
+  }
   // The relay it registers at proves the relay id its address names: the compiled prod relay's.
   DefaultNodeRegistrationRelayId(config->registration, BackendRelayBaseUrlFor(CompiledDefaultOrigin()),
                                  CompiledDefaultRelayId());
@@ -58,6 +73,8 @@ Roe<NodeDataDir> OpenPpNodeDataDir(const NodeBootstrapOptions& options) {
   SetRelayClientHeader(RelayClientHeaderValue("pp-node", AppVersionString(), Platform::OsName()));
   config->mesh.node_enabled = true;
   NormalizeMeshConfig(config->mesh);
+  FinishNodeOutward(*outward, config->mesh);
+  config->outward = std::move(*outward);
 
   // A data root of its own by default, never the desktop app's; a deployment names its volume.
   AppPaths::DataDir(config->data_dir.empty()
@@ -275,10 +292,11 @@ Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options) {
       return Error(mesh->AmpLastError().empty() ? "amp stack failed" : mesh->AmpLastError());
     }
     log.info << "amp stack listen=" << mesh->AmpListenMultiaddr();
+    // It asks only its helpers to look others up, and nobody without them (home-node HN009).
     StartOrgSeedServices(*mesh, *identity, config->mesh, ResolveMeshRole(config->mesh) == MeshRole::Node,
-                         AppVersionString());
+                         AppVersionString(), HelperPeerIds(config->outward));
     // The relayed rung parks through this (the mesh parks a serving node only where its owner wired reach): the hop
-    // policy names the seeds to park on; the run loop pushes it again as the seeds change.
+    // policy names the helpers to park on; the run loop pushes it again as their addresses change.
     result.connectivity = std::make_unique<mesh::MeshConnectivity>();
     result.connectivity->SetDeps({.mesh = [host = mesh.get()]() { return host; }});
     result.connectivity->SetHopPolicy(NodeHopPolicy(mesh->EffectiveSeeds()));

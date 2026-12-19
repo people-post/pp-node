@@ -17,7 +17,6 @@ pp_node_third_party(qrcodegen)
 # The node app's sources but main: both editions link them (projects/node-relay NR001).
 add_library(pp_app_node STATIC
 NodeBootstrap.cpp
-NodeCompatFloor.cpp
 NodeConfigLoad.cpp
 NodeEnvOverlay.cpp
 NodeServiceAsks.cpp
@@ -26,6 +25,7 @@ NodeHomePage.cpp
 NodeKeptPin.cpp
 NodeOwnerStatus.cpp
 NodeMeshPublish.cpp
+NodeOutward.cpp
 NodeReach.cpp
 NodeReset.cpp
 NodeMetrics.cpp
@@ -92,21 +92,21 @@ tests/node_service_asks_test.cpp
 tests/node_heartbeat_test.cpp
 tests/status_http_server_test.cpp
 tests/node_upgrade_notice_test.cpp
-tests/node_compat_floor_test.cpp
 tests/node_home_page_test.cpp
 tests/node_kept_pin_test.cpp
 tests/node_owner_status_test.cpp
 tests/node_mesh_publish_test.cpp
+tests/node_outward_test.cpp
 tests/node_reach_test.cpp
 tests/node_reset_test.cpp
 tests/node_third_party_notices_test.cpp
 ${CMAKE_CURRENT_BINARY_DIR}/NodeThirdPartyNotices.cpp
-NodeCompatFloor.cpp
 NodeHeartbeat.cpp
 NodeHomePage.cpp
 NodeKeptPin.cpp
 NodeOwnerStatus.cpp
 NodeMeshPublish.cpp
+NodeOutward.cpp
 NodeReach.cpp
 NodeReset.cpp
 NodeUpgradeNotice.cpp

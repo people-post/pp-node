@@ -22,15 +22,16 @@ auto Log() {
 } // namespace
 
 /**
- * The reach hint (projects/store DESIGN § 7): the mesh's last climb, kept while a new one runs and moved only when its
- * measurement changes, so `reach_checked_at` is when it was measured, not when it was asked.
+ * The reach hint (projects/store DESIGN § 7): the mesh's last verdict, kept while a new climb runs. `reach_checked_at`
+ * is the time of the last evidence from outside (the verdict's evidence_at_ms: a helper's probe that passed, or a link
+ * an outsider opened unasked; projects/home-node HN009), 0 when there has been none; never the time a climb ran or a
+ * setting was read, so a node reached by configuration alone is not "checked".
  */
 struct StoreService::Reach {
   mesh::MeshHost* mesh = nullptr;
   std::function<int64_t()> clock;
   std::mutex mu;
   std::chrono::steady_clock::time_point asked{};
-  std::chrono::steady_clock::time_point measured{};
   std::string reach = "unknown";
   int64_t checked_at = 0;
 
@@ -39,12 +40,10 @@ struct StoreService::Reach {
     const std::lock_guard<std::mutex> lock(mu);
     if (mesh && (asked == std::chrono::steady_clock::time_point{} || now - asked >= kReachRefresh)) {
       asked = now;
-      const mesh::ReachabilitySnapshot snap = mesh->OperatorSnapshot().reachability;
-      if (snap.verdict.path != mesh::ReachPath::Unknown && snap.measured_at != measured) {
-        measured = snap.measured_at;
-        const int64_t ago = std::chrono::duration_cast<std::chrono::milliseconds>(now - snap.measured_at).count();
-        checked_at = (clock ? clock() : util::NowUnixMs()) - ago;
-        switch (snap.verdict.path) {
+      const mesh::ReachVerdict verdict = mesh->OperatorSnapshot().reachability.verdict;
+      if (verdict.path != mesh::ReachPath::Unknown) {
+        checked_at = verdict.evidence_at_ms;
+        switch (verdict.path) {
           case mesh::ReachPath::Direct:
           case mesh::ReachPath::Mapped:
             reach = "direct";

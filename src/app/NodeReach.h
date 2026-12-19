@@ -32,11 +32,11 @@ struct ReachWords {
 ReachWords ReachWordsFor(std::string_view path, std::string_view reason);
 
 /**
- * HN007's relayed rung: the hop policy the node gives its mesh (MeshConnectivity::SetHopPolicy). Each of its effective
- * seeds (MeshHost::EffectiveSeeds: the directory's nodes, then the configured ones) is a seed and a rendezvous, so a
- * node reached neither directly nor through a router mapping parks on them, and an introducer, so a punch toward it can
- * be coordinated. A seed without a PeerId is left out: nothing can park on it. Without this policy the park surface is
- * empty and such a node is not reachable at all.
+ * HN007's relayed rung: the hop policy the node gives its mesh (MeshConnectivity::SetHopPolicy). Each of its helpers
+ * (HN009: the configured seeds among MeshHost::EffectiveSeeds, never a node only the directory listed) is a seed and a
+ * rendezvous, so a node reached neither directly nor through a router mapping parks on them, and an introducer, so a
+ * punch toward it can be coordinated. A seed without a PeerId is left out: nothing can park on it. Without this policy
+ * (no helpers) the park surface is empty and such a node is reachable only at its own address.
  */
 mesh::MeshHopPolicy NodeHopPolicy(const std::vector<mesh::MeshSeed>& seeds);
 

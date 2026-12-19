@@ -1,6 +1,5 @@
 #include "core/base/ProductIdentity.h"
 #include "app/NodeBootstrap.h"
-#include "app/NodeCompatFloor.h"
 #include "app/NodeEnvOverlay.h"
 #include "app/NodeHeartbeat.h"
 #include "app/NodeMetrics.h"
@@ -701,31 +700,6 @@ void NotePublishFailure(pp::node::logging::Logger& log, const char* what, const 
 }
 
 /**
- * The relay's client-compat, read for its node floor; none without a registration URL. Its certificate
- * (`relay_certificate_b64`) is offered to the pins for the relay id the node names (one more
- * channel the highest is kept from).
- */
-pp::node::NodeCompatFloor MakeNodeCompatFloor(const pp::node::NodeBootstrapResult& boot,
-                                              std::shared_ptr<pp::node::RelayPins> pins) {
-  pp::node::NodeCompatFloor::Fetch fetch;
-  if (const std::string& relay = boot.config.registration.base_url; !relay.empty()) {
-    auto client = std::make_shared<pp::node::HttpClientCompatClient>(relay);
-    const auto relay_id = pp::node::RelayId::Parse(boot.config.registration.relay_id);
-    fetch = [client, pins = std::move(pins), relay_id]() {
-      auto document = client->Fetch();
-      if (document && pins && relay_id && !document->relay_certificate_b64.empty()) {
-        (void)pins->OfferCertificate(*relay_id, document->relay_certificate_b64, "client-compat");
-      }
-      return document;
-    };
-  }
-  return pp::node::NodeCompatFloor(std::move(fetch), pp::node::AppVersionString(), []() {
-    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
-        .count();
-  });
-}
-
-/**
  * The owner's status (projects/home-node HN006) as the page and `/status` read it, on the status server's thread: the
  * process's start and version, whether an update is due, the mesh's relayed calls, and what the services tell
  * (FillOwnerStatus, once they run). Thread-safe.
@@ -1231,10 +1205,10 @@ int main(int argc, char** argv) {
         });
   }
 
-  // The relay's node floor: below it, no registration and no heartbeat there (one ERROR); the mesh runs on.
-  pp::node::NodeCompatFloor node_floor = MakeNodeCompatFloor(*boot, relay_pins);
-  bool relay_calls_allowed = node_floor.RelayCallsAllowed();
-  upgrade_notice->SetBelowFloor(relay_calls_allowed ? std::string() : node_floor.Floor());
+  // The directory's calls (registration, heartbeat): only for a listed node (home-node HN009), and none for a day after
+  // the directory answered 426 (HN011: the node reads no client-compat of its own). The mesh runs on either way.
+  const bool listed = boot->config.mesh.mesh_publish;
+  bool relay_calls_allowed = listed && !upgrade_notice->CallsHeld();
 
   // Publish/renew the mesh_node listing (mesh_publish): its addresses and its relays. A failed first publish is
   // retried with backoff below until the node is registered; a changed listing is published again (home-node hn5).
@@ -1245,6 +1219,9 @@ int main(int argc, char** argv) {
         pp::node::PublishOrRenewMeshNodeListing(boot->config, *boot->identity, "", listing, relay_audience);
     if (published) {
       published_listing = std::move(listing); // an empty one too: a listing that appears later is published
+      if (*published) {
+        upgrade_notice->Cleared(); // the directory took it: nothing is due or held
+      }
     }
     return published;
   };
@@ -1292,10 +1269,9 @@ int main(int argc, char** argv) {
       root.info << "claimed: the relay now serves as " << node_services.Owner().value_or("?") << "'s";
     }
     const auto now = std::chrono::steady_clock::now();
-    if (const bool allowed = node_floor.RelayCallsAllowed(); allowed != relay_calls_allowed) {
+    if (const bool allowed = listed && !upgrade_notice->CallsHeld(); allowed != relay_calls_allowed) {
       relay_calls_allowed = allowed;
-      upgrade_notice->SetBelowFloor(allowed ? std::string() : node_floor.Floor());
-      if (allowed) { // the floor no longer excludes this node: register there again now
+      if (allowed) { // a day after a 426: one more try now
         publish_pending = true;
         publish_retry_delay = kPublishRetryInitial;
         publish_retry_due = now;
@@ -1322,7 +1298,7 @@ int main(int argc, char** argv) {
     }
     if (now - last_reach_check >= kListingCheckEvery) {
       last_reach_check = now;
-      if (boot->connectivity) { // the seeds the relayed rung parks on, as the directory's nodes change
+      if (boot->connectivity) { // the helpers the relayed rung parks on, at their current addresses
         boot->connectivity->SetHopPolicy(pp::node::NodeHopPolicy(boot->mesh->EffectiveSeeds()));
       }
       const pp::node::mesh::ReachPath path = boot->mesh->OperatorSnapshot().reachability.verdict.path;

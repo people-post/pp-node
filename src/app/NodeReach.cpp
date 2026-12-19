@@ -75,8 +75,8 @@ ReachWords ReachWordsFor(const std::string_view path, const std::string_view rea
 mesh::MeshHopPolicy NodeHopPolicy(const std::vector<mesh::MeshSeed>& seeds) {
   mesh::MeshHopPolicy policy;
   for (const mesh::MeshSeed& seed : seeds) {
-    if (seed.peer_id.empty()) {
-      continue;
+    if (seed.peer_id.empty() || seed.origin != mesh::MeshSeedOrigin::Configured) {
+      continue; // a node the directory listed is not one the operator named (HN009)
     }
     mesh::MeshHopCandidate hop;
     hop.peer_id = seed.peer_id;

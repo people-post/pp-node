@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/NodeOutward.h"
 #include "core/types/MeshConfig.h"
 #include "core/types/ServiceEndpoints.h"
 #include "common/Value.h"
@@ -27,6 +28,11 @@ struct NodeConfig {
   bool relay_content_sha256 = false;
   /** `node`: the optional services' sections (projects/node-relay NR001), as the file has them. */
   Object node;
+  /**
+   * `node.helpers` and `node.listed` (and their environment forms), as they apply (projects/home-node HN009): set by
+   * OpenPpNodeDataDir, after the environment and the mesh's defaults.
+   */
+  NodeOutward outward;
 };
 
 } // namespace pp::node
