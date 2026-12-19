@@ -474,8 +474,15 @@ private:
 };
 
 void ShutdownNode(pp::node::NodeBootstrapResult& boot) {
+  if (boot.connectivity) {
+    boot.connectivity->InvalidateAsyncOps(); // its callbacks read the mesh
+  }
   if (boot.mesh) {
     boot.mesh->Stop();
+  }
+  if (boot.connectivity) {
+    boot.connectivity->ResetAfterMeshStop();
+    boot.connectivity->Clear();
   }
   if (pp::node::AppRuntime::IsRunning()) {
     pp::node::AppRuntime::Shutdown();
@@ -1248,6 +1255,9 @@ int main(int argc, char** argv) {
     }
     if (now - last_reach_check >= kListingCheckEvery) {
       last_reach_check = now;
+      if (boot->connectivity) { // the seeds the relayed rung parks on, as the directory's nodes change
+        boot->connectivity->SetHopPolicy(pp::node::NodeHopPolicy(boot->mesh->EffectiveSeeds()));
+      }
       const pp::node::mesh::ReachPath path = boot->mesh->OperatorSnapshot().reachability.verdict.path;
       const bool serve =
           pp::node::MediaRelayServesOn(boot->config.mesh.capabilities.media_relay, pp::node::mesh::ReachPathKey(path));

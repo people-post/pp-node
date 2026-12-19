@@ -6,6 +6,7 @@
 #include "core/product/os/OsThreadName.h"
 #include "app/NodeEnvOverlay.h"
 #include "app/NodeKeptPin.h"
+#include "app/NodeReach.h"
 #include "app/NodeReset.h"
 #include "core/product/DeploymentProfile.h"
 
@@ -276,6 +277,12 @@ Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options) {
     log.info << "amp stack listen=" << mesh->AmpListenMultiaddr();
     StartOrgSeedServices(*mesh, *identity, config->mesh, ResolveMeshRole(config->mesh) == MeshRole::Node,
                          AppVersionString());
+    // The relayed rung parks through this (the mesh parks a serving node only where its owner wired reach): the hop
+    // policy names the seeds to park on; the run loop pushes it again as the seeds change.
+    result.connectivity = std::make_unique<mesh::MeshConnectivity>();
+    result.connectivity->SetDeps({.mesh = [host = mesh.get()]() { return host; }});
+    result.connectivity->SetHopPolicy(NodeHopPolicy(mesh->EffectiveSeeds()));
+    result.connectivity->Wire();
   } else {
     log.warning << "mesh disabled (mesh_enabled=false); peer mesh underlay off";
   }
