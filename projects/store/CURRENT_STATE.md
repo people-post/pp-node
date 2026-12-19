@@ -31,3 +31,8 @@ What exists that it builds on:
    first time an account that keeps something is stopped, ends when it is active again, and a spent grace is not
    given twice; an account that keeps nothing gets none). Strangers' caps of 0 let strangers read nothing. The relay's
    SQLite helper (`node/relay/RelaySqlite.h`) is public now, for the services above the role.
+2. **The id:** `BlobFiles::PutChecked` takes a chunk only once it checks against the id with its path (core's
+   `CheckBlobChunk`); `ReadProven` serves a chunk only once its bytes hash to the kept leaf, with its path from the
+   kept leaves, whose tree is checked against the id the first time the blob is read after a start (a few blobs' leaves
+   cached). pp-specs v1.8.0's store vectors pass: the ids, every chunk of the five-MiB blob in any order and served
+   with the vector's path, every refused proof for its reason with nothing written.

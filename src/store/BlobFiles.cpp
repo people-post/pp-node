@@ -119,8 +119,97 @@ std::string BlobFiles::PathOf(const BlobId& id, const char* suffix) const {
   return (fs::path(dir_) / text.substr(0, 2) / (text + suffix)).string();
 }
 
+Roe<BlobChunkCheck> BlobFiles::PutChecked(const BlobId& id, const uint64_t byte_length, const uint64_t index,
+                                          const std::span<const uint8_t> chunk, const std::span<const BlobHash> path) {
+  const BlobChunkCheck check = CheckBlobChunk(id, byte_length, index, chunk, path);
+  if (check != BlobChunkCheck::kOk) {
+    return check;
+  }
+  if (auto written = WriteChunk(id, byte_length, index, chunk, BlobLeafHash(chunk)); !written) {
+    return written.error();
+  }
+  return BlobChunkCheck::kOk;
+}
+
+void BlobFiles::Forget(const BlobId& id) {
+  const std::lock_guard<std::mutex> lock(mu_);
+  trees_.erase(id);
+  tree_order_.erase(std::remove(tree_order_.begin(), tree_order_.end(), id), tree_order_.end());
+}
+
+Roe<std::shared_ptr<const std::vector<BlobHash>>> BlobFiles::LeavesOf(const BlobId& id, const uint64_t byte_length) {
+  {
+    const std::lock_guard<std::mutex> lock(mu_);
+    if (const auto it = trees_.find(id); it != trees_.end()) {
+      return it->second;
+    }
+  }
+  auto read = ReadLeaves(id, byte_length);
+  if (!read) {
+    return read.error();
+  }
+  auto leaves = std::make_shared<const std::vector<BlobHash>>(std::move(*read));
+  const std::lock_guard<std::mutex> lock(mu_);
+  if (trees_.emplace(id, leaves).second) {
+    tree_order_.push_back(id);
+    if (tree_order_.size() > kCachedTrees) {
+      trees_.erase(tree_order_.front());
+      tree_order_.erase(tree_order_.begin());
+    }
+  }
+  return leaves;
+}
+
+Roe<bool> BlobFiles::TreeMatches(const BlobId& id, const uint64_t byte_length) {
+  {
+    const std::lock_guard<std::mutex> lock(mu_);
+    if (verified_.count(id) != 0) {
+      return true;
+    }
+  }
+  auto leaves = LeavesOf(id, byte_length);
+  if (!leaves) {
+    return leaves.error();
+  }
+  if (BlobId::OfRoot(byte_length, BlobRootOf(**leaves)) != id) {
+    Forget(id);
+    return false;
+  }
+  const std::lock_guard<std::mutex> lock(mu_);
+  verified_.insert(id);
+  return true;
+}
+
+Roe<BlobFiles::ReadResult> BlobFiles::ReadProven(const BlobId& id, const uint64_t byte_length, const uint64_t index) {
+  ReadResult result;
+  auto matches = TreeMatches(id, byte_length);
+  if (!matches) {
+    return matches.error();
+  }
+  if (!*matches) {
+    result.verdict = ReadVerdict::kTreeLost;
+    return result;
+  }
+  auto leaves = LeavesOf(id, byte_length);
+  if (!leaves) {
+    return leaves.error();
+  }
+  auto bytes = ReadChunk(id, byte_length, index);
+  if (!bytes) {
+    return bytes.error();
+  }
+  if (index >= (*leaves)->size() || BlobLeafHash(*bytes) != (**leaves)[index]) {
+    result.verdict = ReadVerdict::kChunkLost;
+    return result;
+  }
+  result.chunk.bytes = std::move(*bytes);
+  result.chunk.path = BlobAuditPath(**leaves, index);
+  return result;
+}
+
 Roe<void> BlobFiles::WriteChunk(const BlobId& id, const uint64_t byte_length, const uint64_t index,
                                 const std::span<const uint8_t> chunk, const BlobHash& leaf) {
+  Forget(id);
   if (index >= BlobChunkCount(byte_length) || chunk.size() != BlobChunkSize(byte_length, index)) {
     return Error("store: chunk " + std::to_string(index) + " is not one of " + id.ToString());
   }
@@ -184,6 +273,11 @@ Roe<std::vector<BlobHash>> BlobFiles::ReadLeaves(const BlobId& id, const uint64_
 }
 
 Roe<void> BlobFiles::Remove(const BlobId& id) {
+  Forget(id);
+  {
+    const std::lock_guard<std::mutex> lock(mu_);
+    verified_.erase(id);
+  }
   std::error_code ec;
   fs::remove(PathOf(id, kData), ec);
   if (ec) {
