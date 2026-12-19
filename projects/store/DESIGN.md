@@ -1,7 +1,7 @@
 # The store on a node relay — design
 
-**Status:** Accepted (ST001–ST016, [DECISIONS.md](DECISIONS.md), Hongwei 2026-12-18); nothing built yet
-([CURRENT_STATE.md](CURRENT_STATE.md)), order in [PHASES.md](PHASES.md).  
+**Status:** Accepted (ST001–ST016, [DECISIONS.md](DECISIONS.md), Hongwei 2026-12-18); being built, steps 0–6
+of 8 ([CURRENT_STATE.md](CURRENT_STATE.md)), order in [PHASES.md](PHASES.md).  
 **Date:** 2026-12-18  
 **Builds on:** [node-relay](../node-relay/DECISIONS.md) NR010 (files are a relay service of their own), NR007 (every
 limit a setting), NR008 (invites and their revoke); [relay-payment](../relay-payment/DESIGN.md) (paid time and

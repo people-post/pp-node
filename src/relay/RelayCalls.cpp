@@ -80,6 +80,14 @@ RelayAnswer RelayRefusal(const std::string& code, const std::string& detail) {
   return answer;
 }
 
+RelayAnswer RelayPaymentUnavailable(const std::string_view reason, const std::string& detail) {
+  RelayAnswer answer = RelayRefusal("payment_unavailable", detail);
+  if (!reason.empty()) {
+    answer.body.set("reason", std::string(reason));
+  }
+  return answer;
+}
+
 RelayAnswer RelayError(const int status, const std::string& detail) {
   RelayAnswer answer;
   answer.status = status;

@@ -67,3 +67,16 @@ What exists that it builds on:
    `blob_damaged` while the others are served, and any holder's put repairs it. A tree that doesn't make the id is
    rebuilt from the bytes. When neither makes it, the chunks where bytes and leaves disagree are marked missing, and
    their puts bring the true leaves. A get that meets such a tree checks it the same way first.
+6. **Public blobs and the end:** `anyone` holds within `anyone_by`, the strangers' unsigned get within their caps and
+   `blob_withheld` came with steps 3 and 4. `store-report` now keeps a stranger's report of a public blob (any other
+   reaches nobody; the answer is `{}` whatever it is), bounded at 16 a peer a day and 1,000 in all, a reason cut at
+   280 bytes; withholding a blob answers its reports, and a blob nobody holds takes them with it. The owner's
+   `invite-revoke` with `delete_mail` 1 ends the invitee's holds and its grace at once (`RelayStore::FollowRevokes`;
+   the revoke hook takes one listener per service now); with 0 the registration is collect-only, which the relay now
+   calls not active, so the grace starts. Around it, in the relay role (relay-payment RP009–RP011): `offers` answers
+   `payment_networks`, `limits` (`grace_s` from `node.relay.grace_days`, the mailbox's while it runs, the store's
+   while it is on: `OfferedStoreLimits`) and the end notice; `end-set` takes the owner's notice (at least `grace_s`
+   ahead, newer than the one held, kept in `payments.db`; `ends_at` 0 withdraws it); `offer-set` refuses an offer
+   promising more than the mailbox enforces, with `body.limits`, and takes a price only once the ledger says its
+   `pay_to` account exists; every `payment_unavailable` carries `body.reason`. The store service (step 7) sets
+   `limits.store` and `usage.ends_at` (`RelayService::EndsAt`).

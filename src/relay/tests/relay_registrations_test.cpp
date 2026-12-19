@@ -240,15 +240,18 @@ TEST_F(RelayRegistrationsTest, TheOwnersRevokeLeavesTheInviteeCollectOnlyUntilAN
   ASSERT_EQ(Register(friend_, Invite(friend_, kNow - kDay)).status, 200);
   std::string revoked;
   bool deleted = true;
-  registrations_->SetOnInviteRevoked([&](const std::string& invitee, const bool delete_mail) {
+  registrations_->AddOnInviteRevoked([&](const std::string& invitee, const bool delete_mail) {
     revoked = invitee;
     deleted = delete_mail;
   });
+  int told_second = 0; // each service that keeps things for accounts adds its own
+  registrations_->AddOnInviteRevoked([&](const std::string&, const bool) { ++told_second; });
   EXPECT_EQ(RevokeInvite(friend_, owner_, 0).status, 403) << "only the owner revokes";
   const auto answer = RevokeInvite(owner_, friend_, 0);
   ASSERT_EQ(answer.status, 200) << answer.body.getString("error").value_or("");
   EXPECT_EQ(revoked, friend_.id);
   EXPECT_FALSE(deleted) << "collect-only: its waiting mail stays";
+  EXPECT_EQ(told_second, 1);
   EXPECT_FALSE(registrations_->TakesMail(friend_.id));
   EXPECT_TRUE(registrations_->Find(friend_.id).has_value()) << "it can still collect";
 

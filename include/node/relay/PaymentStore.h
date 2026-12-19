@@ -27,6 +27,13 @@ struct HeldOffer {
   std::string record;
 };
 
+/** The provider's end notice the relay holds (NODE_RELAY_RECORDS.md § The end notice): one, as the owner signed it. */
+struct HeldEndNotice {
+  int64_t issued_at_ms = 0;
+  /** The notice's JSON as received, served as it is. */
+  std::string record;
+};
+
 /** How long a reference is kept after its quote ends (PAYMENT.md § What the relay counts: late is still paid). */
 inline constexpr int64_t kReferenceKeepMs = 7LL * 24 * 60 * 60 * 1000;
 /** What one period buys (PAYMENT.md: `periods` × 30 days). */
@@ -99,7 +106,7 @@ struct PaymentCredit {
 
 /**
  * The relay's payment store (projects/relay-payment RP001): `<profile dir>/relay/payments.db` (0600, its folder 0700),
- * beside the registrations. The offers the relay holds, the quotes, the transfers counted for them, the watcher's
+ * beside the registrations. The offers and the end notice the relay holds, the quotes, the transfers counted for them, the watcher's
  * cursors and each account's paid time. Its schema version is checked as the registrations' (a newer one is refused,
  * untouched). Thread-safe.
  *
@@ -121,6 +128,11 @@ public:
   Roe<std::optional<HeldOffer>> Offer(int who);
   /** Every offer held, by `who`. */
   Roe<std::vector<HeldOffer>> Offers();
+
+  /** Holds `notice` in place of the one held (a withdrawal, `ends_at` 0, is held too: a later one must be newer). */
+  Roe<void> PutEndNotice(const HeldEndNotice& notice);
+  /** The end notice held, if any. */
+  Roe<std::optional<HeldEndNotice>> EndNotice();
 
   /** The account's paid time (Unix ms), 0 when it has none. */
   Roe<int64_t> PaidUntil(const std::string& account_id);

@@ -456,6 +456,51 @@ TEST_F(StoreDbTest, AWithheldBlobIsRefusedAndListedAsWithheld) {
   EXPECT_EQ(Refusal(Ask("bob", id, 10)), HoldRefusal::kNone);
 }
 
+// STORE.md § Read by anyone: reports of public blobs only, bounded per peer per day and in all.
+TEST_F(StoreDbTest, ReportsAreBoundedPerPeerAndInAll) {
+  StoreLimits limits;
+  limits.max_pending = 100;
+  auto& db = Open(limits);
+  std::vector<BlobId> open;
+  for (uint8_t seed = 1; seed <= StoreDb::kMaxReportsPerPeerPerDay + 1; ++seed) {
+    HoldAsk ask = Ask("owner", IdOf(seed), seed);
+    ask.read = StoreRead::kAnyone;
+    ask.anyone_allowed = true;
+    ASSERT_EQ(Refusal(ask), HoldRefusal::kNone);
+    open.push_back(ask.blob_id);
+  }
+  for (const BlobId& id : open) {
+    ASSERT_TRUE(db.Report(id, "QmPeer", "spam"));
+  }
+  EXPECT_EQ(db.Reports(100)->size(), static_cast<size_t>(StoreDb::kMaxReportsPerPeerPerDay)) << "a day's worth";
+  EXPECT_TRUE(*db.Report(open[0], "QmPeer", std::string(400, 'x') + "\xc3\xa9")) << "its own again replaces it";
+  auto reports = db.Reports(100).value();
+  EXPECT_EQ(reports.size(), static_cast<size_t>(StoreDb::kMaxReportsPerPeerPerDay));
+  const auto replaced =
+      std::find_if(reports.begin(), reports.end(), [&](const auto& r) { return r.blob_id == open[0]; });
+  ASSERT_NE(replaced, reports.end());
+  EXPECT_EQ(replaced->reason, std::string(StoreDb::kMaxReportReasonBytes, 'x')) << "cut, not mid-character";
+  EXPECT_FALSE(*db.Report(open.back(), "QmPeer", "late")) << "past today's bound";
+  EXPECT_TRUE(*db.Report(open.back(), "QmOtherPeer", "spam"));
+  now_ += kDay;
+  EXPECT_TRUE(*db.Report(open.back(), "QmPeer", "a new day"));
+
+  // A hold for accounts only, a blob it doesn't have: no report.
+  ASSERT_EQ(Refusal(Ask("alice", IdOf(100), 100)), HoldRefusal::kNone);
+  EXPECT_FALSE(*db.Report(IdOf(100), "QmPeer2", "spam"));
+  EXPECT_FALSE(*db.Report(IdOf(101), "QmPeer2", "spam"));
+
+  // In all: once full, only a report already kept is replaced.
+  int64_t kept = static_cast<int64_t>(db.Reports(StoreDb::kMaxReports + 1)->size());
+  for (int i = 0; kept < StoreDb::kMaxReports; ++i, ++kept) {
+    ASSERT_TRUE(*db.Report(open[0], "QmMany" + std::to_string(i), "spam"));
+  }
+  EXPECT_FALSE(*db.Report(open[1], "QmOneMore", "spam"));
+  EXPECT_TRUE(*db.Report(open[0], "QmMany0", "still"));
+  ASSERT_TRUE(db.DropReports(open[0]));
+  EXPECT_TRUE(*db.Report(open[1], "QmOneMore", "spam"));
+}
+
 TEST_F(StoreDbTest, ALostChunkDamagesACompleteBlob) {
   auto& db = Open();
   const BlobId id = IdOf(1);

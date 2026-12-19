@@ -1,12 +1,14 @@
 // The store's calls on the relay protocol (pp-specs contracts/relay/STORE.md § On the relay protocol) as core's client
 // signs them: an account holds, lists and releases; a hold of a blob the node has needs no upload; the gates (not
-// registered, grace, the link) and the refusals.
+// registered, grace, the link) and the refusals; reports of public blobs; the owner's revoke ending holds.
 #include "node/store/RelayStore.h"
 
 #include "common/ValueJson.h"
 #include "core/crypto/CryptoUtil.h"
 #include "core/crypto/MlDsa.h"
 #include "core/crypto/TypedBlob.h"
+#include "core/crypto/SignedBytes.h"
+#include "core/net/RelaySignBytes.h"
 #include "core/net/RelayStoreSignPayload.h"
 
 #include <gtest/gtest.h>
@@ -104,6 +106,8 @@ protected:
                                 .fill_usage = {},
                                 .clock = [this] { return now_; }});
     store_->AddTo(router_);
+    registrations.AddCalls(router_);
+    store_->FollowRevokes();
   }
 
   void Registered(const Account& account) {
@@ -159,6 +163,25 @@ protected:
     body.set("limit", static_cast<int64_t>(limit));
     Envelope(body, who.Sign(BuildStoreListSignBytes(kAudience, who.id, after, limit, now_)));
     return Call("store-list", body);
+  }
+
+  relay::RelayAnswer RevokeInvite(const Account& invitee, const int64_t delete_mail) {
+    Object body;
+    body.set("account_id", owner_.id);
+    body.set("invitee_account_id", invitee.id);
+    body.set("delete_mail", delete_mail);
+    Envelope(body, owner_.Sign(BuildRelayCallBytes(
+                       "pp-browser:relay-invite-revoke", kAudience, {}, [&](SignedBytesWriter& out) {
+                         out.Utf8(owner_.id).Utf8(invitee.id).U8(static_cast<uint8_t>(delete_mail)).I64(now_);
+                       })));
+    return Call("invite-revoke", body);
+  }
+
+  relay::RelayAnswer Report(const BlobId& id, const std::string& reason) {
+    Object body;
+    body.set("blob_id", id.ToString());
+    body.set("reason", reason);
+    return Call("store-report", body);
   }
 
   StoreListPage Page(const Account& who) {
@@ -357,6 +380,64 @@ TEST_F(RelayStoreTest, ListPagesAndAReportIsAlwaysAnswered) {
   report.set("blob_id", IdOf(10).ToString());
   report.set("reason", "spam");
   EXPECT_EQ(Call("store-report", report).status, 200);
+}
+
+// STORE.md § Read by anyone: anyone may report a public blob, answered `{}` whatever it is; only a public blob's report
+// reaches the operator; withholding it answers its reports, and a blob nobody holds takes its reports with it.
+TEST_F(RelayStoreTest, AReportOfAPublicBlobReachesTheOperatorAndNoOtherDoes) {
+  const BlobId open = IdOf(20);
+  const BlobId closed = IdOf(21);
+  ASSERT_EQ(Hold(owner_, open, 20, now_ + kDay, StoreRead::kAnyone).status, 200);
+  ASSERT_EQ(Hold(alice_, closed, 21, now_ + kDay).status, 200);
+  LandAll(open);
+  LandAll(closed);
+
+  for (const BlobId& id : {open, closed, IdOf(22)}) {
+    const auto answer = Report(id, "not for here");
+    EXPECT_EQ(answer.status, 200);
+    EXPECT_TRUE(answer.body.empty()) << "a report reveals nothing";
+  }
+  Object junk;
+  junk.set("blob_id", "not-an-id");
+  EXPECT_EQ(Call("store-report", junk).status, 200);
+
+  auto reports = db_->Reports(10).value();
+  ASSERT_EQ(reports.size(), 1u) << "only the public blob's";
+  EXPECT_EQ(reports[0].blob_id, open);
+  EXPECT_EQ(reports[0].peer_id, "QmCaller");
+  EXPECT_EQ(reports[0].reason, "not for here");
+  EXPECT_EQ(db_->Totals()->reports, 1u);
+
+  ASSERT_TRUE(db_->Withhold(open));
+  EXPECT_TRUE(db_->Reports(10)->empty()) << "withholding answers them";
+  EXPECT_TRUE(Report(open, "again").body.empty());
+  EXPECT_TRUE(db_->Reports(10)->empty()) << "a withheld blob takes no more";
+
+  ASSERT_TRUE(db_->Unwithhold(open));
+  EXPECT_TRUE(Report(open, "and again").body.empty());
+  ASSERT_EQ(db_->Reports(10)->size(), 1u);
+  ASSERT_EQ(Release(owner_, open).status, 200);
+  ASSERT_TRUE(db_->TakeUnheld());
+  EXPECT_TRUE(db_->Reports(10)->empty()) << "gone with the blob";
+}
+
+// NODE_RELAY_RECORDS.md § Revoke: delete_mail 1 ends the invitee's holds at once; 0 leaves them to its grace.
+TEST_F(RelayStoreTest, TheOwnersRevokeWithDeleteEndsTheInviteesHoldsAtOnce) {
+  ASSERT_EQ(Hold(alice_, IdOf(10), 10, now_ + 10 * kDay).status, 200);
+  ASSERT_EQ(Hold(bob_, IdOf(11), 11, now_ + 10 * kDay).status, 200);
+  LandAll(IdOf(10));
+  LandAll(IdOf(11));
+  ASSERT_EQ(List(alice_).status, 200); // seen active: a grace is due if it stops
+  ASSERT_EQ(List(bob_).status, 200);
+
+  ASSERT_EQ(RevokeInvite(bob_, 0).status, 200);
+  EXPECT_EQ(db_->UseOf(bob_.id)->holds, 1u) << "without delete: kept for its grace";
+  ASSERT_EQ(RevokeInvite(alice_, 1).status, 200);
+  EXPECT_EQ(db_->UseOf(alice_.id)->holds, 0u) << "deleted now";
+  standing_[alice_.id] = relay::RelayStanding::kNotActive;
+  EXPECT_EQ(List(alice_).code, "not_registered") << "and no grace after it";
+  standing_[bob_.id] = relay::RelayStanding::kNotActive; // collect-only reads as not active
+  EXPECT_EQ(Page(bob_).usage.standing, "grace");
 }
 
 } // namespace

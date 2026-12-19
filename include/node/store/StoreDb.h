@@ -138,6 +138,17 @@ struct HoldsEnded {
   int64_t holds = 0;
 };
 
+/** A stranger's report of a public blob (STORE.md § Read by anyone), for the operator. */
+struct StoreReport {
+  BlobId blob_id;
+  /** Who reported it: the PeerId its call came from. */
+  std::string peer_id;
+  /** As given, cut to StoreDb::kMaxReportReasonBytes. */
+  std::string reason;
+  /** Unix ms. */
+  int64_t at_ms = 0;
+};
+
 /** Every blob together, for the status page and /metrics. */
 struct StoreTotals {
   uint64_t blobs = 0;
@@ -146,6 +157,8 @@ struct StoreTotals {
   uint64_t damaged = 0;
   uint64_t withheld = 0;
   uint64_t holds = 0;
+  /** Reports waiting for the operator. */
+  uint64_t reports = 0;
   /** The most any one account holds, in bytes. */
   uint64_t largest_account_bytes = 0;
 };
@@ -162,6 +175,10 @@ public:
   static constexpr const char* kFileName = "store.db";
   /** A `store-hold` answer's `need` lists at most this many ranges. */
   static constexpr size_t kMaxNeedRanges = kStoreMaxNeedRanges;
+  /** Reports kept from one peer in a day (UTC), all reports kept, and a reason's length: the bounds on `store-report`. */
+  static constexpr int64_t kMaxReportsPerPeerPerDay = 16;
+  static constexpr int64_t kMaxReports = 1000;
+  static constexpr size_t kMaxReportReasonBytes = 280;
 
   /** Unix ms. */
   using Clock = std::function<int64_t()>;
@@ -250,7 +267,7 @@ public:
 
   /** Ends holds past their `until`; and pending blobs without a chunk landing for `pending_s` lose every hold. */
   Roe<HoldsEnded> EndDue();
-  /** Deletes the rows of blobs nobody holds (a withheld blob's mark stays); their ids, for BlobFiles. */
+  /** Deletes the rows of blobs nobody holds, and their reports (a withheld blob's mark stays); their ids, for BlobFiles. */
   Roe<std::vector<BlobId>> TakeUnheld();
   /** Every blob id with a row. */
   Roe<std::vector<BlobId>> BlobIds();
@@ -274,6 +291,17 @@ public:
   Roe<std::optional<BlobId>> NextToScrub(const std::optional<BlobId>& after);
 
   // Public blobs.
+
+  /**
+   * `store-report`: keeps `peer_id`'s report of the blob when anyone may read it (else it reaches nobody), within the
+   * bounds: kMaxReportsPerPeerPerDay from one peer, kMaxReports in all. A peer's later report of the same blob replaces
+   * its earlier one. True when kept.
+   */
+  Roe<bool> Report(const BlobId& blob_id, const std::string& peer_id, const std::string& reason);
+  /** The reports kept, newest first, at most `limit`. */
+  Roe<std::vector<StoreReport>> Reports(size_t limit);
+  /** Drops the blob's reports (the operator answered them); withholding it does too. */
+  Roe<void> DropReports(const BlobId& blob_id);
 
   Roe<void> Withhold(const BlobId& blob_id);
   Roe<void> Unwithhold(const BlobId& blob_id);

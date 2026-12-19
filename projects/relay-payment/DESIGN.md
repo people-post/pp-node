@@ -1,7 +1,8 @@
 # Paying a relay — design
 
 **Status:** Accepted (RP001–RP003, RP005–RP008, [DECISIONS.md](DECISIONS.md), Hongwei 2026-12-17; RP009–RP011,
-2026-12-18; RP004 withdrawn); RP001–RP008 built ([CURRENT_STATE.md](CURRENT_STATE.md)), order in [PHASES.md](PHASES.md).  
+2026-12-18; RP004 withdrawn); RP001–RP003, RP005–RP011 built ([CURRENT_STATE.md](CURRENT_STATE.md)), order in
+[PHASES.md](PHASES.md).  
 **Date:** 2026-12-16  
 **Builds on:** pp-specs [contracts/relay/PAYMENT.md](https://github.com/people-post/pp-specs/blob/main/contracts/relay/PAYMENT.md)
 (first-loop FL002, FL011) and [NODE_RELAY_RECORDS.md § Offer](https://github.com/people-post/pp-specs/blob/main/contracts/relay/NODE_RELAY_RECORDS.md#offer);
@@ -174,8 +175,9 @@ account's paid time, its quotes and what was counted); changing the offer stays 
 
 ## 6. What the relay says, and what an offer may promise
 
-*Accepted with the store (RP009–RP011, Hongwei 2026-12-18); nothing built yet.* Three things the first cut left out, so
-an owner's app builds an offer from what the relay really does, and a friend's app shows what it really gets.
+*Accepted with the store (RP009–RP011, Hongwei 2026-12-18); built with the store's step 6.* Three things the first
+cut left out, so an owner's app builds an offer from what the relay really does, and a friend's app shows what it
+really gets.
 
 **The `offers` answer reports the relay** ([RP009](DECISIONS.md#rp009--the-offers-answer-reports-what-the-relay-takes-and-enforces)).
 It is unsigned and open to anyone, before registering, so an invitee sees it too. Two keys are added beside `offers`

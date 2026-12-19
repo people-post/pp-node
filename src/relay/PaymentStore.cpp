@@ -24,6 +24,11 @@ CREATE TABLE IF NOT EXISTS offers (
   issued_at_ms INTEGER NOT NULL,
   record TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS end_notice (
+  k INTEGER PRIMARY KEY CHECK (k = 0),
+  issued_at_ms INTEGER NOT NULL,
+  record TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS paid (
   account_id TEXT PRIMARY KEY,
   paid_until_ms INTEGER NOT NULL
@@ -159,6 +164,31 @@ Roe<std::vector<HeldOffer>> PaymentStore::Offers() {
     return DbError(db_, "cannot read the offers");
   }
   return offers;
+}
+
+Roe<void> PaymentStore::PutEndNotice(const HeldEndNotice& notice) {
+  const std::lock_guard<std::mutex> lock(mu_);
+  Stmt s(db_, "INSERT OR REPLACE INTO end_notice VALUES (0, ?, ?)");
+  if (!s.ok() || s.Int(1, notice.issued_at_ms).Text(2, notice.record).Step() != SQLITE_DONE) {
+    return DbError(db_, "cannot store the end notice");
+  }
+  return {};
+}
+
+Roe<std::optional<HeldEndNotice>> PaymentStore::EndNotice() {
+  const std::lock_guard<std::mutex> lock(mu_);
+  Stmt s(db_, "SELECT issued_at_ms, record FROM end_notice WHERE k = 0");
+  if (!s.ok()) {
+    return DbError(db_, "cannot read the end notice");
+  }
+  const int rc = s.Step();
+  if (rc == SQLITE_DONE) {
+    return std::optional<HeldEndNotice>();
+  }
+  if (rc != SQLITE_ROW) {
+    return DbError(db_, "cannot read the end notice");
+  }
+  return std::optional<HeldEndNotice>(HeldEndNotice{.issued_at_ms = s.ColInt(0), .record = s.ColText(1)});
 }
 
 Roe<int64_t> PaymentStore::PaidUntil(const std::string& account_id) {

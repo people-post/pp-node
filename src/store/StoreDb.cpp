@@ -59,6 +59,15 @@ CREATE TABLE IF NOT EXISTS withheld (
   blob_id BLOB PRIMARY KEY,
   at_ms INTEGER NOT NULL
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS reports (
+  blob_id BLOB NOT NULL,
+  peer_id TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  at_ms INTEGER NOT NULL,
+  PRIMARY KEY (blob_id, peer_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS reports_peer ON reports (peer_id, at_ms);
+CREATE INDEX IF NOT EXISTS reports_at ON reports (at_ms);
 CREATE TABLE IF NOT EXISTS scrub (
   k INTEGER PRIMARY KEY CHECK (k = 0),
   cycle_started_ms INTEGER NOT NULL,
@@ -111,6 +120,18 @@ std::string Bytes(const std::vector<uint8_t>& v) {
 
 std::vector<uint8_t> ToVector(const std::string& s) {
   return std::vector<uint8_t>(s.begin(), s.end());
+}
+
+// At most `max` bytes of `text`, not cutting a UTF-8 character.
+std::string CutUtf8(const std::string& text, const size_t max) {
+  if (text.size() <= max) {
+    return text;
+  }
+  size_t end = max;
+  while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80) {
+    --end;
+  }
+  return text.substr(0, end);
 }
 
 int64_t I(const uint64_t v) {
@@ -812,7 +833,8 @@ Roe<std::vector<BlobId>> StoreDb::TakeUnheld() {
     if (rc != SQLITE_DONE) {
       return Db(db_, "deleting unheld blobs");
     }
-    return {};
+    Stmt reports(db_, "DELETE FROM reports WHERE NOT EXISTS (SELECT 1 FROM blobs WHERE id = reports.blob_id)");
+    return Done(db_, reports, "dropping the reports of unheld blobs");
   });
   if (!done) {
     return done.error();
@@ -900,11 +922,89 @@ Roe<void> StoreDb::DropOldReads() {
   return Done(db_, s, "dropping old reads");
 }
 
+Roe<bool> StoreDb::Report(const BlobId& blob_id, const std::string& peer_id, const std::string& reason) {
+  const std::lock_guard<std::mutex> lock(mu_);
+  const int64_t now = Now();
+  bool kept = false;
+  auto done = relay::sqlite::Transaction(db_, kWhat, [&]() -> Roe<void> {
+    auto blob = BlobLocked(blob_id);
+    if (!blob) {
+      return blob.error();
+    }
+    if (!*blob || !(*blob)->is_public || (*blob)->withheld) {
+      return {}; // reaches nobody: not public, or already withheld
+    }
+    Stmt mine(db_, "SELECT COUNT(*) FROM reports WHERE peer_id = ? AND at_ms >= ? AND blob_id != ?");
+    mine.Text(1, peer_id).Int(2, StoreDay(now) * kDayMs).Blob(3, Key(blob_id));
+    auto today = One(db_, mine, "counting a peer's reports");
+    if (!today) {
+      return today.error();
+    }
+    if (*today >= kMaxReportsPerPeerPerDay) {
+      return {};
+    }
+    Stmt all(db_, "SELECT COUNT(*), EXISTS (SELECT 1 FROM reports WHERE blob_id = ? AND peer_id = ?) FROM reports");
+    all.Blob(1, Key(blob_id)).Text(2, peer_id);
+    if (!all.ok() || all.Step() != SQLITE_ROW) {
+      return Db(db_, "counting reports");
+    }
+    if (all.ColInt(0) >= kMaxReports && all.ColInt(1) == 0) {
+      return {};
+    }
+    Stmt put(db_,
+             "INSERT INTO reports (blob_id, peer_id, reason, at_ms) VALUES (?1, ?2, ?3, ?4) "
+             "ON CONFLICT (blob_id, peer_id) DO UPDATE SET reason = ?3, at_ms = ?4");
+    put.Blob(1, Key(blob_id)).Text(2, peer_id).Text(3, CutUtf8(reason, kMaxReportReasonBytes)).Int(4, now);
+    if (auto r = Done(db_, put, "keeping a report"); !r) {
+      return r;
+    }
+    kept = true;
+    return {};
+  });
+  if (!done) {
+    return done.error();
+  }
+  return kept;
+}
+
+Roe<std::vector<StoreReport>> StoreDb::Reports(const size_t limit) {
+  const std::lock_guard<std::mutex> lock(mu_);
+  Stmt s(db_, "SELECT blob_id, peer_id, reason, at_ms FROM reports ORDER BY at_ms DESC, blob_id LIMIT ?");
+  s.Int(1, I(limit));
+  if (!s.ok()) {
+    return Db(db_, "reading reports");
+  }
+  std::vector<StoreReport> reports;
+  int rc = 0;
+  while ((rc = s.Step()) == SQLITE_ROW) {
+    reports.push_back(StoreReport{
+        .blob_id = IdOf(s.ColBlob(0)), .peer_id = s.ColText(1), .reason = s.ColText(2), .at_ms = s.ColInt(3)});
+  }
+  if (rc != SQLITE_DONE) {
+    return Db(db_, "reading reports");
+  }
+  return reports;
+}
+
+Roe<void> StoreDb::DropReports(const BlobId& blob_id) {
+  const std::lock_guard<std::mutex> lock(mu_);
+  Stmt s(db_, "DELETE FROM reports WHERE blob_id = ?");
+  s.Blob(1, Key(blob_id));
+  return Done(db_, s, "dropping a blob's reports");
+}
+
 Roe<void> StoreDb::Withhold(const BlobId& blob_id) {
   const std::lock_guard<std::mutex> lock(mu_);
-  Stmt s(db_, "INSERT INTO withheld (blob_id, at_ms) VALUES (?, ?) ON CONFLICT (blob_id) DO NOTHING");
-  s.Blob(1, Key(blob_id)).Int(2, Now());
-  return Done(db_, s, "withholding a blob");
+  return relay::sqlite::Transaction(db_, kWhat, [&]() -> Roe<void> {
+    Stmt s(db_, "INSERT INTO withheld (blob_id, at_ms) VALUES (?, ?) ON CONFLICT (blob_id) DO NOTHING");
+    s.Blob(1, Key(blob_id)).Int(2, Now());
+    if (auto r = Done(db_, s, "withholding a blob"); !r) {
+      return r;
+    }
+    Stmt reports(db_, "DELETE FROM reports WHERE blob_id = ?");
+    reports.Blob(1, Key(blob_id));
+    return Done(db_, reports, "dropping a withheld blob's reports");
+  });
 }
 
 Roe<bool> StoreDb::IsWithheld(const BlobId& blob_id) {
@@ -931,6 +1031,7 @@ Roe<StoreTotals> StoreDb::Totals() {
   Stmt s(db_,
          "SELECT COUNT(*), COALESCE(SUM(byte_length), 0), COALESCE(SUM(state = 0), 0), "
          "COALESCE(SUM(state = 2), 0), (SELECT COUNT(*) FROM withheld), (SELECT COUNT(*) FROM holds), "
+         "(SELECT COUNT(*) FROM reports), "
          "(SELECT COALESCE(MAX(t), 0) FROM (SELECT SUM(b.byte_length) AS t FROM holds h JOIN blobs b "
          "ON b.id = h.blob_id GROUP BY h.account_id)) FROM blobs");
   if (!s.ok() || s.Step() != SQLITE_ROW) {
@@ -942,7 +1043,8 @@ Roe<StoreTotals> StoreDb::Totals() {
   totals.damaged = U(s.ColInt(3));
   totals.withheld = U(s.ColInt(4));
   totals.holds = U(s.ColInt(5));
-  totals.largest_account_bytes = U(s.ColInt(6));
+  totals.reports = U(s.ColInt(6));
+  totals.largest_account_bytes = U(s.ColInt(7));
   return totals;
 }
 

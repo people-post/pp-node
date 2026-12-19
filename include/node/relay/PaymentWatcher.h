@@ -3,6 +3,7 @@
 #include "node/relay/PaymentLedger.h"
 #include "node/relay/PaymentStore.h"
 #include "node/relay/Periodic.h"
+#include "core/net/certificate/NodeRelayRecords.h"
 
 #include <chrono>
 #include <cstdint>
@@ -12,6 +13,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <variant>
 #include "node/Names.h"
 
 namespace pp::node::relay {
@@ -54,7 +56,11 @@ public:
     bool available = true;
     /** Why not, for the status page and the log. */
     std::string reason;
+    /** Why not, as the contract names it: `payment_unavailable`'s `body.reason` (PAYMENT.md § Refusals). */
+    core::RelayPaymentUnavailableReason code = core::RelayPaymentUnavailableReason::kNone;
   };
+  /** Where a new reference is read from, or why the relay can't take payment on its network now. */
+  using CursorStart = std::variant<PaymentCursor, Availability>;
 
   PaymentWatcher(std::shared_ptr<PaymentStore> store, Options options);
   ~PaymentWatcher();
@@ -70,11 +76,17 @@ public:
   void ReadOnce();
 
   /**
-   * Where a new reference to `target` is read from (RP006): the ledger's final height + 1, read now. Fails, saying why,
-   * when the relay can't take payment on the target's network, or its account doesn't exist there: a quote isn't made
-   * then.
+   * Where a new reference to `target` is read from (RP006): the ledger's final height + 1, read now. Else why not, when
+   * the relay can't take payment on the target's network, or its account doesn't exist there: a quote isn't made then.
    */
-  Roe<PaymentCursor> StartCursor(const PaymentTarget& target);
+  CursorStart StartCursor(const PaymentTarget& target);
+
+  /**
+   * Reads, now, whether `target`'s account exists on its ledger (relay-payment RP011, for `offer-set`): available when
+   * it does; else `no_account`, or why the ledger couldn't say (`ledger_unreachable`, `no_network`, `wrong_network`,
+   * `history_in_doubt`).
+   */
+  Availability CheckPayTo(const PaymentTarget& target);
 
   /** Whether the relay can take payment on `network` now. */
   Availability Available(const std::string& network) const;
@@ -84,7 +96,7 @@ private:
     int failures = 0;
     std::string last_failure;
     /** Set when reading found a reason to stop crediting. */
-    std::optional<std::string> stopped;
+    std::optional<Availability> stopped;
     /** Why its tail can't be read (nobody admitted early); none while it can. */
     std::optional<std::string> no_tail;
   };
@@ -92,15 +104,22 @@ private:
   int64_t Now() const;
   void ReadNetwork(const std::string& network, const std::vector<uint64_t>& pay_tos, int64_t now);
   /** Reads one account's pages; a reason to stop, or a failed read. */
-  Roe<std::optional<std::string>> ReadTarget(PaymentLedger& ledger, const PaymentTarget& target,
-                                             const LedgerStatus& status, int64_t now);
-  Roe<PaymentCursor> StartFrom(PaymentLedger& ledger, uint64_t pay_to, const LedgerStatus& status);
+  Roe<std::optional<Availability>> ReadTarget(PaymentLedger& ledger, const PaymentTarget& target,
+                                              const LedgerStatus& status, int64_t now);
+  CursorStart StartFrom(PaymentLedger& ledger, uint64_t pay_to, const LedgerStatus& status);
+  /** The target's ledger and its status once its account is read to exist there; else why not. */
+  struct Checked {
+    std::shared_ptr<PaymentLedger> ledger;
+    LedgerStatus status;
+    Availability why;
+  };
+  Checked CheckAccount(const PaymentTarget& target);
   /** Reads `target`'s tail from its final cursor into the store's seen; clears it when the tail can't be read. */
   void ReadTail(PaymentLedger& ledger, const PaymentTarget& target);
   void TailUnread(const std::string& network, const std::string& why);
   void TailRead(const std::string& network);
   void Failed(const std::string& network, const std::string& why);
-  void Stopped(const std::string& network, const std::string& why);
+  void Stopped(const std::string& network, Availability why);
   void Succeeded(const std::string& network);
 
   std::shared_ptr<PaymentStore> store_;

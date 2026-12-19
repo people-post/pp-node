@@ -25,6 +25,9 @@ Roe<RelaySettings> RelaySettings::Read(const Object* section, const Env& env, st
   if (auto r = ReadServiceInt("relay", section, env, "payment_quote_hours", 1, 168, s.payment_quote_hours); !r) {
     return r.error();
   }
+  if (auto r = ReadServiceInt("relay", section, env, "grace_days", 0, 365, s.grace_days); !r) {
+    return r.error();
+  }
   if (s.payment_ledger.empty() != s.payment_genesis.empty() || s.payment_ledger.empty() != s.payment_network.empty()) {
     return Error("node.relay.payment_network, payment_ledger and payment_genesis go together: set all three, or none");
   }
@@ -40,7 +43,7 @@ Roe<RelaySettings> RelaySettings::Read(const Object* section, const Env& env, st
   }
   UnknownServiceKeys(section,
                      {"enabled", "certificate", "payment_network", "payment_ledger", "payment_genesis",
-                      "payment_networks", "payment_quote_hours"},
+                      "payment_networks", "payment_quote_hours", "grace_days"},
                      unknown);
   return s;
 }

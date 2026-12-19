@@ -92,17 +92,20 @@ protected:
             }});
     store_ =
         std::shared_ptr<relay::PaymentStore>(std::move(relay::PaymentStore::Open((dir_ / "pay").string()).value()));
-    offers_ = std::make_unique<relay::RelayOffers>(
-        store_, relay::RelayOffers::Options{.relay_id = relay_id_,
-                                            .owner = owner_.id,
-                                            .owner_key = [this]() { return std::optional(owner_.public_key); },
-                                            .known_networks = [] { return std::vector<std::string>{kNetwork}; },
-                                            .clock = [this] { return now_; }});
     watcher_ = std::make_shared<relay::PaymentWatcher>(
         store_, relay::PaymentWatcher::Options{
                     .ledger = [this](const std::string& network) -> std::shared_ptr<relay::PaymentLedger> {
                       return network == kNetwork ? ledger_ : nullptr;
                     },
+                    .clock = [this] { return now_; }});
+    offers_ = std::make_unique<relay::RelayOffers>(
+        store_, relay::RelayOffers::Options{
+                    .relay_id = relay_id_,
+                    .owner = owner_.id,
+                    .owner_key = [this]() { return std::optional(owner_.public_key); },
+                    .known_networks = [] { return std::vector<std::string>{kNetwork}; },
+                    .check_pay_to = [watcher = watcher_](
+                                        const relay::PaymentTarget& target) { return watcher->CheckPayTo(target); },
                     .clock = [this] { return now_; }});
     payments_ = std::make_unique<relay::RelayPayments>(
         store_, watcher_,
@@ -337,6 +340,7 @@ TEST_F(RelayPaymentsTest, NoQuoteWhileTheLedgerCantBeRead) {
   const auto answer = Ask(friend_, 1);
   EXPECT_EQ(answer.code, "payment_unavailable");
   EXPECT_EQ(answer.status, 503);
+  EXPECT_EQ(answer.body.getString("reason").value_or(""), "ledger_unreachable");
   EXPECT_EQ(Quote(friend_, 0).state, RelayPayState::kNone) << "the status still answers";
   ledger_->fail = false;
   EXPECT_EQ(Quote(friend_, 1).state, RelayPayState::kPending);
@@ -383,6 +387,7 @@ TEST_F(RelayPaymentsTest, NoQuoteWhileThePayToAccountIsMissing) {
   const auto answer = Ask(friend_, 1);
   EXPECT_EQ(answer.code, "payment_unavailable");
   EXPECT_NE(answer.body.getString("error").value_or("").find("does not exist"), std::string::npos);
+  EXPECT_EQ(answer.body.getString("reason").value_or(""), "no_account");
 }
 
 } // namespace

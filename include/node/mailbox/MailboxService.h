@@ -69,6 +69,8 @@ private:
   Options options_;
   std::shared_ptr<MailboxStore> store_;
   std::unique_ptr<MailboxCalls> calls_;
+  /** The relay's limits holder, where it set its own; cleared at Stop. */
+  std::shared_ptr<relay::RelayLimitsNow> relay_limits_;
   relay::Periodic upkeep_;
   ScopedMetricsCollector metrics_;
 };

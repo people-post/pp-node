@@ -17,6 +17,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <variant>
 #include <vector>
 
 #include "node/Names.h"
@@ -26,6 +27,8 @@ using namespace pp::node;
 namespace fs = std::filesystem;
 
 namespace {
+
+using Reason = pp::core::RelayPaymentUnavailableReason;
 
 using relay::testing::FakeLedger;
 using relay::testing::Hash;
@@ -62,8 +65,9 @@ protected:
   relay::PaymentQuote Quote(const std::string& reference, const std::string& account, const uint64_t amount,
                             const uint32_t periods = 1, const int64_t lasts = 24 * kHour) {
     const relay::PaymentTarget target{.network = kNetwork, .pay_to = kPayTo};
-    auto start = watcher_->StartCursor(target);
-    EXPECT_TRUE(start) << (start ? "" : start.error().message);
+    const auto start = watcher_->StartCursor(target);
+    const auto* cursor = std::get_if<relay::PaymentCursor>(&start);
+    EXPECT_TRUE(cursor) << WhyNot(start).reason;
     relay::PaymentQuote q{.reference = reference,
                           .account_id = account,
                           .network = kNetwork,
@@ -73,8 +77,14 @@ protected:
                           .offer_issued_at_ms = kNow - kDay,
                           .created_ms = now_,
                           .expires_at_ms = now_ + lasts};
-    EXPECT_TRUE(store_->PutQuote(q, start ? *start : relay::PaymentCursor{}));
+    EXPECT_TRUE(store_->PutQuote(q, cursor ? *cursor : relay::PaymentCursor{}));
     return q;
+  }
+
+  /** Why StartCursor made no cursor; available when it made one. */
+  static relay::PaymentWatcher::Availability WhyNot(const relay::PaymentWatcher::CursorStart& start) {
+    const auto* why = std::get_if<relay::PaymentWatcher::Availability>(&start);
+    return why ? *why : relay::PaymentWatcher::Availability{};
   }
 
   relay::PaymentQuote Kept(const std::string& reference) { return store_->Quote(reference).value().value(); }
@@ -226,7 +236,9 @@ TEST_F(PaymentWatcherTest, ARewindBelowTheCursorStopsCrediting) {
   const auto now = watcher_->Available(kNetwork);
   EXPECT_FALSE(now.available);
   EXPECT_NE(now.reason.find("in doubt"), std::string::npos) << now.reason;
-  EXPECT_FALSE(watcher_->StartCursor({kNetwork, kPayTo})) << "no quote while stopped";
+  EXPECT_EQ(now.code, Reason::kHistoryInDoubt);
+  EXPECT_EQ(WhyNot(watcher_->StartCursor({kNetwork, kPayTo})).code, Reason::kHistoryInDoubt)
+      << "no quote while stopped";
 }
 
 TEST_F(PaymentWatcherTest, AfterARewindAnOperatorRereadsFromABlockAndNothingCountsTwice) {
@@ -264,6 +276,7 @@ TEST_F(PaymentWatcherTest, AnotherNetworkOrGenesisThanTheCardsStopsIt) {
   watcher_->ReadOnce();
   EXPECT_FALSE(Kept(kRefA).credited_ms);
   EXPECT_NE(watcher_->Available(kNetwork).reason.find("genesis"), std::string::npos);
+  EXPECT_EQ(watcher_->Available(kNetwork).code, Reason::kWrongNetwork);
 
   ledger_->genesis = ledger_->card_genesis;
   ledger_->network = "pp-other-net";
@@ -284,7 +297,7 @@ TEST_F(PaymentWatcherTest, AHistoryInDoubtStopsIt) {
   watcher_->ReadOnce();
   EXPECT_FALSE(Kept(kRefA).credited_ms);
   EXPECT_FALSE(watcher_->Available(kNetwork).available);
-  EXPECT_FALSE(watcher_->StartCursor({kNetwork, kPayTo}));
+  EXPECT_EQ(WhyNot(watcher_->StartCursor({kNetwork, kPayTo})).code, Reason::kHistoryInDoubt);
 }
 
 TEST_F(PaymentWatcherTest, WithoutACardOrSettingItCantTakePayment) {
@@ -292,7 +305,20 @@ TEST_F(PaymentWatcherTest, WithoutACardOrSettingItCantTakePayment) {
   const auto now = watcher_->Available(kNetwork);
   EXPECT_FALSE(now.available);
   EXPECT_NE(now.reason.find("no network card"), std::string::npos);
-  EXPECT_FALSE(watcher_->StartCursor({kNetwork, kPayTo}));
+  EXPECT_EQ(now.code, Reason::kNoNetwork);
+  EXPECT_EQ(WhyNot(watcher_->StartCursor({kNetwork, kPayTo})).code, Reason::kNoNetwork);
+  EXPECT_EQ(watcher_->CheckPayTo({kNetwork, kPayTo}).code, Reason::kNoNetwork);
+}
+
+TEST_F(PaymentWatcherTest, AnOffersPayToIsReadOnTheLedger) {
+  EXPECT_TRUE(watcher_->CheckPayTo({kNetwork, kPayTo}).available);
+  ledger_->missing_account = kPayTo + 1;
+  const auto missing = watcher_->CheckPayTo({kNetwork, kPayTo + 1});
+  EXPECT_FALSE(missing.available);
+  EXPECT_EQ(missing.code, Reason::kNoAccount);
+  EXPECT_EQ(WhyNot(watcher_->StartCursor({kNetwork, kPayTo + 1})).code, Reason::kNoAccount);
+  ledger_->fail = true;
+  EXPECT_EQ(watcher_->CheckPayTo({kNetwork, kPayTo}).code, Reason::kLedgerUnreachable);
 }
 
 TEST_F(PaymentWatcherTest, ThreeFailedReadsInARowMakeItUnavailable) {
@@ -304,6 +330,7 @@ TEST_F(PaymentWatcherTest, ThreeFailedReadsInARowMakeItUnavailable) {
   watcher_->ReadOnce();
   EXPECT_FALSE(watcher_->Available(kNetwork).available);
   EXPECT_NE(watcher_->Available(kNetwork).reason.find("does not answer"), std::string::npos);
+  EXPECT_EQ(watcher_->Available(kNetwork).code, Reason::kLedgerUnreachable);
 
   ledger_->fail = false;
   ledger_->AddBlock({Pay(kRefA, 100)});

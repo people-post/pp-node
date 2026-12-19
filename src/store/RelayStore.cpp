@@ -3,6 +3,7 @@
 #include "StoreGate.h"
 #include "node/relay/RelaySignedCall.h"
 
+#include "common/Logger.h"
 #include "core/net/RelaySignBytes.h"
 #include "core/net/RelayStoreSignPayload.h"
 
@@ -15,6 +16,10 @@ using namespace ::pp::core;
 namespace {
 
 using relay::RelayAnswer;
+
+auto Log() {
+  return logging::getLogger("pp-node");
+}
 
 RelayAnswer Ok(Object body = {}) {
   RelayAnswer answer;
@@ -248,10 +253,31 @@ struct RelayStore::State {
     return Ok(StoreListPageToJson(answer));
   }
 
-  RelayAnswer Report(const Object& body) const {
-    // Answered `{}` always, whatever the blob (STORE.md: a report reveals nothing); kept in step 6.
-    (void)body;
+  // Answered `{}` always, whatever the blob, so a report reveals nothing (STORE.md § Read by anyone); only a public
+  // blob's report is kept, bounded per peer (StoreDb::Report).
+  RelayAnswer Report(const std::string& peer_id, const Object& body) const {
+    const auto id = IdIn(body);
+    if (!id || !id->known()) {
+      return Ok();
+    }
+    const auto kept = deps.db->Report(*id, peer_id, body.getString("reason").value_or(""));
+    if (!kept) {
+      Log().warning << "store: keeping a report of " << id->ToString() << ": " << kept.error().message;
+    } else if (*kept) {
+      Log().info << "store: a report of public blob " << id->ToString() << " waits for the operator";
+    }
     return Ok();
+  }
+
+  void Revoked(const std::string& invitee, const bool delete_now) const {
+    if (!delete_now) {
+      return; // collect-only: not active, so its grace starts at the next settle
+    }
+    if (auto purged = deps.db->Purge(invitee); !purged) {
+      Log().error << "store: ending a revoked invitee's holds: " << purged.error().message;
+    } else if (*purged > 0) {
+      Log().info << "store: the owner's revoke ended " << *purged << " hold(s) of " << invitee;
+    }
   }
 };
 
@@ -280,7 +306,40 @@ void RelayStore::AddTo(relay::RelayCallRouter& router) const {
       std::string(relay_op::kStoreList),
       [state = state_](const relay::RelayCaller& via, const Object& body) { return state->List(via, body); });
   router.Add(std::string(relay_op::kStoreReport),
-             [state = state_](const std::string&, const Object& body) { return state->Report(body); });
+             [state = state_](const std::string& peer_id, const Object& body) { return state->Report(peer_id, body); });
+}
+
+void RelayStore::FollowRevokes() const {
+  // Weak: the state holds the registrations, which keep the hook.
+  state_->deps.registrations.AddOnInviteRevoked(
+      [weak = std::weak_ptr<State>(state_)](const std::string& invitee, const bool delete_now) {
+        if (const auto state = weak.lock()) {
+          state->Revoked(invitee, delete_now);
+        }
+      });
+}
+
+std::string_view AnyoneByName(const AnyoneBy anyone_by) {
+  switch (anyone_by) {
+    case AnyoneBy::kOwner:
+      return "owner";
+    case AnyoneBy::kAccounts:
+      return "accounts";
+    default:
+      return "nobody";
+  }
+}
+
+core::RelayStoreLimits OfferedStoreLimits(const StoreLimits& limits, const AnyoneBy anyone_by) {
+  return core::RelayStoreLimits{.quota_bytes = limits.quota_bytes,
+                                .max_blob_bytes = limits.max_blob_bytes
+                                                      ? std::min(limits.max_blob_bytes, limits.quota_bytes)
+                                                      : limits.quota_bytes,
+                                .max_hold_s = static_cast<uint64_t>(limits.max_hold_s),
+                                .max_pending = limits.max_pending,
+                                .pending_s = static_cast<uint64_t>(limits.pending_s),
+                                .read_bytes_per_day = limits.read_bytes_per_day,
+                                .anyone_by = std::string(AnyoneByName(anyone_by))};
 }
 
 } // namespace pp::node::store

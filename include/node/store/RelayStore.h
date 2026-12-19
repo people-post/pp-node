@@ -6,12 +6,14 @@
 #include "node/store/StoreDb.h"
 
 #include "core/net/RelayStore.h"
+#include "core/net/certificate/RelayLimits.h"
 
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include "node/Names.h"
 
 namespace pp::node::store {
@@ -23,6 +25,16 @@ enum class AnyoneBy : uint8_t {
   kOwner,
   kAccounts,
 };
+
+/** "nobody", "owner", "accounts". */
+std::string_view AnyoneByName(AnyoneBy anyone_by);
+
+/**
+ * The store's limits as `offers` reports them to anyone (`limits.store`; relay-payment RP009): an account's, with the
+ * values in force (a blob bound of 0 reads as the quota). The node's budget, the reserve and the strangers' caps are
+ * the operator's and not reported.
+ */
+core::RelayStoreLimits OfferedStoreLimits(const StoreLimits& limits, AnyoneBy anyone_by);
 
 /**
  * The store's calls on the relay protocol (pp-specs contracts/relay/STORE.md § On the relay protocol; projects/store
@@ -57,6 +69,13 @@ public:
 
   /** Adds the calls to `router` (before the relay serves). */
   void AddTo(relay::RelayCallRouter& router) const;
+
+  /**
+   * Follows the owner's invite revokes (NODE_RELAY_RECORDS.md § Revoke): `delete_mail` 1 ends the invitee's holds and
+   * its grace at once (a purge); with 0 the registration turns collect-only, which the relay calls not active, so the
+   * account's grace starts when it is next settled.
+   */
+  void FollowRevokes() const;
 
 private:
   struct State;

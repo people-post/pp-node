@@ -31,11 +31,18 @@ Roe<void> MailboxService::Start(relay::RelayService& relay, Options options) {
         .store = store_, .registrations = *registrations, .audience = relay.Audience(), .clock = options.clock});
     calls_->AddTo(relay.Calls());
     // A copy shares the calls' state, so the hook stays valid however long the relay keeps it.
-    registrations->SetOnInviteRevoked([calls = *calls_](const std::string& invitee, const bool delete_mail) {
+    registrations->AddOnInviteRevoked([calls = *calls_](const std::string& invitee, const bool delete_mail) {
       if (delete_mail) {
         calls.DeleteMailOf(invitee);
       }
     });
+  }
+  // What it enforces, for `offers`' `limits` and the check of what an offer promises (relay-payment RP009, RP010).
+  relay_limits_ = relay.Limits();
+  if (relay_limits_) {
+    relay_limits_->SetMailbox(core::RelayMailboxLimits{.retention_days = static_cast<uint32_t>(limits.retention_days),
+                                                       .max_records = static_cast<uint64_t>(limits.max_records),
+                                                       .max_bytes = static_cast<uint64_t>(limits.max_bytes)});
   }
   // Upkeep: what is past its time goes every few minutes, not only at the next start.
   upkeep_.Start(kUpkeepInterval, [store = store_]() { (void)store->Expire(); });
@@ -61,6 +68,10 @@ Roe<void> MailboxService::Start(relay::RelayService& relay, Options options) {
 }
 
 void MailboxService::Stop() {
+  if (relay_limits_) {
+    relay_limits_->SetMailbox(std::nullopt);
+    relay_limits_.reset();
+  }
   metrics_.Reset();
   upkeep_.Stop();
   started_ = false;

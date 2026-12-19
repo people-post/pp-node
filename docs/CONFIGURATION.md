@@ -77,6 +77,7 @@ The settings of a node's optional services, one section each (`node.<service>`; 
 | `node.relay.payment_genesis` | none | 64 hex digits | That network's genesis hash |
 | `node.relay.payment_networks` | `<profile dir>/networks` | a folder | Network cards (`*.json`, one each) for the ledger networks the relay can read; two cards for one network that disagree on its genesis are both refused, and the start log names what was not read |
 | `node.relay.payment_quote_hours` | 24 | 1–168 | How long a quote for payment lasts |
+| `node.relay.grace_days` | 30 | 0–365 | The grace after an account stops (its registration ends, or the owner revokes its invite without deleting): it can still take out what the relay keeps for it. Also the shortest end notice the owner may give (`end-set`). Reported to anyone as `limits.grace_s` in `offers` |
 | `node.mailbox.enabled` | `true` | | The mailbox, a service the relay serves; it runs only while `node.relay.enabled` is on |
 | `node.mailbox.retention_days` | 7 | 1–30 | How long a record waits at most; a sender's `ttl_s`, or an urgent record (2 min), sooner |
 | `node.mailbox.max_records` | 1000 | 1–1,000,000 | Records waiting per account; past it the mailbox takes nothing new for that account (`busy`) |

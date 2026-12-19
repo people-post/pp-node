@@ -12,6 +12,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 #include "node/Names.h"
 
@@ -34,6 +35,12 @@ struct RelayAnswer {
 
 /** A refusal of PROTOCOL.md § Refusals: its status from the table, `{error: detail}` as its body. */
 RelayAnswer RelayRefusal(const std::string& code, const std::string& detail = {});
+
+/**
+ * `payment_unavailable` with `body.reason` (PAYMENT.md § Refusals: `no_network`, `ledger_unreachable`, `wrong_network`,
+ * `history_in_doubt`, `no_account`); none when `reason` is empty.
+ */
+RelayAnswer RelayPaymentUnavailable(std::string_view reason, const std::string& detail);
 
 /**
  * A refusal with a status and no code, as the HTTPS relay answers a malformed call (400), a stale timestamp or a
