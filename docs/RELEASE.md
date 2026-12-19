@@ -165,8 +165,11 @@ Deploy overlays: [CONFIGURATION.md](CONFIGURATION.md#pp-node-deploy-overlays). L
 
 ### Notes owed to the next release
 
-None yet. (v11.0.0's went into its release notes: the outside address behind a hand-made port forward, the ledger
-role's new formats, the third-party notices.)
+- **11.3.0:** a home node reached directly or through a router mapping no longer parks on public nodes again each
+  time a seed's link reconnects (pp-cpp-mesh v14.4.1); before, it could renew two reservations every minute.
+
+(v11.0.0's went into its release notes: the outside address behind a hand-made port forward, the ledger role's new
+formats, the third-party notices.)
 
 ### Release (`vX.Y.Z`)
 
