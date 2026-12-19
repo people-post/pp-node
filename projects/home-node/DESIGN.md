@@ -1,8 +1,7 @@
 # A node at home — design
 
-**Status:** Accepted (Hongwei, 2026-12-15; HN001–HN008, [DECISIONS.md](DECISIONS.md)). Nothing in this project is
-built yet
-([CURRENT_STATE.md](CURRENT_STATE.md)); order in [PHASES.md](PHASES.md).  
+**Status:** Accepted (Hongwei, 2026-12-15; HN001–HN008, [DECISIONS.md](DECISIONS.md); HN009–HN011, § 8, 2026-12-19).
+What is built: [CURRENT_STATE.md](CURRENT_STATE.md); order in [PHASES.md](PHASES.md).  
 **Date:** 2026-12-15  
 **Builds on:** pp-specs [first-loop](https://github.com/people-post/pp-specs/blob/main/programs/first-loop/README.md)
 (FL007: done means people who are not experts, on home networks, without a shell; FL008: a home node becomes
@@ -160,7 +159,8 @@ pp-node decides what to turn on, what it serves on each rung, and what its owner
   relay, and its calls take the path calls already take.
 - **The link carries the relays.** The app finds a home node by its link first. A relayed node's link names its relays
   beside its addresses, so a new app can dial it before any directory lookup; its addresses also change when the home's
-  address does, so the app falls back to the node's DHT record (HR005) by PeerId. The link's form is a pp-specs
+  address does, so the app falls back to the node's DHT record (HR005) by PeerId, where the node publishes one (only
+  with the DHT on, HN009; it is off by default). The link's form is a pp-specs
   contract, changed with this phase.
 - **The owner's words (HN008):** the page and the status give three answers. "Reachable directly" covers the direct
   and mapped rungs, "reachable through a public node" the relayed rung, and "not reachable" the last. Each comes with the
@@ -171,7 +171,150 @@ when it is parked on a relay they already walk (the seeds, their connected relay
 the DHT), which the organisation's seeds as the default list makes likely. Otherwise they get a coded failure after about
 14 s, never a hang. The loop needs new apps anyway (fl1's screens).
 
-## 8. Not in this project
+## 8. Who the node talks to (HN009–HN011)
+
+pp-specs node-services [NS018](https://github.com/people-post/pp-specs/blob/main/programs/node-services/DECISIONS.md)
+(accepted as a direction, 2026-12-19): a node contacts only who contacts it and the parties its operator named, each
+for a named purpose, and a host asks a node only for what it offers. This section is pp-node's side: the two
+settings, the page's words, the list of parties, and what the mesh must give for them.
+
+### The two settings (HN009)
+
+| Setting | Config | Environment | Not set | Empty / off |
+|---|---|---|---|---|
+| Helpers | `node.helpers`: ADP multiaddrs with `/p2p/` | `PP_NODE_HELPERS`: comma-separated, or `none` | The build's default list (on a production build, the organisation's seeds, pp-cpp-core's list) | `[]` / `none`: no helpers |
+| Listed | `node.listed`: `true` / `false` | `PP_NODE_LISTED`: the usual bool forms | Today's rule: listed when the node has configured addresses (`mesh.advertise_multiaddrs`) | Not listed |
+
+- **Helpers are what the mesh is told.** pp-node gives the mesh the helpers as its configured seeds, its hop policy
+  (`NodeHopPolicy` of the helpers, not of `MeshHost::EffectiveSeeds`) and the DHT's and directory's query peers
+  (`ConfigureAmpDht` and `ConfigureAmpDirectory` with the helpers' keys, so the mesh derives none from the directory's
+  rows). No switch is needed: with the DHT off, the mesh's DHT client does nothing in the background (its warm-up,
+  publish and refresh run only while taking part), the mesh runs no directory refresh of its own, directory rows are
+  registered but not dialled, and the reach probe, seed warm-up and parking use only the configured seeds and the hop
+  policy. What remains is keepalives on links that exist, the home network's own discovery where on, and lookups and
+  dials when the node has someone to dial. No helpers: nothing is parked, probed or looked up in the background, and
+  the router mapping runs once the mesh can climb without a seed (mesh item 3 below; NS018 item 8).
+- **Listed is what the directory is told.** Listed: the node publishes its row at start, when its addresses or relays
+  change and every 12 hours; its heartbeat every 5 minutes where `mesh.mesh_heartbeat` is on (an organisation's fleet
+  setting); a DHT record where `capabilities.dht` is on. Not listed: no row and no heartbeat, and no relay identity
+  or client-compat is read, as nothing is signed for the directory. Its owner and the people it serves find it from
+  what they hold: the link (addresses and relays) and the card's `amp_relays` address hints. It is not announced,
+  but it is not secret: whoever can read the card of someone it serves can read its address there.
+- **Listed and the DHT.** `node.listed` explicitly off with `capabilities.dht` explicitly on is an ask the node
+  cannot meet (its DHT record would list it): the start is refused, with one ERROR naming both settings, as for any
+  explicit ask the node cannot serve. Listed not set, so off by today's rule, with the DHT on keeps working as it does
+  today. Circuit relay is allowed when not listed: a node that is not listed can still be someone's named helper.
+- **The old names.** With the new names not set, `mesh.bootstrap_peers` / `PP_NODE_BOOTSTRAP_PEERS` are the helpers (a
+  non-empty list replaces the default, an empty one keeps it, as today) and `mesh.mesh_publish` /
+  `PP_NODE_MESH_PUBLISH` is listed. Both names set: the new one is used, and the start logs a WARNING naming both.
+- **The status says where each came from:** `helpers: {source: "default" | "set" | "none", nodes: [...]}`,
+  `listed: {value, source: "default" | "set"}`.
+
+### The page's words (HN010)
+
+Under **Reachable**, a line for the node's kind: what the two settings decide. Beneath it, the list of who the node
+talks to is the truth; where the kind line says what the node does on its own, it is built from that list's parties
+the node opens, not from the settings.
+
+- **Listed, with helpers** (both as today): "Anyone can find this node in the directory. It uses public nodes
+  (the organisation's, the default) to check that it can be reached, and to stay reachable through them when it
+  can't be dialled." With helpers set: "… It uses the public nodes you named …".
+- **Not listed, with helpers:** "This node is not in the directory and announces itself to nobody. The people it
+  serves find it from their link or card, and anyone who can read the card of someone it serves can read its address
+  there. It uses public nodes (…) to check that it can be reached, and to stay reachable through them when it can't
+  be dialled."
+- **Listed, no helpers:** "Anyone can find this node in the directory. It uses no public node: it can be reached only
+  at its own address."
+- **Private (neither):** "It is not listed and uses no public node." Then, from the parties the node opens: "It
+  contacts nobody on its own apart from your router." or "It contacts nobody on its own except <the payment network
+  …, the ledger network …>, which you named." Then: "It gives up: being reached behind a router without a forward
+  or a mapping; being found again when its address changes, unless it has a name that stays; being found in the
+  directory by people it doesn't serve; and a second check on its reach from outside. It is not secret: anyone who
+  can read the card of someone it serves can read its address there."
+- **A mapped port:** "Your router keeps port <port> open for this node (<UPnP, NAT-PMP or PCP, the one it used>).
+  Anyone on the internet can try that port; the node answers only its own protocol."
+- **Reach without helpers** (HN008's answers, one more case): "Not known yet: nobody has reached this node from
+  outside your network since <time>. Try: open the app from a phone off your Wi-Fi."
+- **A configured address, no helpers.** HR008 already trusts an operator's configured address
+  (`mesh.advertise_multiaddrs`), so such a node reports reachable directly by configuration, in its verdict and its
+  row. The page: "Reachable directly, at the address you configured. No public node checks it; last reached from
+  outside at <time>." or "… not reached from outside yet." The store's `reach` is `direct`, and its
+  `reach_checked_at` is the time of the last **evidence** from outside: a helper's probe that passed, or a direct link
+  someone outside opened unasked (mesh item 1); 0 when there has been none. Never the time a setting was read: that
+  would make "checked within the hour" always true for a configured address. So a configured node with helpers is as
+  today, and one without helpers qualifies for a file sent to it alone only while outsiders really reach it (a sender
+  putting the bytes from outside the home is itself that evidence; one on the home network is not, and that file gets
+  its second copy). No field is added to the store's contract (frozen by its vectors); the operator reads the basis on
+  the page. **Known limit:** until mesh item 1 exists, a node without helpers has no evidence and never qualifies.
+
+### Who this node talks to (HN010)
+
+The page's section, `/status`'s `parties`, and `pp-node operator status`. One row per party, the last 24 hours, the
+mesh's and the node's own calls together:
+
+| Party | For | Opened by | Example of the page's line |
+|---|---|---|---|
+| Each helper | lookups, the reach check, parking | the node, on need | "public node 203.0.113.10 (the organisation's): parked here since 09:12; checked reach at 08:40" |
+| The directory | the row, the heartbeat | the node | "directory at <host>: lists this node; renewed every 12 hours and when its addresses change" |
+| The router | the port mapping | the node | "your router: keeps port 4001 open (NAT-PMP), renewed every 30 minutes" |
+| Each payment network | reading payments to the node | the node, when one is due | "payment network <name>: read 3 times today" |
+| The ledger role's peers | the role the operator turned on | both | "ledger network <name>: 6 peers" |
+| A node that contacts it on a schedule | what it asked for | them | "public node 203.0.113.20: contacted this node 1,440 times today, for the DHT (not offered here)" |
+| The people it serves | its services | them | "3 accounts' apps" (a count; who they are is the relay's, not this list's) |
+
+`parties` in `/status` is the same rows as JSON: `kind` (`helper`, `directory`, `router`, `payment_network`, `ledger`,
+`caller`, `accounts`), `who` (an address, a PeerId, a host), `for`, `opened_by` (`node` or `them`), `count_today`,
+`last_ms`, and `note` (the page's words). Callers are the peers that opened links to the node more than once in the
+period and are not accounts it serves; the list shows the ten most frequent and how many others.
+
+### Mesh items (for pp-cpp-mesh, beyond v14.5.0)
+
+Settled with pp-cpp-mesh (2026-12-19). A node needs no helpers-only switch and no change to lookups: what pp-node passes
+(above) already confines the background to the helpers.
+
+1. **The reach answer from links seen.** A direct link the remote opened unasked is proof of reach; what counts as
+   one is the mesh's to say. It needs tracking the mesh does not keep today: per inbound direct link, whether the
+   remote sent the first handshake to a socket that had sent nothing to that remote address within the NAT's flow
+   window, which takes a per-socket memory of recent outbound remote endpoints; relayed (circuit) and punched
+   (introducer-coordinated) links are excluded, and so are remotes inside the home network. One seen in the period:
+   direct, with no probe. None: a probe from a helper, as today; no helpers and no configured address: a verdict of
+   its own (`unknown`, reason `no_inbound_seen`), not `unreachable`.
+2. **The parties snapshot.** For the status list: the peers the host contacted or was contacted by in the last 24 hours,
+   each with its PeerId and address, who opened the link, why (lookup, reach probe, parking, or the protocols the peer
+   opened), a count and the last time, and whether it is a configured seed. Bounded, most frequent first.
+3. **A climb with no helper.** Today a climb with no configured seed stops at once (`unknown`, a seed-dial error, no
+   verdict classified), and maps nothing, since the mapped round runs only after a seed dial succeeds; HR008's trust in
+   a configured address is applied only when a seed's dial-back is classified. Wanted: map the router anyway; with a
+   configured address, report direct by configuration, with the time of the last evidence from outside (item 1's
+   answer, 0 when none) beside it, never the climb's time. A mapping nobody verified is shown on the page as mapped
+   and not checked, given to the people the node serves in the owner's link and claim code as a hint they try among
+   others, and put in no row and no record (HR002 still advertises only what was verified). The first outsider who
+   gets in through it is its evidence, by item 1.
+4. **An explicit "no query peers".** Empty `query_peer_keys` means "derive them", the same trap as the empty bootstrap
+   list: a node with no helpers would, on a lookup it needs, ask any row offering the DHT. The mesh takes an explicit
+   empty set (its API is the mesh's to shape), so a node without helpers asks nobody it did not name, and a lookup it
+   cannot make fails with a reason it can show. A guard in pp-node alone would leave the derivation reachable from
+   any other path.
+
+Known limit until the climb holds its own link (the mesh's "not yet"): before the first verdict, a reconnect to a seed
+still parks, because the climb needs a live seed link. "A node reached directly never parks" is fully true only then.
+
+pp-node's own items, in phase hn6 below: the two settings and the old names; the helpers as the configured seeds, the
+hop policy and the query peers; listed off (no publish, heartbeat, relay identity or client-compat reads; the DHT
+ask refused); HN011's `426` rule in place of the daily read; the store's `reach_checked_at` from the mesh's time of
+evidence, not its climb's; the page's words; `parties`; `pp-node operator status`; CONFIGURATION and hosting docs.
+
+### What a released node's operator sees at upgrade
+
+Nothing set: the same helpers (the organisation's seeds, now shown as the default), the same listed rule, the same
+services. Less traffic: no re-park while reached directly (pp-cpp-mesh v14.4.1), no daily client-compat read, the
+reach probe skipped while inbound links show reach, lookups only when there is someone to dial, and, once the seeds
+run pp-cpp-mesh v14.5.0, no seed dialling a home node for the DHT it doesn't offer. One change of choice: the node
+parks only on its helpers, where before it could pick any node the directory listed with an address. New: the page's
+kind line and "Who this node talks to", `parties` in `/status`, and `pp-node operator status`. An operator who set
+`PP_NODE_BOOTSTRAP_PEERS` or `PP_NODE_MESH_PUBLISH` gets the same behaviour under the old names.
+
+## 9. Not in this project
 
 Installers for macOS and Windows; automatic updates of pp-node (the container path updates from its own screen; the Pi
 image would bring them with it, HN002); the status in the app; moving a node to another owner without a shell; payment
