@@ -1,5 +1,7 @@
 #include "app/NodeReach.h"
 
+#include <utility>
+
 namespace pp::node {
 namespace {
 
@@ -68,6 +70,21 @@ ReachWords ReachWordsFor(const std::string_view path, const std::string_view rea
     words.to_try = "Check the node's internet connection.";
   }
   return words;
+}
+
+mesh::MeshHopPolicy NodeHopPolicy(const std::vector<mesh::MeshSeed>& seeds) {
+  mesh::MeshHopPolicy policy;
+  for (const mesh::MeshSeed& seed : seeds) {
+    if (seed.peer_id.empty()) {
+      continue;
+    }
+    mesh::MeshHopCandidate hop;
+    hop.peer_id = seed.peer_id;
+    hop.multiaddr = seed.multiaddr;
+    hop.roles = mesh::kReachRoleSeed | mesh::kReachRoleRendezvous | mesh::kReachRoleIntroducer;
+    policy.candidates.push_back(std::move(hop));
+  }
+  return policy;
 }
 
 } // namespace pp::node

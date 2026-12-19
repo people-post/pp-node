@@ -1,7 +1,11 @@
 #pragma once
 
+#include "mesh/connectivity/MeshConnectivity.h"
+#include "mesh/host/MeshBootstrap.h"
+
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace pp::node {
 
@@ -26,5 +30,14 @@ struct ReachWords {
 
 /** The words for a verdict: `path` and `reason` are pp-cpp-mesh's ReachPathKey and ReachReasonKey (empty: none). */
 ReachWords ReachWordsFor(std::string_view path, std::string_view reason);
+
+/**
+ * HN007's relayed rung: the hop policy the node gives its mesh (MeshConnectivity::SetHopPolicy). Each of its effective
+ * seeds (MeshHost::EffectiveSeeds: the directory's nodes, then the configured ones) is a seed and a rendezvous, so a
+ * node reached neither directly nor through a router mapping parks on them, and an introducer, so a punch toward it can
+ * be coordinated. A seed without a PeerId is left out: nothing can park on it. Without this policy the park surface is
+ * empty and such a node is not reachable at all.
+ */
+mesh::MeshHopPolicy NodeHopPolicy(const std::vector<mesh::MeshSeed>& seeds);
 
 } // namespace pp::node
