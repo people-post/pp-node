@@ -257,6 +257,22 @@ public:
   /** Drops read counts of days before today. */
   Roe<void> DropOldReads();
 
+  // The scrub (DESIGN § 8): where it got to, kept across restarts.
+
+  struct ScrubPlace {
+    /** When the cycle began, and ended (0: not yet), Unix ms; 0 and 0: none ran. */
+    int64_t cycle_started_ms = 0;
+    int64_t cycle_done_ms = 0;
+    /** The last blob read through this cycle (the next is after it), and the one being read and its next chunk. */
+    std::optional<BlobId> last;
+    std::optional<BlobId> blob;
+    uint64_t next_chunk = 0;
+  };
+  Roe<ScrubPlace> ScrubPlaceNow();
+  Roe<void> SetScrubPlace(const ScrubPlace& place);
+  /** The next complete or damaged blob after `after` (none: from the first), by id; none past the last. */
+  Roe<std::optional<BlobId>> NextToScrub(const std::optional<BlobId>& after);
+
   // Public blobs.
 
   Roe<void> Withhold(const BlobId& blob_id);

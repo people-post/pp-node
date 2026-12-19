@@ -59,6 +59,14 @@ CREATE TABLE IF NOT EXISTS withheld (
   blob_id BLOB PRIMARY KEY,
   at_ms INTEGER NOT NULL
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS scrub (
+  k INTEGER PRIMARY KEY CHECK (k = 0),
+  cycle_started_ms INTEGER NOT NULL,
+  cycle_done_ms INTEGER NOT NULL,
+  last BLOB NOT NULL,
+  blob BLOB NOT NULL,
+  next_chunk INTEGER NOT NULL
+);
 )sql";
 
 // The states as stored; withheld is a mark of its own.
@@ -827,6 +835,62 @@ Roe<std::vector<BlobId>> StoreDb::BlobIds() {
     return Db(db_, "listing blobs");
   }
   return ids;
+}
+
+Roe<StoreDb::ScrubPlace> StoreDb::ScrubPlaceNow() {
+  const std::lock_guard<std::mutex> lock(mu_);
+  Stmt s(db_, "SELECT cycle_started_ms, cycle_done_ms, last, blob, next_chunk FROM scrub WHERE k = 0");
+  if (!s.ok()) {
+    return Db(db_, "reading the scrub's place");
+  }
+  ScrubPlace place;
+  const int rc = s.Step();
+  if (rc == SQLITE_ROW) {
+    place.cycle_started_ms = s.ColInt(0);
+    place.cycle_done_ms = s.ColInt(1);
+    if (const std::string last = s.ColBlob(2); !last.empty()) {
+      place.last = IdOf(last);
+    }
+    if (const std::string blob = s.ColBlob(3); !blob.empty()) {
+      place.blob = IdOf(blob);
+    }
+    place.next_chunk = U(s.ColInt(4));
+  } else if (rc != SQLITE_DONE) {
+    return Db(db_, "reading the scrub's place");
+  }
+  return place;
+}
+
+Roe<void> StoreDb::SetScrubPlace(const ScrubPlace& place) {
+  const std::lock_guard<std::mutex> lock(mu_);
+  Stmt s(db_,
+         "INSERT INTO scrub (k, cycle_started_ms, cycle_done_ms, last, blob, next_chunk) VALUES (0, ?, ?, ?, ?, ?) "
+         "ON CONFLICT (k) DO UPDATE SET cycle_started_ms = excluded.cycle_started_ms, "
+         "cycle_done_ms = excluded.cycle_done_ms, last = excluded.last, blob = excluded.blob, "
+         "next_chunk = excluded.next_chunk");
+  s.Int(1, place.cycle_started_ms)
+      .Int(2, place.cycle_done_ms)
+      .Blob(3, place.last ? Key(*place.last) : std::string())
+      .Blob(4, place.blob ? Key(*place.blob) : std::string())
+      .Int(5, static_cast<int64_t>(place.next_chunk));
+  return Done(db_, s, "keeping the scrub's place");
+}
+
+Roe<std::optional<BlobId>> StoreDb::NextToScrub(const std::optional<BlobId>& after) {
+  const std::lock_guard<std::mutex> lock(mu_);
+  Stmt s(db_, "SELECT id FROM blobs WHERE state IN (1, 2) AND id > ? ORDER BY id LIMIT 1");
+  s.Blob(1, after ? Key(*after) : std::string());
+  if (!s.ok()) {
+    return Db(db_, "finding the next blob to scrub");
+  }
+  const int rc = s.Step();
+  if (rc == SQLITE_ROW) {
+    return std::optional<BlobId>(IdOf(s.ColBlob(0)));
+  }
+  if (rc != SQLITE_DONE) {
+    return Db(db_, "finding the next blob to scrub");
+  }
+  return std::optional<BlobId>();
 }
 
 Roe<void> StoreDb::DropOldReads() {

@@ -28,7 +28,7 @@ using namespace ::pp::core;
  * The id (DESIGN § 3, § 8): PutChecked takes a chunk only once it checks against the id with its proof (core's
  * CheckBlobChunk, pp-specs STORE.md § Checking one chunk); ReadProven serves a chunk only once its bytes hash to the
  * kept leaf, with its proof from the kept leaves, whose tree is checked against the id the first time the blob is read
- * after a start. Writes of one blob go one at a time (the endpoint's); reads may run beside them.
+ * after a start. Writes go one at a time (Writes()); reads may run beside them.
  */
 class BlobFiles {
 public:
@@ -63,6 +63,16 @@ public:
   Roe<ReadResult> ReadProven(const BlobId& id, uint64_t byte_length, uint64_t index);
   /** Whether the kept leaves make `id` (once per blob after a start; remembered while true). */
   Roe<bool> TreeMatches(const BlobId& id, uint64_t byte_length);
+  /** The same, read again from the disk (the scrub's: nothing cached or remembered counts). */
+  Roe<bool> RecheckTree(const BlobId& id, uint64_t byte_length);
+  /** Replaces the blob's kept leaves (a tree rebuilt from its bytes), synced. */
+  Roe<void> WriteLeaves(const BlobId& id, uint64_t byte_length, std::span<const BlobHash> leaves);
+
+  /**
+   * Held by whoever changes a blob's chunks, leaves or record: a put's chunk until it is recorded, the scrub and a read
+   * while they confirm a loss and record it. One at a time, so a repair and a loss found at once can't cross.
+   */
+  std::mutex& Writes() { return writes_; }
 
   /** Writes chunk `index` of a blob of `byte_length` bytes (exactly its size) and its leaf hash; syncs both. */
   Roe<void> WriteChunk(const BlobId& id, uint64_t byte_length, uint64_t index, std::span<const uint8_t> chunk,
@@ -91,6 +101,7 @@ private:
   static constexpr size_t kCachedTrees = 8;
 
   std::string dir_;
+  std::mutex writes_;
   std::mutex mu_;
   std::map<BlobId, std::shared_ptr<const std::vector<BlobHash>>> trees_;
   std::vector<BlobId> tree_order_;

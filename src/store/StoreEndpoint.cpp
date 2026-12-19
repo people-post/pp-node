@@ -1,4 +1,5 @@
 #include "node/store/StoreEndpoint.h"
+#include "node/store/StoreScrubber.h"
 
 #include "StoreGate.h"
 
@@ -102,7 +103,7 @@ std::optional<std::vector<std::string>> ProofText(const Array* proof) {
   return text;
 }
 
-/** What the endpoint's transfers share: the gate, the files, one writer at a time (BlobFiles' rule). */
+/** What the endpoint's transfers share: the gate and the files. */
 struct Shared {
   explicit Shared(StoreEndpoint::Deps d)
       : deps(std::move(d)),
@@ -115,7 +116,6 @@ struct Shared {
 
   StoreEndpoint::Deps deps;
   StoreGate gate;
-  std::mutex write_mu;
 };
 
 /**
@@ -421,7 +421,7 @@ private:
     }
     Roe<StoreDb::Landed> landed = Error("not written");
     {
-      const std::lock_guard<std::mutex> lock(shared_->write_mu);
+      const std::lock_guard<std::mutex> lock(shared_->deps.files->Writes()); // one writer (BlobFiles::Writes)
       auto checked = shared_->deps.files->PutChecked(id_, record.byte_length, chunk_, bytes, *proof);
       if (!checked) {
         return End(StoreUnavailable("disk")); // a write failed: that put ends
@@ -469,15 +469,29 @@ private:
     if (!(*blob)->Has(*chunk)) {
       return Send(ChunkRefusal(kBlobDamagedCode, 409, *chunk));
     }
-    auto read = shared_->deps.files->ReadProven(id_, byte_length_, *chunk);
-    if (!read) {
-      return End(StoreUnavailable("disk"));
-    }
-    if (read->verdict != BlobFiles::ReadVerdict::kOk) {
-      if (read->verdict == BlobFiles::ReadVerdict::kChunkLost) {
-        (void)db.ChunkLost(id_, *chunk); // told to its holders as damaged (DESIGN § 8)
+    BlobFiles& files = *shared_->deps.files;
+    auto read = files.ReadProven(id_, byte_length_, *chunk);
+    if (read && read->verdict == BlobFiles::ReadVerdict::kTreeLost) {
+      // The kept leaves no longer make the id: rebuilt from the bytes (or the chunks that disagree marked missing),
+      // then read once more (DESIGN § 8).
+      if (auto tree = StoreScrubber::CheckTree(db, files, **blob); !tree) {
+        return End(StoreFailed(tree.error().message));
       }
-      return Send(ChunkRefusal(kBlobDamagedCode, 409, *chunk));
+      read = files.ReadProven(id_, byte_length_, *chunk);
+    }
+    if (!read || read->verdict != BlobFiles::ReadVerdict::kOk) {
+      // Lost: its bytes don't make the kept leaf, or can't be read. Marked missing, so its holders see the blob
+      // damaged and repair it; the reader goes to another copy, and the other chunks are still served.
+      if (!read || read->verdict == BlobFiles::ReadVerdict::kChunkLost) {
+        if (auto lost = StoreScrubber::ConfirmLost(db, files, id_, byte_length_, *chunk); !lost) {
+          return End(StoreFailed(lost.error().message));
+        } else if (!*lost) {
+          read = files.ReadProven(id_, byte_length_, *chunk); // a put repaired it meanwhile
+        }
+      }
+      if (!read || read->verdict != BlobFiles::ReadVerdict::kOk) {
+        return Send(ChunkRefusal(kBlobDamagedCode, 409, *chunk));
+      }
     }
     if (!AllowedToRead(read->chunk.bytes.size())) {
       return;

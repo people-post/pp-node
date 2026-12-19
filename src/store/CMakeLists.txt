@@ -11,6 +11,7 @@ pp_node_add_library(pp_node_store
     StoreEndpoint.cpp
     StoreGate.cpp
     StoreDb.cpp
+    StoreScrubber.cpp
     StoreSweeper.cpp
   PUBLIC_LIBS
     pp_node_relay

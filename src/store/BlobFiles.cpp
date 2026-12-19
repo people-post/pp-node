@@ -180,6 +180,33 @@ Roe<bool> BlobFiles::TreeMatches(const BlobId& id, const uint64_t byte_length) {
   return true;
 }
 
+Roe<bool> BlobFiles::RecheckTree(const BlobId& id, const uint64_t byte_length) {
+  Forget(id);
+  {
+    const std::lock_guard<std::mutex> lock(mu_);
+    verified_.erase(id);
+  }
+  return TreeMatches(id, byte_length);
+}
+
+Roe<void> BlobFiles::WriteLeaves(const BlobId& id, const uint64_t byte_length, const std::span<const BlobHash> leaves) {
+  Forget(id);
+  {
+    const std::lock_guard<std::mutex> lock(mu_);
+    verified_.erase(id);
+  }
+  if (leaves.size() != BlobChunkCount(byte_length)) {
+    return Error("store: " + std::to_string(leaves.size()) + " leaves are not the tree of " + id.ToString());
+  }
+  std::vector<uint8_t> bytes;
+  bytes.reserve(leaves.size() * sizeof(BlobHash));
+  for (const BlobHash& leaf : leaves) {
+    bytes.insert(bytes.end(), leaf.begin(), leaf.end());
+  }
+  bool made = false;
+  return WriteAt(PathOf(id, kLeaves), 0, bytes.data(), bytes.size(), &made);
+}
+
 Roe<BlobFiles::ReadResult> BlobFiles::ReadProven(const BlobId& id, const uint64_t byte_length, const uint64_t index) {
   ReadResult result;
   auto matches = TreeMatches(id, byte_length);

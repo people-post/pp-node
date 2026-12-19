@@ -58,3 +58,12 @@ What exists that it builds on:
    transfers open, and all peers 32 (a transfer may hold a window of chunks). Over an in-memory mesh with core's own
    client: chunks out of order, a bad chunk refused and the channel kept, a resume from `need`, two holders putting one
    blob at once, a get checked against the id, the gates, the read allowance, a quiet channel closed.
+5. **Keeping bytes true:** a chunk is checked against its kept leaf before it is served, and the leaves against the id
+   the first time after a start. `StoreScrubber` reads every complete or damaged blob back: its tree read again from
+   the disk, then each chunk it has. A run reads about its budget and keeps its place in `store.db`, so a cycle
+   resumes after a restart; the next cycle begins one `scrub_days` after the last began (the service paces it, step 7).
+   A chunk that fails is read again under the writers' lock (`BlobFiles::Writes`, shared with a put) and marked
+   missing: the blob is `damaged` to its holders (`need_count`, `need` at the hold and the put's open), a get of it is
+   `blob_damaged` while the others are served, and any holder's put repairs it. A tree that doesn't make the id is
+   rebuilt from the bytes. When neither makes it, the chunks where bytes and leaves disagree are marked missing, and
+   their puts bring the true leaves. A get that meets such a tree checks it the same way first.

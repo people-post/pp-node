@@ -25,6 +25,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdio>
 #include <deque>
 #include <filesystem>
 #include <mutex>
@@ -583,6 +584,50 @@ TEST_F(StoreEndpointTest, TwoHoldersPutOneBlobAtOnce) {
   EXPECT_EQ(sink.bytes, bytes);
   endpoint_->Stop(); // before the workers go
   h_->PumpUntil([&] { return endpoint_->Transfers() == 0; }, 200);
+}
+
+// STORE.md § Keeping the bytes true: a chunk flipped on disk is found on a read and refused alone (the others are
+// served), the blob is damaged to its holders, and a holder's put repairs it.
+TEST_F(StoreEndpointTest, AFlippedChunkIsFoundOnReadToldAndRepaired) {
+  const auto bytes = BlobBytes(2 * kMiB + 77, 13);
+  const BlobTree tree = TreeOf(bytes);
+  Hold(alice_, tree);
+  MemorySource source(bytes);
+  Roe<StorePutResult> put = Error("not run");
+  WhilePumping([&] { put = Client(alice_).Put(tree, source, now_); });
+  ASSERT_TRUE(put && put->complete);
+
+  { // a disk's flip in chunk 1
+    const std::string text = tree.id().ToString().substr(kBlobIdPrefix.size());
+    const fs::path path = fs::path(files_->Dir()) / text.substr(0, 2) / (text + ".data");
+    std::FILE* f = std::fopen(path.string().c_str(), "r+b");
+    ASSERT_NE(f, nullptr);
+    ASSERT_EQ(std::fseek(f, static_cast<long>(kBlobChunkBytes + 3), SEEK_SET), 0);
+    std::fputc(0xff, f);
+    std::fclose(f);
+  }
+
+  MemorySink sink;
+  Roe<StoreGetResult> got = Error("not run");
+  WhilePumping([&] { got = Client(bob_).Get(tree.id(), sink, true, now_); });
+  ASSERT_TRUE(got) << got.error().message;
+  EXPECT_EQ(got->outcome.code, StoreCode::kBlobDamaged);
+  EXPECT_EQ(got->outcome.chunk, std::optional<uint64_t>(1));
+  EXPECT_EQ(got->have, (std::vector<bool>{true, false, true})) << "the other chunks are still served";
+  auto blob = db_->Blob(tree.id());
+  ASSERT_TRUE(blob && *blob);
+  EXPECT_EQ((*blob)->state, StoreState::kDamaged);
+
+  WhilePumping([&] { put = Client(alice_).Put(tree, source, now_); });
+  ASSERT_TRUE(put) << put.error().message;
+  EXPECT_TRUE(put->complete);
+
+  StoreGetOptions resume;
+  resume.have = got->have;
+  WhilePumping([&] { got = Client(bob_).Get(tree.id(), sink, true, now_, resume); });
+  ASSERT_TRUE(got) << got.error().message;
+  EXPECT_TRUE(got->complete());
+  EXPECT_EQ(sink.bytes, bytes);
 }
 
 // STORE.md § Gates and § Only on a direct link.
