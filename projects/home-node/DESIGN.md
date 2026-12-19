@@ -192,10 +192,13 @@ settings, the page's words, the list of parties, and what the mesh must give for
   looked up in the background; the router mapping still runs (NS018 item 8).
 - **Listed is what the directory is told.** Listed: the node publishes its row at start, when its addresses or relays
   change and every 12 hours; its heartbeat every 5 minutes where `mesh.mesh_heartbeat` is on (an organisation's fleet
-  setting); a DHT record where `capabilities.dht` is on. Not listed: none of these, the DHT is off (a WARNING names
-  both settings when the DHT was asked for), and no relay identity or client-compat is read, as nothing is signed for
-  the directory. Its owner and the people it serves find it from what they hold: the link (addresses and relays) and
-  the card's `amp_relays` address hints.
+  setting); a DHT record where `capabilities.dht` is on. Not listed: no row and no heartbeat, and no relay identity
+  or client-compat is read, as nothing is signed for the directory. Its owner and the people it serves find it from
+  what they hold: the link (addresses and relays) and the card's `amp_relays` address hints.
+- **Listed and the DHT.** `node.listed` explicitly off with `capabilities.dht` explicitly on is an ask the node
+  cannot meet (its DHT record would list it): the start is refused, with one ERROR naming both settings, as for any
+  explicit ask the node cannot serve. Listed not set, so off by today's rule, with the DHT on keeps working as it does
+  today. Circuit relay is allowed when not listed: a node that is not listed can still be someone's named helper.
 - **The old names.** With the new names not set, `mesh.bootstrap_peers` / `PP_NODE_BOOTSTRAP_PEERS` are the helpers (a
   non-empty list replaces the default, an empty one keeps it, as today) and `mesh.mesh_publish` /
   `PP_NODE_MESH_PUBLISH` is listed. Both names set: the new one is used, and the start logs a WARNING naming both.
@@ -204,7 +207,9 @@ settings, the page's words, the list of parties, and what the mesh must give for
 
 ### The page's words (HN010)
 
-Under **Reachable**, a line for the node's kind, then what it gives up when it gives something up:
+Under **Reachable**, a line for the node's kind: what the two settings decide. Beneath it, the list of who the node
+talks to is the truth; where the kind line says what the node does on its own, it is built from that list's parties
+the node opens, not from the settings.
 
 - **Listed, with helpers** (both as today): "Anyone can find this node in the directory. It uses public nodes
   (the organisation's, the default) to check that it can be reached, and to stay reachable through them when it
@@ -214,14 +219,23 @@ Under **Reachable**, a line for the node's kind, then what it gives up when it g
   can't be dialled."
 - **Listed, no helpers:** "Anyone can find this node in the directory. It uses no public node: it can be reached only
   at its own address."
-- **Private (neither):** "This node contacts nobody on its own. It answers the people it serves when they reach it."
-  Then: "It gives up: being reached behind a router without a forward or a mapping; being found again when its
-  address changes, unless it has a name that stays; being found by people it doesn't serve; and a second check on
-  its reach from outside."
-- **A mapped port:** "Your router keeps port 4001 open for this node (UPnP). Anyone on the internet can try that
-  port; the node answers only its own protocol." (The protocol the mapping used, the port it holds.)
+- **Private (neither):** "It is not listed and uses no public node." Then, from the parties the node opens: "It
+  contacts nobody on its own apart from your router." or "It contacts nobody on its own except <the payment network
+  …, the ledger network …>, which you named." Then: "It gives up: being reached behind a router without a forward
+  or a mapping; being found again when its address changes, unless it has a name that stays; being found by people it
+  doesn't serve; and a second check on its reach from outside."
+- **A mapped port:** "Your router keeps port <port> open for this node (<UPnP, NAT-PMP or PCP, the one it used>).
+  Anyone on the internet can try that port; the node answers only its own protocol."
 - **Reach without helpers** (HN008's answers, one more case): "Not known yet: nobody has reached this node from
   outside your network since <time>. Try: open the app from a phone off your Wi-Fi."
+- **A configured address, no helpers.** HR008 already trusts an operator's configured address
+  (`mesh.advertise_multiaddrs`), so such a node reports reachable directly by configuration, and does not drift to
+  "not known" for want of a probe or visitors. The page: "Reachable directly, at the address you configured
+  (<address>). No public node checks it; last reached from outside at <time>." (or "… not reached from outside since
+  <time>"). The store's `reach` is `direct` and its `reach_checked_at` the last climb that read it (every 30 min), so
+  a private node with a public address still meets the rule for a file sent to it alone (direct, checked within the
+  hour). A reader cannot tell a configured `direct` from a checked one, as HR008 accepts today; a basis beside
+  `reach` (`checked`, `seen`, `configured`) would be an additive change to the store's contract, if wanted.
 
 ### Who this node talks to (HN010)
 
@@ -232,7 +246,7 @@ mesh's and the node's own calls together:
 |---|---|---|---|
 | Each helper | lookups, the reach check, parking | the node, on need | "public node 203.0.113.10 (the organisation's): parked here since 09:12; checked reach at 08:40" |
 | The directory | the row, the heartbeat | the node | "directory at <host>: lists this node; renewed every 12 hours and when its addresses change" |
-| The router | the port mapping | the node | "your router: keeps port 4001 open (UPnP), renewed every 30 minutes" |
+| The router | the port mapping | the node | "your router: keeps port 4001 open (NAT-PMP), renewed every 30 minutes" |
 | Each payment network | reading payments to the node | the node, when one is due | "payment network <name>: read 3 times today" |
 | The ledger role's peers | the role the operator turned on | both | "ledger network <name>: 6 peers" |
 | A node that contacts it on a schedule | what it asked for | them | "public node 203.0.113.20: contacted this node 1,440 times today, for the DHT (not offered here)" |
@@ -250,10 +264,11 @@ period and are not accounts it serves; the list shows the ten most frequent and 
    the host was asked to reach. pp-node turns it on; the app's hosts keep today's (v14.5.0) rules.
 2. **Lookups on need.** No background warm-up of query-peer links for a host that does not take part in the DHT, and no
    periodic directory or DHT query without a peer to dial.
-3. **The reach answer from links seen.** The verdict reads inbound links the remote opened, from a public address,
-   to the listen port, not through a relay, and not to an address the host had sent to first (a NAT that lets anyone
-   in after one packet out would otherwise read as reach). One seen in the period: direct, with no probe. None: a probe
-   from a helper, as today; no helpers: a verdict of its own (`unknown`, reason `no_inbound_seen`), not `unreachable`.
+3. **The reach answer from links seen.** A direct link the remote opened unasked is proof of reach; what counts as
+   one is the mesh's to say, and it needs tracking the mesh does not keep today (per link, who opened it, and whether
+   the host had sent to that address first: a NAT that lets anyone in after one packet out would otherwise read as
+   reach). One seen in the period: direct, with no probe. None: a probe from a helper, as today; no helpers and no
+   configured address: a verdict of its own (`unknown`, reason `no_inbound_seen`), not `unreachable`.
 4. **No seeds, no background.** With no seeds and no hop policy, the mesh dials nobody on its own; the router mapping
    still runs.
 5. **The parties snapshot.** For the status list: the peers the host contacted or was contacted by in the last 24 hours,

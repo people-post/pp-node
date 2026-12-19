@@ -152,7 +152,9 @@ from them ([DESIGN § 8](DESIGN.md#8-who-the-node-talks-to-hn009hn011)).
   listed.
 - **Listed** (`node.listed`, `PP_NODE_LISTED`): whether the node publishes its directory row (and its heartbeat where
   that is on, and a DHT record where the DHT is on). Not set: today's rule (listed when the node has configured
-  addresses). Off turns the DHT off too: a DHT server is known to strangers by what it does.
+  addresses). Explicitly off with the DHT explicitly on is an ask the node cannot meet (a DHT record lists the node):
+  the start is refused, naming both settings. Not set, with the DHT on, works as it does today. Circuit relay stays
+  allowed when not listed: a node that is not listed can still be someone's named helper.
 
 Today's names are read as the new ones when those are not set: `mesh.bootstrap_peers` / `PP_NODE_BOOTSTRAP_PEERS` as
 helpers (an empty list meant the default, and still does), `mesh.mesh_publish` / `PP_NODE_MESH_PUBLISH` as listed. They
@@ -162,8 +164,9 @@ setting, and it needs listed.
 run, and an operator chooses without knowing what parking, a probe or a query peer is. Mapping the old names keeps
 every released node's behaviour at upgrade.  
 **Alternatives rejected:** an empty `bootstrap_peers` meaning none (it has meant the default since release 1, and
-compose files pass empty variables); one private mode (NS018); a switch per behaviour (NS018); a listed node keeping
-the DHT when listed is off (a DHT record would list it).
+compose files pass empty variables); one private mode (NS018); a switch per behaviour (NS018); turning the DHT off
+with a warning when listed is off (it would change a released node whose listed is off by today's rule, and silently
+drop an explicit ask).
 
 ## HN010 — The node says who it talks to, on the page and from a shell
 
