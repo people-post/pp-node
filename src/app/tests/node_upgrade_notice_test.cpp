@@ -27,17 +27,32 @@ TEST(NodeUpgradeNoticeTest, SaysThisNodeIsTooOldForThatRelay) {
       << message;
 }
 
-// The owner's page says why an update is due: below the relay's floor first, else the first relay that said 426.
+// The owner's page says why an update is due: the first relay that said 426.
 TEST(NodeUpgradeNoticeTest, DueSaysWhy) {
   pp::node::NodeUpgradeNotice notice;
   EXPECT_EQ(notice.Due(), "") << "nothing noted: no update is due";
   notice.Note("https://relay-a.example/api/relay");
   notice.Note("https://relay-b.example/api/relay");
   EXPECT_NE(notice.Due().find("relay-a.example"), std::string::npos) << notice.Due();
-  notice.SetBelowFloor("11.1.0");
-  EXPECT_NE(notice.Due().find("11.1.0 or newer"), std::string::npos) << notice.Due();
-  notice.SetBelowFloor("");
-  EXPECT_NE(notice.Due().find("relay-a.example"), std::string::npos) << "back to the 426 once above the floor";
+}
+
+// HN011: a 426 holds the directory's calls back for a day, then the node asks once a day; a call that goes through
+// clears it.
+TEST(NodeUpgradeNoticeTest, A426HoldsTheCallsForADay) {
+  int64_t now = 5'000;
+  pp::node::NodeUpgradeNotice notice([&now]() { return now; });
+  EXPECT_FALSE(notice.CallsHeld()) << "nothing noted";
+  notice.Note("https://relay-a.example/api/relay");
+  EXPECT_TRUE(notice.CallsHeld());
+  now += pp::node::NodeUpgradeNotice::kHoldMs - 1;
+  EXPECT_TRUE(notice.CallsHeld());
+  now += 1;
+  EXPECT_FALSE(notice.CallsHeld()) << "a day on: one more try";
+  EXPECT_FALSE(notice.Note("https://relay-a.example/api/relay")) << "the same relay again: no second ERROR";
+  EXPECT_TRUE(notice.CallsHeld()) << "and another day held";
+  notice.Cleared();
+  EXPECT_FALSE(notice.CallsHeld());
+  EXPECT_EQ(notice.Due(), "") << "it went through: nothing due";
 }
 
 } // namespace

@@ -172,6 +172,15 @@ Deploy overlays: [CONFIGURATION.md](CONFIGURATION.md#pp-node-deploy-overlays). L
 - **11.3.0:** a link someone outside opened to the node unasked, from a public address, counts as proof of reach for
   30 minutes: no probe from a seed while it lasts (pp-cpp-mesh v14.6.0, pp-cpp-amp v9.12.0). The reach verdict says
   how it was known (`basis`: probed, configured, seen, none) and when it was last proven from outside.
+- **11.3.0:** two settings say what a node does outward on its own (projects/home-node HN009): `node.helpers` /
+  `PP_NODE_HELPERS` (the public nodes it may use; `none`: no helpers) and `node.listed` / `PP_NODE_LISTED` (in the
+  directory or not). Nothing set: as before. The old `PP_NODE_BOOTSTRAP_PEERS` and `PP_NODE_MESH_PUBLISH` still work.
+  One change of choice: the node parks only on its helpers, where before it could pick any node the directory listed.
+  Listed off with `capabilities.dht` on now refuses the start.
+- **11.3.0:** the node no longer reads the relay's `client-compat` once a day (HN011): a relay's `426` holds its calls
+  for 24 hours, then the node tries once a day.
+- **11.3.0:** the owner's page, `/status` (`helpers`, `listed`, `kind`, `parties`) and the new `pp-node operator status`
+  say who the node talks to in the last 24 hours (HN010).
 
 (v11.0.0's went into its release notes: the outside address behind a hand-made port forward, the ledger role's new
 formats, the third-party notices.)

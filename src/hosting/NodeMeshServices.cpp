@@ -35,7 +35,8 @@ void ApplyNodeHosting(mesh::MeshHostConfig& cfg, const MeshConfig& mesh, bool no
 
 void ConfigureNodeAmpDht(mesh::MeshHost& mesh, IdentityStore& identity, const MeshConfig& config, bool node_role,
                          std::vector<std::string> query_peer_keys,
-                         std::function<bool(const std::string& peer_id)> reach_held_down) {
+                         std::function<bool(const std::string& peer_id)> reach_held_down,
+                         const bool derive_query_peers_when_empty) {
   const std::string local_peer_id = mesh.LocalPeerId();
   if (local_peer_id.empty()) {
     return; // Amp is down: no DHT to configure
@@ -52,6 +53,7 @@ void ConfigureNodeAmpDht(mesh::MeshHost& mesh, IdentityStore& identity, const Me
   }
   cfg.tunables = config.dht;
   cfg.query_peer_keys = std::move(query_peer_keys);
+  cfg.derive_query_peers_when_empty = derive_query_peers_when_empty;
   cfg.participate = participate;
   cfg.publish_circuit_relay = participate && config.capabilities.circuit_relay;
   cfg.publish_media_relay = participate && config.capabilities.media_relay;
@@ -62,7 +64,8 @@ void ConfigureNodeAmpDht(mesh::MeshHost& mesh, IdentityStore& identity, const Me
 
 void ConfigureNodeAmpDirectory(
     mesh::MeshHost& mesh, bool node_role, std::vector<std::string> query_peer_keys,
-    std::function<std::vector<std::string>(const std::vector<std::string>&)> choose_query_peers) {
+    std::function<std::vector<std::string>(const std::vector<std::string>&)> choose_query_peers,
+    const bool derive_query_peers_when_empty) {
   const std::string local_peer_id = mesh.LocalPeerId();
   if (local_peer_id.empty()) {
     return; // Amp is down: no directory to configure
@@ -71,6 +74,7 @@ void ConfigureNodeAmpDirectory(
   cfg.local_peer_id = local_peer_id;
   cfg.query_peer_keys = std::move(query_peer_keys);
   cfg.choose_query_peers = std::move(choose_query_peers);
+  cfg.derive_query_peers_when_empty = derive_query_peers_when_empty;
   mesh.ConfigureAmpDirectory(std::move(cfg));
   mesh.RefreshAmpDirectoryHosting(node_role);
 }
@@ -142,16 +146,19 @@ void ApplyOrgSeedAdmission(mesh::MeshHost& mesh) {
 }
 
 void StartOrgSeedServices(mesh::MeshHost& mesh, IdentityStore& identity, const MeshConfig& config, const bool node_role,
-                          const std::string& node_version) {
+                          const std::string& node_version, std::optional<std::vector<std::string>> query_peer_keys) {
   if (mesh.LocalPeerId().empty()) {
     return; // Amp is down
   }
   if (node_role) {
     mesh.SetAdvertisedNodeInfo(node_version, {});
   }
-  // The seeds' endpoints and the query peers are the mesh's (MB001): it registered them at its start.
-  ConfigureNodeAmpDht(mesh, identity, config, node_role, {});
-  ConfigureNodeAmpDirectory(mesh, node_role, {});
+  // The seeds' endpoints are the mesh's (MB001): it registered them at its start. The query peers are the mesh's too,
+  // unless the host names them.
+  const bool derive = !query_peer_keys.has_value();
+  ConfigureNodeAmpDht(mesh, identity, config, node_role, query_peer_keys.value_or(std::vector<std::string>{}), {},
+                      derive);
+  ConfigureNodeAmpDirectory(mesh, node_role, query_peer_keys.value_or(std::vector<std::string>{}), {}, derive);
   if (node_role) {
     mesh.SetOwnDirectoryRow(LocalMeshOwnRow(identity, config, node_version));
   }

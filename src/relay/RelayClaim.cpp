@@ -144,7 +144,8 @@ void AppendOnce(std::vector<std::string>& out, const std::string& addr) {
 } // namespace
 
 std::vector<std::string> ClaimCodeAddresses(const std::vector<std::string>& listen,
-                                            const std::vector<std::string>& advertised) {
+                                            const std::vector<std::string>& advertised,
+                                            const std::vector<std::string>& hints) {
   std::vector<std::string> out;
   for (const auto& addr : listen) {
     if (IsPrivateIpv4Multiaddr(addr)) {
@@ -154,6 +155,9 @@ std::vector<std::string> ClaimCodeAddresses(const std::vector<std::string>& list
   for (const auto& addr : advertised) {
     AppendOnce(out, addr);
   }
+  for (const auto& addr : hints) {
+    AppendOnce(out, addr);
+  }
   for (const auto& addr : listen) {
     AppendOnce(out, addr);
   }
@@ -161,9 +165,13 @@ std::vector<std::string> ClaimCodeAddresses(const std::vector<std::string>& list
 }
 
 std::vector<std::string> ClaimLinkAddresses(const std::vector<std::string>& listen,
-                                            const std::vector<std::string>& advertised) {
+                                            const std::vector<std::string>& advertised,
+                                            const std::vector<std::string>& hints) {
   std::vector<std::string> out;
   for (const auto& addr : advertised) {
+    AppendOnce(out, addr);
+  }
+  for (const auto& addr : hints) {
     AppendOnce(out, addr);
   }
   for (const auto& addr : listen) {

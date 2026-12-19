@@ -13,6 +13,17 @@
 namespace pp::node::relay {
 using namespace ::pp::core;
 
+namespace {
+
+/** A router mapping nobody verified yet (pp-cpp-mesh v14.6.0), to hand out as a hint; none otherwise. */
+std::vector<std::string> MeshAddressHints(const mesh::MeshHost& mesh) {
+  const auto reach = TryParseObject(mesh.ReachabilityOpsStatusJson());
+  const std::string hint = reach ? reach->getString("unverified_mapping").value_or("") : std::string();
+  return hint.empty() ? std::vector<std::string>{} : std::vector<std::string>{hint};
+}
+
+} // namespace
+
 RelayService::~RelayService() {
   Stop();
 }
@@ -46,16 +57,17 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
   // before the restart that serves it (an app whose claim answer was lost asks it).
   if (!certificate_ && !options.transport_typed.empty()) {
     claim_ = std::make_shared<RelayClaim>(options.clock);
-    AddClaimCalls(
-        calls_, claim_,
-        RelayClaimContext{
-            .work_dir = options.work_dir,
-            .peer_id = local_peer_id,
-            .transport_typed = options.transport_typed,
-            .addrs =
-                [&mesh]() { return ClaimLinkAddresses(mesh.AdvertisedListenMultiaddrs(), mesh.AdvertisedAddresses()); },
-            .relays = [&mesh]() { return mesh.AdvertisedRelays(); },
-            .clock = options.clock});
+    AddClaimCalls(calls_, claim_,
+                  RelayClaimContext{.work_dir = options.work_dir,
+                                    .peer_id = local_peer_id,
+                                    .transport_typed = options.transport_typed,
+                                    .addrs =
+                                        [&mesh]() {
+                                          return ClaimLinkAddresses(mesh.AdvertisedListenMultiaddrs(),
+                                                                    mesh.AdvertisedAddresses(), MeshAddressHints(mesh));
+                                        },
+                                    .relays = [&mesh]() { return mesh.AdvertisedRelays(); },
+                                    .clock = options.clock});
   }
   calls_.Add("relay_identity", [certificate = certificate_, claim = claim_](const std::string&, const Object&) {
     if (!certificate && claim) {
@@ -289,9 +301,10 @@ std::optional<std::string> RelayService::ClaimCode(const core::RelayLinkForm for
   if (!started_ || !claim_ || !mesh_) {
     return std::nullopt;
   }
-  return RelayClaimCode(*claim_, audience_,
-                        ClaimCodeAddresses(mesh_->AdvertisedListenMultiaddrs(), mesh_->AdvertisedAddresses()),
-                        mesh_->AdvertisedRelays(), form);
+  return RelayClaimCode(
+      *claim_, audience_,
+      ClaimCodeAddresses(mesh_->AdvertisedListenMultiaddrs(), mesh_->AdvertisedAddresses(), MeshAddressHints(*mesh_)),
+      mesh_->AdvertisedRelays(), form);
 }
 
 int64_t RelayService::ClaimCodeEnds() const {

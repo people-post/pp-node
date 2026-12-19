@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/NodeParties.h"
 #include "common/ValueJson.h"
 
 #include <cstdint>
@@ -76,11 +77,21 @@ struct NodeOwnerStatus {
 
   /** When the relay ends, from its provider's end notice (Unix ms); none without one. */
   std::optional<int64_t> ends_at;
+
+  /** Who the node talks to (HN009, HN010): its two settings and its parties; none while the mesh is down. */
+  struct Outward {
+    NodeOutward settings;
+    NodePartiesView view;
+  };
+  std::optional<Outward> outward;
 };
+
+/** "2026-12-18 22:41 UTC" for a Unix ms time; empty when it can't be read. */
+std::string UtcMinuteWords(int64_t unix_ms);
 
 /** One line of the page: a heading's word and a sentence. */
 struct OwnerStatusLine {
-  /** "Up", "In use", "Payment", "Store" or "Ending". */
+  /** "Up", "Kind", "In use", "Payment", "Store", "Ending" or "Talks to" (one per party, in order). */
   std::string heading;
   std::string text;
 };
@@ -92,7 +103,8 @@ std::vector<OwnerStatusLine> OwnerStatusLines(const NodeOwnerStatus& status, int
  * The keys `/status` adds: `version`, `started_at_ms`, `update_due` (when one is), `in_use` (what can be read),
  * `payment` (on a relay with an owner: `price_minor`, `currency`, `can_take_payment`, `why_not`, `networks`), `store`
  * (on a relay with the store: `on`, `full`, `blobs`, `bytes`, `budget_bytes`, `largest_account_share`,
- * `damaged_chunks`, `reports`) and `ends_at` (when its provider gave an end notice).
+ * `damaged_chunks`, `reports`), `ends_at` (when its provider gave an end notice), and, while the mesh runs, `helpers`,
+ * `listed`, `kind` and `parties` (AddNodeParties).
  */
 void AddOwnerStatus(Object& into, const NodeOwnerStatus& status);
 

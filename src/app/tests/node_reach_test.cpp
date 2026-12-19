@@ -46,19 +46,23 @@ TEST(NodeReachTest, ThreeAnswersEachWithAReasonAndOneThingToTry) {
   EXPECT_EQ(ReachWordsFor("", "").answer, "checking");
 }
 
-// hn5's relayed rung: every seed with a PeerId is one to park on, a seed the park waits on, and an introducer.
-TEST(NodeReachTest, TheHopPolicyParksOnEverySeedWithAPeerId) {
-  std::vector<mesh::MeshSeed> seeds(3);
+// hn5's relayed rung, HN009's helpers: every configured seed with a PeerId is one to park on, a seed the park waits
+// on, and an introducer; a node only the directory listed is none of these.
+TEST(NodeReachTest, TheHopPolicyParksOnTheHelpersOnly) {
+  std::vector<mesh::MeshSeed> seeds(4);
   seeds[0].peer_id = "QmDirectoryNode";
   seeds[0].multiaddr = "/ip4/192.0.2.1/udp/4001/amp/p2p/QmDirectoryNode";
+  seeds[0].origin = mesh::MeshSeedOrigin::DirectoryNode;
   seeds[1].multiaddr = "/ip4/192.0.2.2/udp/4001/amp"; // no PeerId yet: nothing to park on
-  seeds[2].peer_id = "QmConfiguredSeed";
+  seeds[2].peer_id = "QmHelper";
+  seeds[2].multiaddr = "/ip4/192.0.2.3/udp/4001/amp/p2p/QmHelper";
+  seeds[3].peer_id = "QmSecondHelper";
 
   const mesh::MeshHopPolicy policy = NodeHopPolicy(seeds);
   ASSERT_EQ(policy.candidates.size(), 2u);
-  EXPECT_EQ(policy.candidates[0].peer_id, "QmDirectoryNode") << "the seeds' order: the directory's nodes first";
-  EXPECT_EQ(policy.candidates[0].multiaddr, seeds[0].multiaddr);
-  EXPECT_EQ(policy.candidates[1].peer_id, "QmConfiguredSeed");
+  EXPECT_EQ(policy.candidates[0].peer_id, "QmHelper") << "the seeds' order";
+  EXPECT_EQ(policy.candidates[0].multiaddr, seeds[2].multiaddr);
+  EXPECT_EQ(policy.candidates[1].peer_id, "QmSecondHelper");
   for (const mesh::MeshHopCandidate& hop : policy.candidates) {
     EXPECT_NE(hop.roles & mesh::kReachRoleRendezvous, 0u) << hop.peer_id << ": parked on";
     EXPECT_NE(hop.roles & mesh::kReachRoleSeed, 0u) << hop.peer_id << ": the park waits on it";

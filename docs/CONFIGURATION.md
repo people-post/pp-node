@@ -15,7 +15,9 @@
 | `PP_CONFIG` | config file path | Or `--config` (was `PP_BROWSER_CONFIG`: still read, with a warning, for one release). Without either, pp-node runs on defaults and these overlays — it never reads the desktop app's config file of the same user |
 | `PP_NODE_DATA_DIR` | `data_dir` | Volume mount path. Unset (and no `data_dir`): a `pp-node` folder beside the app's default data root, never the app's own |
 | `PP_NODE_AMP_UDP_PORT` | `mesh.amp_udp_port` | Org seed should pin **443** to match default ADP bootstrap |
-| `PP_NODE_BOOTSTRAP_PEERS` | `mesh.bootstrap_peers` | Comma-separated **ADP** multiaddrs (`/udp/…/adp/2/p2p/…`: the versionless `/adp/1.0.0/` form is refused). The mesh registers them (a wildcard address is skipped) and asks them for DHT and directory lookups, after any directory nodes it knows, keeping that list current |
+| `PP_NODE_HELPERS` | `node.helpers` | The public nodes this node may use (projects/home-node HN009): to look others up, to have its reach checked from outside, and to park on when it can't be dialled. Comma-separated **ADP** multiaddrs with `/p2p/` (`/udp/…/adp/2/p2p/…`: the versionless `/adp/1.0.0/` form is refused); `none` (or `[]` in the file): no helpers. Not set: the build's default list (a production build: the organisation's seeds). They are the mesh's configured seeds, its hop policy and its query peers: no other node is asked for lookups, checks reach, or is parked on. With no helpers nothing is parked, probed or looked up in the background, and the node is reachable only at its own address (or its router's mapping) |
+| `PP_NODE_LISTED` | `node.listed` | Whether the node is in the directory (HN009): its row at start, when its addresses or relays change and every 12 hours, its heartbeat where `mesh.mesh_heartbeat` is on, a DHT record where `capabilities.dht` is on. Same bool forms. Not set: listed when `mesh.advertise_multiaddrs` is set. Not listed: no row, no heartbeat; the people it serves find it from their link or card (it is not announced, but not secret: whoever can read the card of someone it serves can read its address there). Set off with `capabilities.dht` set on: the start is refused (its DHT record would list it), naming both |
+| `PP_NODE_BOOTSTRAP_PEERS` | `mesh.bootstrap_peers` | **The old name of the helpers**, read when `node.helpers` / `PP_NODE_HELPERS` are not set (an empty list keeps the default, as before). With both set the new name is used, and the start logs a WARNING naming both |
 | `PP_NODE_CAP_CIRCUIT_RELAY` | `capabilities.circuit_relay` | `true`/`1`/`yes`/`on` or `false`/`0`/`no`/`off` |
 | `PP_NODE_CAP_MEDIA_RELAY` | `capabilities.media_relay` | Same bool forms |
 | `PP_NODE_CAP_DHT` | `capabilities.dht` | Same bool forms (Node DHT participation; default off) |
@@ -29,7 +31,7 @@
 | `PP_NODE_LAB_DHT_FIND` | — | `1`: status HTTP serves `GET /dht/find?peer_id=…` (starts a lookup). Labs only — leave unset on a reachable status port |
 | `PP_NODE_CAP_LEDGER_GATEWAY` | `capabilities.ledger_gateway` | Same bool forms (default off; no chain runtime yet) |
 | `PP_NODE_ADVERTISE_MULTIADDRS` | `mesh.advertise_multiaddrs` | Comma-separated **public** multiaddrs for directory publish (never `0.0.0.0`). The node's directory row and its DHT records list the same addresses: these first, then the addresses the node has verified (a public listen address, a router mapping, a dial-back that proves reach), private ones dropped beside a public one. Behind a NAT the address the seed sees is never published on its own (pp-cpp-mesh HR008): a hand-made port forward reads `forward_unverified` until its outside address is set here; a wildcard bind is never published. Both are read afresh (the row at each request, the records at each publish) |
-| `PP_NODE_MESH_PUBLISH` | `mesh.mesh_publish` | Register/renew as `entity_kind=mesh_node` in the registration relay's directory. Default on when the advertise list is non-empty. The row lists `mesh.advertise_multiaddrs`, else the public addresses the node has verified (a router mapping, a dial-back that proves reach), and the relays it is parked on while reachable only through them (`relays`; `[]` when none, so the directory drops old ones). A node listed by its relays alone claims no capability. A changed listing is published again, at most once a minute; with neither an address nor a relay nothing is published |
+| `PP_NODE_MESH_PUBLISH` | `mesh.mesh_publish` | **The old name of listed**, read when `node.listed` / `PP_NODE_LISTED` are not set (both set: the new one, with a WARNING). Register/renew as `entity_kind=mesh_node` in the registration relay's directory. Default on when the advertise list is non-empty. The row lists `mesh.advertise_multiaddrs`, else the public addresses the node has verified (a router mapping, a dial-back that proves reach), and the relays it is parked on while reachable only through them (`relays`; `[]` when none, so the directory drops old ones). A node listed by its relays alone claims no capability. A changed listing is published again, at most once a minute; with neither an address nor a relay nothing is published |
 | `PP_NODE_MESH_HEARTBEAT` | `mesh.mesh_heartbeat` | Signed liveness heartbeat to the directory every 5 min (needs mesh publish). Default **off**: opt-in for org seeds (it tells the directory when the node is up and from where) |
 | `PP_NODE_REGISTRATION_BASE_URL` | `registration.base_url` | Mesh directory register/renew HTTP base (e.g. `https://backend.example.test/api/relay`); setting it clears `registration.relay_id` (that was another relay's) |
 | `PP_NODE_REGISTRATION_RELAY_ID` | `registration.relay_id` | The relay id that relay proves, `relay:…` ([pp-node relay identity](#pp-node-relay-identity)); default the compiled `PP_RELAY_ID_PROD` with the compiled registration URL. Required for any other registration URL outside developer builds; the build's placeholder `pending` and a value not of the form are refused in every build |
@@ -59,6 +61,23 @@ curl -sS -X POST -H 'Content-Type: application/json' -d '{"state":"draining"}' h
 
 States only advance `active` → `draining` → `retiring`; `draining` → `active` is allowed, `retiring` is final (409).
 
+
+## Who the node talks to (`pp-node operator status`)
+
+The node says what its two settings decide and who it talked to in the last 24 hours (projects/home-node HN010): on
+its home page, in `/status`, and from a shell with `pp-node operator status` (any build, with the node running: it
+reads the status server at `--status-addr` / `PP_NODE_STATUS_ADDR`, with `PP_NODE_STATUS_TOKEN` when one is set;
+`--json` prints the whole status). `/status` adds:
+
+- `helpers`: `{source: "default" | "set" | "none", nodes: [...]}`; `listed`: `{value, source: "default" | "set"}`.
+- `kind`: the page's line for what the node does on its own, built from the parties it opens.
+- `parties`: one row per party, `kind` (`helper`, `directory`, `router`, `payment_network`, `ledger`, `accounts`,
+  `caller`, `peer`), `who`, `for`, `opened_by` (`node`, `them`, `both`), `count_today` (links and channels in the last
+  24 hours, where counted), `last_ms`, and `note` (the page's words). Each helper is a row, contacted or not; the apps
+  of the people it serves are one row, a count; callers (peers that opened links here more than once) and peers the
+  node dialled are the ten most frequent, `parties_more` the rest.
+- `reach.router`: the router's port held open for the node, and whether an outsider has come in through it yet; a
+  node with no helper and no configured address that nobody reached from outside says `reach.answer: "not_known"`.
 
 ## pp-node services (`node`)
 
@@ -213,8 +232,7 @@ The relay a node registers at (`registration.base_url`; registration, heartbeat)
 relay id** (the hash of its founding operator set: pp-specs
 [`contracts/relay/CERTIFICATE_V2.md`](https://github.com/people-post/pp-specs/blob/main/contracts/relay/CERTIFICATE_V2.md)): `registration.relay_id`
 (`PP_NODE_REGISTRATION_RELAY_ID`, `relay:…`). Every signed call names the PeerId of the transport key that relay's
-certificate names; the node keeps the highest certificate it sees (the build's, `client-compat`'s, the relay's
-`relay-identity`). With the compiled prod registration URL and no `relay_id`, the compiled `PP_RELAY_ID_PROD` is used,
+certificate names; the node keeps the highest certificate it sees (the build's, the relay's `relay-identity`). With the compiled prod registration URL and no `relay_id`, the compiled `PP_RELAY_ID_PROD` is used,
 and the build's prod certificate (`config/relay-certs/prod.cert`) is the floor, so the node can sign before its first
 fetch; a node on another relay (staging, dev, a lab) names that relay's id (from its relay link, the part after `#`, or
 `GET <base>/v1/relay-identity` read once by the operator). The compiled URL is matched however it is spelled (a
@@ -229,10 +247,10 @@ its origin gets no relay call (logged as an ERROR, `relay identity mismatch`) un
 higher certificate (a new transport key) is adopted at the next check or after a `wrong_audience`; the mesh keeps running. The pin is kept in the data directory (`relay_pins.json`). A relay newer than the
 node answers its registration or heartbeat `426 client_upgrade_required`: one ERROR per relay per run, `this pp-node is
 too old for the relay at <origin>: upgrade it` (no generic failure each period), and both are tried again once a day
-(likewise after `400 relay_upgrade_required`: that relay is older than the node); upgrade the node. The node also reads
-the relay's `client-compat` at start and once a day: below its `min_node_version` it logs one ERROR (`this pp-node (X)
-is below the relay's min_node_version Y: …`) and stops registering and sending heartbeats there, while the mesh keeps
-running; a relay that cannot be read sets no floor.
+(likewise after `400 relay_upgrade_required`: that relay is older than the node); upgrade the node. While a relay's
+`426` holds, the node makes no registration or heartbeat call there for 24 hours, then tries once a day, and the
+owner's page says an update is due (projects/home-node HN011). The node reads no `client-compat` of its own: the
+`426` says the same at the moment it matters.
 
 **Draining the node itself:** on a loopback status bind the same `POST /control/state` works with or without the heartbeat. `draining` (or `retiring`) makes every service take nothing new and say `draining` in its replies: phones park elsewhere, new calls go to other nodes, and what the node already serves goes on until it stops. `active` lifts it (unless the heartbeat has reached `retiring`). Use it before a planned restart.
 

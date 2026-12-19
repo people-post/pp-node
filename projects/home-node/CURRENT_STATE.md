@@ -6,7 +6,7 @@
 **2026-12-18:** hn3 (the owner's status) built: up, reachable, in use and payment, on the page and in `/status`. hn5's
 relayed rung fixed: the node parks on its seeds when nothing else reaches it (step 1 below).
 **2026-12-19:** hn6 (named parties, pp-specs NS018) designed: HN009–HN011 accepted (Hongwei, 2026-12-19), DESIGN § 8.
-Nothing built; it waits for pp-cpp-mesh's items (§ 8), planned as v14.6.0.
+Built on pp-cpp-mesh v14.6.0 (lib-v3.12.0's pins), one pull request; the steps below.
 
 **hn2, step by step** (built):
 
@@ -59,8 +59,8 @@ Nothing built; it waits for pp-cpp-mesh's items (§ 8), planned as v14.6.0.
 **hn3, the owner's status** (built, one pull request; HN006):
 
 - **Up:** since when (Unix ms in `/status`, "Running for 3 hours, since … UTC" on the page), the version, and whether
-  an update is due: below the relay's node floor (`NodeCompatFloor`), or a relay answered 426 (`NodeUpgradeNotice`
-  keeps both and says why, `Due()`).
+  an update is due: a relay answered 426 (`NodeUpgradeNotice` says why, `Due()`; since hn6 the node reads no
+  client-compat floor of its own, HN011).
 - **Reachable:** HN008's words (hn5 step 6), between Up and In use.
 - **In use:** accounts registered at the relay (the owner included), messages the mailbox holds, calls relayed now,
   calls relayed and call media relayed since 00:00 UTC (the mesh's sessions started and relayed bytes since start,
@@ -106,6 +106,26 @@ Nothing built; it waits for pp-cpp-mesh's items (§ 8), planned as v14.6.0.
    and reason into "Reachable directly." (direct, mapped), "Reachable through a public node." (relayed) or "Not
    reachable.", the reason in a sentence and one thing to try; the page shows them, `/status` has them as `reach`.
    *Done.*
+
+**hn6, step by step** (built, one pull request; HN009–HN011):
+
+1. **The two settings.** `node.helpers` / `PP_NODE_HELPERS` and `node.listed` / `PP_NODE_LISTED` (`NodeOutward`), the
+   old names read when the new ones are not set (a WARNING when both are), listed off with the DHT on refused at the
+   start. *Done.*
+2. **The helpers are what the mesh is told.** The configured seeds, the hop policy (`NodeHopPolicy` keeps the
+   configured seeds only: no parking on a node only the directory listed) and the query peers (`StartOrgSeedServices`
+   with the helpers' keys and `derive_query_peers_when_empty` off). *Done.*
+3. **No daily client-compat read (HN011).** `NodeCompatFloor` is gone; a relay's `426` holds its calls for 24 hours,
+   then once a day; a successful publish clears it. Not listed: no row, no heartbeat. *Done.*
+4. **Reach checked by evidence.** The store's `reach_checked_at` is the mesh's `evidence_at_ms` (0: none), never a
+   climb's time. *Done.*
+5. **What the node says (HN010).** `NodeParties`: the kind line from the two settings and the parties the node opens;
+   one row per helper (contacted or not), the directory, the router, each payment network, the ledger role's peers,
+   the apps of the people it serves (a count), and the ten most frequent callers and peers. On the page under its
+   reach and in "Who this node talks to"; in `/status` as `helpers`, `listed`, `kind`, `parties`; from a shell as
+   `pp-node operator status`. The reach words add "Not known yet" (no helper, nobody came in), a configured address's
+   basis ("last reached from outside at …"), and the router's port (mapped, checked or not). A mapping nobody
+   verified is a hint in the owner's link and claim code, after what was verified, and in no row or record. *Done.*
 
 What exists that the phases build on:
 

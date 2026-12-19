@@ -8,7 +8,9 @@
 set -euo pipefail
 
 # Measured 2026-11-27 (linux amd64, Release, ledger on): binary 12,269,032 bytes; image over its base 15,198,666 bytes.
-BINARY_BUDGET=$((14 * 1024 * 1024))
+# Measured 2026-12-19 (the same, pp-cpp-mesh v14.6.0 + projects/home-node hn6's parties and operator status): binary
+# 14,736,632 bytes, COPYed 14,814,315 bytes. The binary's budget went from 14 to 15 MiB then (hn6: who the node talks to).
+BINARY_BUDGET=$((15 * 1024 * 1024))
 IMAGE_COPY_BUDGET=$((15 * 1024 * 1024))
 
 [[ $# -ge 1 && $# -le 2 ]] || { echo "usage: $(basename "$0") <stripped pp-node> [<pp-node image>]" >&2; exit 2; }

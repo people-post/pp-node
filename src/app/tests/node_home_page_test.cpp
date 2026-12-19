@@ -191,7 +191,7 @@ TEST(NodeHomePageTest, ABridgeIsSuspectedFromContainerAddressesOnly) {
 
 TEST(NodeHomePageTest, OnABridgeThePageSaysSoAndRefusesTheBridgesClients) {
   NodeHomePage page("tok");
-  NodeHomePage::Reach reach{"unreachable", "no_router_protocol", "unreachable"};
+  NodeHomePage::Reach reach{"unreachable", {"unreachable", "no_router_protocol"}};
   page.SetRunning("QmPeer", KeptPinPlace{}, [&reach] { return reach; });
   page.SetBridgeSuspected(true);
   auto proxied = Get();
@@ -206,13 +206,13 @@ TEST(NodeHomePageTest, OnABridgeThePageSaysSoAndRefusesTheBridgesClients) {
   EXPECT_NE(shown->body.find("answered no request to open a port"), std::string::npos) << "the reason in a sentence";
   EXPECT_NE(shown->body.find("To try: Turn on UPnP"), std::string::npos) << "one thing to try";
   EXPECT_NE(shown->body.find("devices on this home network"), std::string::npos);
-  reach.reason = "forward_unverified";
+  reach.facts.reason = "forward_unverified";
   EXPECT_NE(page.Handle(home)->body.find("bridge network"), std::string::npos) << "a forward to the host: unverified";
-  reach.reason = "";
+  reach.facts.reason = "";
   EXPECT_NE(page.Handle(home)->body.find("bridge network"), std::string::npos) << "no reason given";
-  reach.reason = "carrier_nat";
+  reach.facts.reason = "carrier_nat";
   EXPECT_EQ(page.Handle(home)->body.find("bridge network"), std::string::npos) << "not the bridge's doing";
-  reach = {"reachable", "", "mapped"};
+  reach = {"reachable", {"mapped", ""}};
   shown = page.Handle(home);
   EXPECT_EQ(shown->body.find("bridge network"), std::string::npos) << "reachable anyway: no hint";
   EXPECT_NE(shown->body.find("Reachable directly."), std::string::npos) << "mapped is direct to the owner";
@@ -222,7 +222,7 @@ TEST(NodeHomePageTest, OnABridgeThePageSaysSoAndRefusesTheBridgesClients) {
 // HN008: through a public node, with why it is not direct and one thing to try; checking before the first verdict.
 TEST(NodeHomePageTest, ThePageGivesOneOfThreeAnswersWithItsReason) {
   NodeHomePage page("tok");
-  NodeHomePage::Reach reach{"blocked", "carrier_nat", "relayed"};
+  NodeHomePage::Reach reach{"blocked", {"relayed", "carrier_nat"}};
   page.SetRunning("QmPeer", KeptPinPlace{}, [&reach] { return reach; });
   auto home = Get();
   home.remote_addr = "127.0.0.1";
@@ -239,7 +239,7 @@ TEST(NodeHomePageTest, ThePageGivesOneOfThreeAnswersWithItsReason) {
 // HN006: the running page says it is up first, then its reach, then in use and payment.
 TEST(NodeHomePageTest, ThePageSaysUpThenReachThenInUse) {
   NodeHomePage page("tok");
-  NodeHomePage::Reach reach{"reachable", "", "direct"};
+  NodeHomePage::Reach reach{"reachable", {"direct", ""}};
   page.SetRunning("QmPeer", KeptPinPlace{}, [&reach] { return reach; });
   auto home = Get();
   home.remote_addr = "127.0.0.1";

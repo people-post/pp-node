@@ -86,17 +86,20 @@ struct RelayClaimContext {
 
 /**
  * The claim code's addresses: the code is read on the node's home network, so its private IPv4 listen addresses come
- * first (a home without IPv6 has only those), then the advertised (verified) ones, then the rest it listens on. Each
- * once, in that order; RelayDialHints keeps the first few.
+ * first (a home without IPv6 has only those), then the advertised (verified) ones, then `hints` (a router mapping
+ * nobody verified yet, projects/home-node DESIGN § 8: one to try among others, never advertised), then the rest it
+ * listens on. Each once, in that order; RelayDialHints keeps the first few.
  */
 std::vector<std::string> ClaimCodeAddresses(const std::vector<std::string>& listen,
-                                            const std::vector<std::string>& advertised);
+                                            const std::vector<std::string>& advertised,
+                                            const std::vector<std::string>& hints = {});
 /**
  * The link's addresses, answered to the claim: it is kept and shared, so the advertised (verified) ones come first,
- * then the private IPv4 listen ones (the app on the home network).
+ * then `hints` (as above), then the private IPv4 listen ones (the app on the home network).
  */
 std::vector<std::string> ClaimLinkAddresses(const std::vector<std::string>& listen,
-                                            const std::vector<std::string>& advertised);
+                                            const std::vector<std::string>& advertised,
+                                            const std::vector<std::string>& hints = {});
 
 /**
  * Adds `claim_request` and `claim` (CLAIM.md § The calls) to `calls`, answered while `claim` has not taken. Once it

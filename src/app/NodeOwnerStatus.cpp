@@ -74,6 +74,10 @@ std::string Price(int64_t minor, const std::string& currency) {
 
 } // namespace
 
+std::string UtcMinuteWords(int64_t unix_ms) {
+  return UtcMinute(unix_ms);
+}
+
 PaymentAnswer PaymentAnswerFor(const NodeOwnerStatus::Payment& payment) {
   if (payment.price_minor <= 0) {
     return {};
@@ -96,6 +100,9 @@ std::vector<OwnerStatusLine> OwnerStatusLines(const NodeOwnerStatus& status, int
   up += ". Version " + status.version + ".";
   up += status.update_due.empty() ? " No update is due." : " An update is due: " + status.update_due;
   lines.push_back({"Up", up});
+  if (status.outward) {
+    lines.push_back({"Kind", status.outward->view.kind_line});
+  }
 
   const NodeOwnerStatus::InUse& use = status.in_use;
   std::vector<std::string> parts;
@@ -173,6 +180,15 @@ std::vector<OwnerStatusLine> OwnerStatusLines(const NodeOwnerStatus& status, int
     lines.push_back({"Ending", "You said this relay ends on " + UtcMinute(*status.ends_at) +
                                    ". Your friends' apps tell them, so they can move what it keeps."});
   }
+  if (status.outward) {
+    for (const NodeParty& party : status.outward->view.parties) {
+      lines.push_back({"Talks to", party.note});
+    }
+    if (const size_t more = status.outward->view.more; more > 0) {
+      lines.push_back({"Talks to", "and " + std::to_string(more) + (more == 1 ? " other" : " others") +
+                                       ", each contacted once or less often"});
+    }
+  }
   return lines;
 }
 
@@ -245,6 +261,9 @@ void AddOwnerStatus(Object& into, const NodeOwnerStatus& status) {
   }
   if (status.ends_at) {
     into.set("ends_at", *status.ends_at);
+  }
+  if (status.outward) {
+    AddNodeParties(into, status.outward->settings, status.outward->view);
   }
 }
 

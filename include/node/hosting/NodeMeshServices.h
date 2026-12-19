@@ -8,6 +8,7 @@
 #include "common/Error.h"
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 #include "node/Names.h"
@@ -42,20 +43,23 @@ void ApplyNodeHosting(mesh::MeshHostConfig& cfg, const core::MeshConfig& mesh, b
  * only as a node with `dht`. `query_peer_keys`: none = the mesh's own (MeshHost::QueryPeerKeys: the
  * directory's nodes, then the seeds), kept current as they change; given = those, as they are.
  * `reach_held_down`: the reach record holds a peer down — the DHT neither dials nor keeps it
- * (pp-cpp-mesh docs/DHT.md D5); none = it never does. Nothing while Amp is down.
+ * (pp-cpp-mesh docs/DHT.md D5); none = it never does. `derive_query_peers_when_empty` false: no keys means none, not
+ * the mesh's (a host that asks nobody it did not name, pp-cpp-mesh v14.6.0). Nothing while Amp is down.
  */
 void ConfigureNodeAmpDht(mesh::MeshHost& mesh, core::IdentityStore& identity, const core::MeshConfig& config,
                          bool node_role, std::vector<std::string> query_peer_keys,
-                         std::function<bool(const std::string& peer_id)> reach_held_down = {});
+                         std::function<bool(const std::string& peer_id)> reach_held_down = {},
+                         bool derive_query_peers_when_empty = true);
 
 /**
  * Amp directory: query `query_peer_keys` (none = the mesh's own, kept current, as for the DHT); host the directory
  * twin only as a node. Nothing while Amp is down. `choose_query_peers`: which of the keys a list asks
- * (`MeshConnectivity::ChoosePeers`); none = every key.
+ * (`MeshConnectivity::ChoosePeers`); none = every key. `derive_query_peers_when_empty`: as for the DHT.
  */
 void ConfigureNodeAmpDirectory(
     mesh::MeshHost& mesh, bool node_role, std::vector<std::string> query_peer_keys,
-    std::function<std::vector<std::string>(const std::vector<std::string>&)> choose_query_peers = {});
+    std::function<std::vector<std::string>(const std::vector<std::string>&)> choose_query_peers = {},
+    bool derive_query_peers_when_empty = true);
 
 /**
  * The account's keys as a directory row carries them (a key card's, pp-cpp-mesh docs/DIRECTORY.md): the account's
@@ -92,12 +96,14 @@ void ApplyOrgSeedAdmission(mesh::MeshHost& mesh);
 mesh::MediaRelayTerms MediaRelayTermsFrom(const core::MeshConfig& config);
 
 /**
- * Org seed (`pp-node`) after the Amp stack is up: the DHT and directory on the mesh's query peers (the seeds and the
- * directory's nodes, which the mesh registers and keeps current), its own row in the directory (LocalMeshOwnRow, its
- * addresses current at each request), and open admission. In the node role it also tells every peer what it runs over
- * channel 0 (`node_version` is the build's). Nothing while Amp is down.
+ * Org seed (`pp-node`) after the Amp stack is up: the DHT and directory on their query peers, its own row in the
+ * directory (LocalMeshOwnRow, its addresses current at each request), and open admission. In the node role it also
+ * tells every peer what it runs over channel 0 (`node_version` is the build's). `query_peer_keys`: none, the mesh's
+ * own (the seeds, and the directory's nodes for what they offer, kept current); given, exactly those, an empty list
+ * asking nobody (a node asks only its helpers, projects/home-node HN009). Nothing while Amp is down.
  */
 void StartOrgSeedServices(mesh::MeshHost& mesh, core::IdentityStore& identity, const core::MeshConfig& config,
-                          bool node_role, const std::string& node_version);
+                          bool node_role, const std::string& node_version,
+                          std::optional<std::vector<std::string>> query_peer_keys = std::nullopt);
 
 } // namespace pp::node
