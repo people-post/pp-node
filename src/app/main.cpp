@@ -669,7 +669,11 @@ pp::node::NodeCompatFloor MakeNodeCompatFloor(const pp::node::NodeBootstrapResul
 class OwnerStatusSource {
 public:
   OwnerStatusSource(pp::node::NodeBootstrapResult* boot, std::shared_ptr<pp::node::NodeUpgradeNotice> notice)
-      : boot_(boot), notice_(std::move(notice)), started_at_ms_(NowUnixMs()), relayed_today_(started_at_ms_) {}
+      : boot_(boot),
+        notice_(std::move(notice)),
+        started_at_ms_(NowUnixMs()),
+        calls_today_(started_at_ms_),
+        relayed_today_(started_at_ms_) {}
 
   /** What the running services add; set once they run (and again when they restart). */
   void SetServices(std::function<void(pp::node::NodeOwnerStatus&)> fill) {
@@ -688,6 +692,7 @@ public:
       if (boot_->mesh) { // the operator snapshot is read off the io lane, as the metrics read it
         if (const auto media = boot_->mesh->OperatorSnapshot().media_relay) {
           status.in_use.calls_now = static_cast<int64_t>(media->active_sessions);
+          status.in_use.calls_today = calls_today_.Today(media->sessions_started_total, NowUnixMs());
           status.in_use.relayed_bytes_today = relayed_today_.Today(media->bytes_relayed, NowUnixMs());
         }
       }
@@ -709,6 +714,7 @@ private:
   std::shared_ptr<pp::node::NodeUpgradeNotice> notice_;
   const int64_t started_at_ms_;
   std::mutex mutex_;
+  pp::node::NodeDayCount calls_today_;
   pp::node::NodeDayCount relayed_today_;
   std::function<void(pp::node::NodeOwnerStatus&)> fill_;
 };
