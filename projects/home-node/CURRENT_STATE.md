@@ -59,10 +59,10 @@
   an update is due: below the relay's node floor (`NodeCompatFloor`), or a relay answered 426 (`NodeUpgradeNotice`
   keeps both and says why, `Due()`).
 - **Reachable:** HN008's words (hn5 step 6), between Up and In use.
-- **In use:** accounts registered at the relay (the owner included), messages the mailbox holds, calls relayed now
-  and call media relayed since 00:00 UTC (the mesh's relayed bytes since start, made a day's count by
-  `NodeDayCount`). The mesh counts no calls started, so "calls relayed today" is said as the media relayed today and
-  the calls relayed now (HN006's detail). Each is left out while it can't be read, never shown as zero.
+- **In use:** accounts registered at the relay (the owner included), messages the mailbox holds, calls relayed now,
+  calls relayed and call media relayed since 00:00 UTC (the mesh's sessions started and relayed bytes since start,
+  each made a day's count by `NodeDayCount`; the sessions count came with mesh v14.3.0). Each is left out while it
+  can't be read, never shown as zero.
 - **Payment** (relay-payment § 4): on a relay with an owner, the price to friends, its network, and whether the node
   can count payments there now, with the watcher's reason when not.
 - *Done:* `src/app/NodeOwnerStatus.h` (the words and the keys; `OwnerStatusSource` in `main.cpp` reads the services

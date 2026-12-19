@@ -31,6 +31,8 @@ struct NodeOwnerStatus {
     std::optional<int64_t> messages_held;
     /** Calls this node relays now (media relay sessions with participants). */
     std::optional<int64_t> calls_now;
+    /** Calls this node began relaying since 00:00 UTC (the mesh's sessions started, NodeDayCount). */
+    std::optional<uint64_t> calls_today;
     /** Call media relayed for others since 00:00 UTC (NodeDayCount), bytes. */
     std::optional<uint64_t> relayed_bytes_today;
   } in_use;

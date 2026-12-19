@@ -64,9 +64,12 @@ TEST(NodeOwnerStatusTest, InUseOnlyWhatCanBeRead) {
   EXPECT_EQ(use, "3 accounts registered (you and your friends); 1 message waiting to be fetched.");
 
   status.in_use.calls_now = 0;
+  status.in_use.calls_today = 1;
   status.in_use.relayed_bytes_today = 12'400'000;
   use = Find(pp::node::OwnerStatusLines(status, status.started_at_ms), "In use");
-  EXPECT_NE(use.find("0 calls relayed now; 12 MB of call media relayed today (UTC)."), std::string::npos) << use;
+  EXPECT_NE(use.find("0 calls relayed now; 1 call relayed today (UTC); 12 MB of call media relayed today (UTC)."),
+            std::string::npos)
+      << use;
 }
 
 // Payment says the price and whether the node can count payments, and why not (projects/relay-payment § 4).

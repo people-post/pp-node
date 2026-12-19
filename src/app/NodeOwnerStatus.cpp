@@ -108,6 +108,9 @@ std::vector<OwnerStatusLine> OwnerStatusLines(const NodeOwnerStatus& status, int
   if (use.calls_now) {
     parts.push_back(Plural(*use.calls_now, "call", "calls") + " relayed now");
   }
+  if (use.calls_today) {
+    parts.push_back(Plural(static_cast<int64_t>(*use.calls_today), "call", "calls") + " relayed today (UTC)");
+  }
   if (use.relayed_bytes_today) {
     parts.push_back(Bytes(*use.relayed_bytes_today) + " of call media relayed today (UTC)");
   }
@@ -152,6 +155,9 @@ void AddOwnerStatus(Object& into, const NodeOwnerStatus& status) {
   }
   if (status.in_use.calls_now) {
     use.set("calls_now", *status.in_use.calls_now);
+  }
+  if (status.in_use.calls_today) {
+    use.set("calls_today", *status.in_use.calls_today);
   }
   if (status.in_use.relayed_bytes_today) {
     use.set("relayed_bytes_today", *status.in_use.relayed_bytes_today);
