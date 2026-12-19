@@ -1030,12 +1030,12 @@ def store(s):
     pp-node-plus behind a symmetric NAT with a port forward: devices reach it on its router's address. Owned by O: O
     behind a cone NAT with a socket sized for bulk, I (an invitee) behind another with the OS's default. O holds a blob
     of four chunks and puts it; O gets it back, every byte matching; I holds the same blob without an upload and gets
-    it (kept, not judged: a Bulk burst into a default socket stalls before pp-cpp-amp v9.10). A hold past H's budget:
+    it with the OS's default socket buffer. A hold past H's budget:
     store_unavailable full. /status's store and /metrics' pp_store_* count the blob once; after a restart O gets it
-    again. A second, K, behind a symmetric NAT without a forward, should be reached only through P and park there; C
+    again. A second, K, behind a symmetric NAT without a forward, is reached only through P and parks there; C
     (an invitee at K, behind a symmetric NAT) reaches it through P (Amp nested in a circuit: a carrier link), where the
-    store is not served (relayed) and a hold that needs an upload and a get are refused store_unavailable relayed. K's
-    reach verdict is kept in summary.json, not judged, while pp-cpp-mesh's dial-back tells K it is direct."""
+    store is not served (relayed) and a hold that needs an upload and a get are refused store_unavailable relayed; K's
+    /status says it is reached through a public node, and its list that friends reach it by punching."""
     p_ip = public_node(s)
     p = s.server("p", "node", p_ip, "pp-node", {"PP_NODE_CAP_CIRCUIT_RELAY": "1"})
     p.start()
@@ -1097,10 +1097,12 @@ def store(s):
 
     again = i.do("store_hold", node=relay, size=STORE_BLOB, salt=1)
     s.expect("I holds the same blob: complete, no upload", again.get("ok") and again.get("state") == "complete", again)
-    # The OS's default receive buffer, as an app's mesh binds: kept, not judged, until pp-cpp-amp paces a Bulk burst
-    # (README § What it found).
+    # The OS's default receive buffer, as an app's mesh binds: since pp-cpp-amp v9.10.0 a Bulk burst is paced to it
+    # (README § What it found); before, this get stalled and closed at about 10 s.
     default_get = i.do("store_get", node=relay, size=STORE_BLOB, salt=1, timeout=60)
     s.results["get_with_default_buffer"] = {key: default_get.get(key) for key in ("ok", "matches", "ms", "error")}
+    s.expect("I gets it with the OS's default socket buffer within 5 s, every byte",
+             default_get.get("ok") and default_get.get("matches") and default_get.get("ms", 1e9) <= 5000, default_get)
 
     full = i.do("store_hold", node=relay, size=STORE_BIG, salt=3)
     s.expect("I's hold past H's budget: store_unavailable full",
@@ -1122,15 +1124,16 @@ def store(s):
     after = o.do("store_get", node=relay, size=STORE_BLOB, salt=1)
     s.expect("after a restart O gets it again, every byte", after.get("ok") and after.get("matches"), after)
 
-    # K, reachable only through P. Its verdict is kept in summary.json, not judged, while pp-cpp-mesh's dial-back is
-    # answered by the link the node already has to its seed (it tells a node behind any NAT "direct"; then the relayed
-    # rung never parks it for long, and `reach` below says punch_only only once it does). K reserves on P when it
-    # links to it, so the carrier opens meanwhile.
+    # K, reachable only through P: neither its own address nor a router mapping reaches it (pp-cpp-mesh v14.4's
+    # dial-back comes from a socket of its own), so it parks on P, its seed (the node's hop policy).
     relayed = s.results["k_relayed"] = {}
-    said = until(lambda: (lambda st: st if st.get("path") in ("relayed", "direct") else None)(k.status()),
+    said = until(lambda: (lambda st: st if st.get("path") == "relayed" else None)(k.status()),
                  STORE_VERDICT_S, step=1) or k.status()
     relayed["status"] = {key: said.get(key)
                          for key in ("path", "reason", "relays", "reach", "dial_back_dialed", "dial_back_observed")}
+    s.expect(f"K's /status within {STORE_VERDICT_S} s: relayed through P, \"Reachable through a public node.\"",
+             said.get("path") == "relayed" and p.peer_id in (said.get("relays") or [])
+             and (said.get("reach") or {}).get("answer") == "public_node", relayed["status"])
     relayed["p_reservations"] = metric(p.metrics(), "pp_circuit_relay_reservations")
     for device in (o, c):
         carried = device.do("carrier", node=p.peer_id, to=k.peer_id, timeout_ms=15000)
@@ -1144,9 +1147,9 @@ def store(s):
     s.expect("C registers at K with O's invite, over the carrier", joined.get("ok"), joined)
     over = c.do("store_list", node=k.peer_id)
     usage = over.get("usage") or {}
-    relayed["list_reach"] = usage.get("reach")
-    s.expect("C's list over the carrier: not served there (relayed)",
-             over.get("ok") and not usage.get("serving") and usage.get("why_not") == "relayed", over)
+    s.expect("C's list over the carrier: not served there (relayed); K reached by punching (punch_only)",
+             over.get("ok") and not usage.get("serving") and usage.get("why_not") == "relayed"
+             and usage.get("reach") == "punch_only", over)
     pending = c.do("store_hold", node=k.peer_id, size=STORE_BLOB, salt=1)
     s.expect("C's hold that needs an upload, over the carrier: store_unavailable relayed",
              pending.get("code") == "store_unavailable" and pending.get("reason") == "relayed", pending)

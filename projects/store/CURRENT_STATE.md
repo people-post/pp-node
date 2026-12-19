@@ -100,6 +100,7 @@ What exists that it builds on:
    pp-node-plus H and gets it back, every byte matching; I holds it without an upload; a hold past the budget is
    `store_unavailable` `full`; `/status` and `pp_store_*` count the blob once; after a restart O gets it again. Through
    a public node to K (a carrier link), the list is not served and a hold that needs an upload and a get are refused
-   `relayed`. The lab client's `store_*` commands are `src/app/tools/lab-client/LabStore.h`. Two findings are kept in
-   `summary.json`, not judged: a Bulk get into a default-size socket stalls (pp-cpp-amp, fixed in v9.10.0, not yet
-   pinned), and pp-cpp-mesh's dial-back tells K it is direct (being fixed there).
+   `relayed`, K's `/status` says it is reached through a public node and its list says `punch_only`. I's get with the
+   OS's default socket buffer passes. The lab client's `store_*` commands are `src/app/tools/lab-client/LabStore.h`.
+   On pp-cpp-amp v9.11.0 and pp-cpp-mesh v14.4.0, which fixed what N9 found (a Bulk get into a default-size socket
+   stalled; the dial-back told a node behind a NAT it was direct).

@@ -138,13 +138,14 @@ start with the first release that has it.
   device whose UDP receive buffer is the OS's default (208 KiB on Linux) closed at about 10 s; with an 8 MiB buffer the
   same get took 15 ms, and 16 MiB about 50 ms. Puts were fast either way. pp-cpp-amp sent its whole reliable window at
   once into the small buffer, and each lost packet waited out its own doubling timeout. Fixed on the sending side in
-  pp-cpp-amp (a congestion window and fast resends, v9.10.0); until this build pins it, N9 keeps the default-buffer get
-  in `summary.json` (`get_with_default_buffer`), not judged. The client's `--udp-receive-buffer-bytes` sizes the other.
+  pp-cpp-amp (a congestion window and fast resends, v9.10.0; pinned with v9.11.0): the same get now takes 14–65 ms, and
+  N9 checks it. The client's `--udp-receive-buffer-bytes` sizes a socket for bulk.
 - **A node behind a NAT was told it is reached directly** (N9). pp-cpp-mesh's dial-back reached K, a node behind a
   symmetric NAT with no forward, over the link K already had to its seed, so K's verdict was `direct` and it did not
-  stay parked. pp-cpp-mesh is moving the dial-back to a socket of its own; until then N9 keeps K's verdict in
-  `summary.json` (`k_relayed`), not judged. The node itself had not parked at all on that rung: it wired none of the
-  mesh's reach (fixed with this scenario, projects/home-node hn5 step 1).
+  stay parked. pp-cpp-mesh v14.4.0 dials back from a socket of its own: K is now `relayed` through P
+  (`no_router_protocol`), and N9 checks it. The node itself had not parked at all on that rung: it wired none of the
+  mesh's reach (fixed with this scenario, projects/home-node hn5 step 1). Released nodes before these pins (11.1.0
+  and older) are told `direct` behind such a NAT.
 
 N1 passes with v10.1.0's `pp-node` too (its release reads the PIN as `PP_BROWSER_PIN`; the lab sets the name each
 release reads), and so does N3. Next (projects/node-lab PHASES): pp-cpp-mesh v13.5.0's `publishers` across versions,
