@@ -37,13 +37,14 @@ set_target_properties(pp-node-load PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${_pp_no
 # The node lab's device (tools/lab/README.md; projects/node-lab NL002, NL006): a long-lived JSON-lines client the lab
 # drives in network namespaces. Built with PP_NODE_BUILD_LAB, as the libraries' labs build their nodes.
 if(PP_NODE_BUILD_LAB)
-  add_executable(pp-node-lab-client lab-client/main.cpp lab-client/LabClient.cpp)
+  add_executable(pp-node-lab-client lab-client/main.cpp lab-client/LabClient.cpp lab-client/LabStore.cpp)
   target_link_libraries(pp-node-lab-client PRIVATE
     pp_node_tools_common
     pp_core_people
     pp_core_people_card
     pp_core_net_cert
     pp_core_net
+    pp_core_blob_id
     ${_pp_probe_libs})
   pp_core_apply_warnings(pp-node-lab-client)
   set_target_properties(pp-node-lab-client PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${_pp_node_tools_out}")

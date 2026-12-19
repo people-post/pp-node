@@ -54,10 +54,17 @@ before a release candidate.
   | `{"cmd":"media_stop"}` | `{"event":"media_stop","ok":true,"sent":…}` |
   | `{"cmd":"media_stats"}` | `{"event":"media_stats","attached":…,"data_lane":…,"ended":…,"session":…,"stream":…,"tx":…,"rx":{stream:{"frames","max_gap_ms","lost","heard_ms"}}}`: frames sent and heard, the longest gap between two, seqs lost (late ones not), since the last `media_stats`; `heard_ms` from the last attach to the stream's first frame after it; `ended` why the seat went without a detach (`transport_lost`, `replaced`); with v13.5's mesh, `publishers` (the streams others publish, as the relay told this seat) and `publisher_events` (`{"stream","joined","ms"}` since the last `media_stats`, `ms` from the last attach) |
   | `{"cmd":"media_detach"}` | `{"event":"media_detach","ok":true}` (the frames stop too) |
+  | `{"cmd":"carrier","node":P,"to":Q,"timeout_ms":N}` | `{"event":"carrier","ok":…,"ms":…,"links":[…]}`: a bridge through P to Q by PeerId on Amp's carrier protocol, and an Amp link to Q nested in it, held until the client quits; `links` the path kinds to Q (`direct`, `punched`, `carrier`). Relay and store calls to Q then go on it while there is no other |
+  | `{"cmd":"store_hold","node":P,"size":B,"salt":S,"hold_s":N,"read":R}` | `{"event":"store_hold","ok":…,"code":…,"reason":…,"blob_id":…,"state":…,"chunk_count":…,"need_count":…,"ms":…}` (pp-specs `contracts/relay/STORE.md`, with pp-cpp-core's client). The lab's blob of `size` bytes: byte k is k mod 251 plus `salt`. `hold_s` 0: until released; `read`: `accounts` (default) or `anyone` |
+  | `{"cmd":"store_put","node":P,"size":B,"salt":S}` | `{"event":"store_put","ok":…,"code":…,"reason":…,"complete":…,"need_count":…,"ms":…}` (the chunks the node needs, on `/pp/relay-store/1.0.0`) |
+  | `{"cmd":"store_get","node":P,"size":B,"salt":S,"signed":B}` | `{"event":"store_get","ok":…,"code":…,"reason":…,"complete":…,"matches":…,"ms":…}`: every chunk checked against the id, and the bytes against the lab's blob; `signed` false: the unsigned open (a blob anyone may read) |
+  | `{"cmd":"store_list","node":P}` | `{"event":"store_list","ok":…,"holds":[{"blob_id","size","state"}],"usage":{…}}` (`usage` as STORE.md's) |
   | `{"cmd":"quit"}` | `{"event":"quit","ok":true}`, then exits 0 |
 
   An unknown command is answered `{"event":<it>,"ok":false,"error":"unknown command"}`. Flags: `--port N`,
-  `--account-seed <64 hex>` (none: a random account), `--seed <multiaddr>` (repeatable: nodes it knows). It prints
+  `--account-seed <64 hex>` (none: a random account), `--seed <multiaddr>` (repeatable: nodes it knows),
+  `--udp-receive-buffer-bytes N` (its socket's receive buffer; none: the OS's default, as an app's mesh binds a device
+  that serves no one). It prints
   `{"event":"ready","ok":true,"peer_id":…,"account":…,"listen":[…]}` first; its log (stderr) names each command.
 
   Later, with the scenario that needs them (DESIGN § The lab client): `receipt_revoke` and `clear` (N4).
@@ -126,6 +133,18 @@ start with the first release that has it.
   both ends again, with either node (`long_cut_8s`, a check), and the 4 s cut too.
 - **A serving node seats 32 a session** (pp-cpp-mesh's `kMediaRelayServeMaxParticipants`), not a desktop's 8: DESIGN's
   N3 row said "the ninth refused".
+
+- **A Bulk get into a device's default socket stalled** (N9, 2026-12-18). A 3 MiB get from the store through a
+  device whose UDP receive buffer is the OS's default (208 KiB on Linux) closed at about 10 s; with an 8 MiB buffer the
+  same get took 15 ms, and 16 MiB about 50 ms. Puts were fast either way. pp-cpp-amp sent its whole reliable window at
+  once into the small buffer, and each lost packet waited out its own doubling timeout. Fixed on the sending side in
+  pp-cpp-amp (a congestion window and fast resends, v9.10.0); until this build pins it, N9 keeps the default-buffer get
+  in `summary.json` (`get_with_default_buffer`), not judged. The client's `--udp-receive-buffer-bytes` sizes the other.
+- **A node behind a NAT was told it is reached directly** (N9). pp-cpp-mesh's dial-back reached K, a node behind a
+  symmetric NAT with no forward, over the link K already had to its seed, so K's verdict was `direct` and it did not
+  stay parked. pp-cpp-mesh is moving the dial-back to a socket of its own; until then N9 keeps K's verdict in
+  `summary.json` (`k_relayed`), not judged. The node itself had not parked at all on that rung: it wired none of the
+  mesh's reach (fixed with this scenario, projects/home-node hn5 step 1).
 
 N1 passes with v10.1.0's `pp-node` too (its release reads the PIN as `PP_BROWSER_PIN`; the lab sets the name each
 release reads), and so does N3. Next (projects/node-lab PHASES): pp-cpp-mesh v13.5.0's `publishers` across versions,

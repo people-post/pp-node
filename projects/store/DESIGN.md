@@ -1,6 +1,6 @@
 # The store on a node relay — design
 
-**Status:** Accepted (ST001–ST016, [DECISIONS.md](DECISIONS.md), Hongwei 2026-12-18); being built, steps 0–7
+**Status:** Accepted (ST001–ST016, [DECISIONS.md](DECISIONS.md), Hongwei 2026-12-18); built, steps 0–8
 of 8 ([CURRENT_STATE.md](CURRENT_STATE.md)), order in [PHASES.md](PHASES.md).  
 **Date:** 2026-12-18  
 **Builds on:** [node-relay](../node-relay/DECISIONS.md) NR010 (files are a relay service of their own), NR007 (every

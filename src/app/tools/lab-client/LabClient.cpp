@@ -390,13 +390,20 @@ Object LabClient::Start() {
     return Fail("ready", "account: " + account.error().message);
   }
   account_ = std::move(*account);
-  auto peer = tools::MakeAmpPeer(pp::adp::IpEndpoint::V4(0, 0, 0, 0, options_.port), /*accept_inbound=*/true);
+  auto peer = tools::MakeAmpPeer(pp::adp::IpEndpoint::V4(0, 0, 0, 0, options_.port), /*accept_inbound=*/true,
+                                 options_.udp_receive_buffer_bytes);
   if (!peer) {
     return Fail("ready", "amp: " + peer.error().message);
   }
   peer_ = std::move(*peer);
   circuit_ = std::make_unique<mesh::CircuitClientCoordinator>(peer_->Runtime());
   circuit_->Start();
+  store_ = std::make_unique<LabStore>(LabStore::Deps{
+      .runtime = &peer_->Runtime(),
+      .circuit = circuit_.get(),
+      .account = &*account_,
+      .until = [this](const std::function<bool()>& done, const int timeout_ms) { return Until(done, timeout_ms); },
+      .turn = [this] { Turn(); }});
   media_ = std::make_unique<mesh::MediaRelayClientCoordinator>(peer_->Runtime());
   media_->Start();
   seat_ = std::make_shared<Media>();
@@ -440,6 +447,10 @@ void LabClient::Stop() {
     media_->Detach();
     media_->Stop();
     media_.reset();
+  }
+  if (store_) {
+    store_->Stop();
+    store_.reset();
   }
   if (circuit_) {
     circuit_->Stop();
@@ -682,6 +693,9 @@ Object LabClient::Handle(const Object& command) {
   }
   if (name == "media_detach") {
     return MediaDetach();
+  }
+  if (LabStore::Handles(name)) {
+    return store_->Handle(command);
   }
   // A newer lab's command (NL004): said, not ignored.
   return Fail(name.empty() ? "error" : name, "unknown command");

@@ -1,6 +1,6 @@
-**2026-12-18:** design accepted (ST001–ST016, and relay-payment RP009–RP011; Hongwei). Building, one pull request with
-a commit per PHASES step, on pp-cpp-core v7.10.0 (the blob id, the store's client and records), pp-cpp-crypto v2.2.0
-and pp-specs v1.8.0, pinned first. Hongwei set
+**2026-12-18:** design accepted (ST001–ST016, and relay-payment RP009–RP011; Hongwei). Built, steps 0–8, in one pull
+request with a commit per PHASES step, on pp-cpp-core v7.10.0 (the blob id, the store's client and records),
+pp-cpp-crypto v2.2.0 and pp-specs v1.8.0, pinned first. Hongwei set
 files as the first loop's next phase, then the same day settled that files and storage are one store service, some
 data permanent and some with expiry, decentralized, not knowing the use. This design replaces an earlier draft,
 relay-files (RF001–RF012); DESIGN § 10 says what falls away. It joins the first walk (fl5) only if it is ready first;
@@ -96,3 +96,10 @@ What exists that it builds on:
    line and `ends_at` once the owner gave an end notice. `pp-node-plus operator store`, with the node stopped: a
    summary, `accounts [--account]`, `purge`, `reports`, `dismiss`, `withhold [--delete]` (the holds end and the bytes
    go; the mark stays) and `unwithhold`. docs: CONFIGURATION.md, METRICS.md, `docs/services/store.md`.
+8. **The lab:** node-lab N9 (tools/lab/lab.py `store`) on the real binaries: O puts a four-chunk blob through
+   pp-node-plus H and gets it back, every byte matching; I holds it without an upload; a hold past the budget is
+   `store_unavailable` `full`; `/status` and `pp_store_*` count the blob once; after a restart O gets it again. Through
+   a public node to K (a carrier link), the list is not served and a hold that needs an upload and a get are refused
+   `relayed`. The lab client's `store_*` commands are `src/app/tools/lab-client/LabStore.h`. Two findings are kept in
+   `summary.json`, not judged: a Bulk get into a default-size socket stalls (pp-cpp-amp, fixed in v9.10.0, not yet
+   pinned), and pp-cpp-mesh's dial-back tells K it is direct (being fixed there).

@@ -4,7 +4,7 @@
 // (stderr) names each command. The lines are the lab's contract (NL004): commands and fields are added, never renamed
 // or removed, so a released client answers every newer lab.
 //
-//   pp-node-lab-client [--port N] [--account-seed <64 hex>] [--seed <multiaddr>]...
+//   pp-node-lab-client [--port N] [--account-seed <64 hex>] [--seed <multiaddr>]... [--udp-receive-buffer-bytes N]
 //
 // It prints {"event":"ready","ok":true,"peer_id":…,"account":…,"listen":[…]} first; the commands are in
 // tools/lab/README.md.
@@ -29,7 +29,8 @@
 namespace {
 
 void PrintUsage(const char* argv0) {
-  std::cerr << "Usage: " << argv0 << " [--port N] [--account-seed <64 hex>] [--seed <multiaddr>]...\n"
+  std::cerr << "Usage: " << argv0
+            << " [--port N] [--account-seed <64 hex>] [--seed <multiaddr>]... [--udp-receive-buffer-bytes N]\n"
             << "A device for the node lab: JSON commands on stdin, one per line; answers on stdout (tools/lab).\n";
 }
 
@@ -80,6 +81,8 @@ int main(int argc, char** argv) {
     }
     if (std::strcmp(argv[i], "--port") == 0 && i + 1 < argc) {
       options.port = static_cast<uint16_t>(std::atoi(argv[++i]));
+    } else if (std::strcmp(argv[i], "--udp-receive-buffer-bytes") == 0 && i + 1 < argc) {
+      options.udp_receive_buffer_bytes = static_cast<size_t>(std::strtoull(argv[++i], nullptr, 10));
     } else if (std::strcmp(argv[i], "--seed") == 0 && i + 1 < argc) {
       options.seeds.emplace_back(argv[++i]);
     } else if (std::strcmp(argv[i], "--account-seed") == 0 && i + 1 < argc) {
