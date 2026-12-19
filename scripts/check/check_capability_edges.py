@@ -88,10 +88,11 @@ GROUPS: dict[str, list[str]] = {
     # The relay role, an add-on only pp-node-plus links (node-services SV007), and the services it serves.
     "relay": ["domain/relay", "node/relay", "relay"],
     "mailbox": ["domain/mailbox", "node/mailbox", "mailbox"],
+    "store": ["domain/store", "node/store", "store"],
     # pp-node's ledger role, a node service only pp-node links.
     "ledger": ["domain/ledger", "node/ledger", "ledger"],
     # pp-node, the headless app: an app, so it reads the product's base; it picks people, net and node, and
-    # pp-node-plus the add-ons (relay, mailbox) too.
+    # pp-node-plus the add-ons (relay, mailbox, store) too.
     "node_app": ["app/node", "app"],
     # The app: shell, GUI, composition — and AI, the shell's planner rather than a capability.
     "app": ["app", "gui", "feature/product", "feature/presenters", "feature/settings", "lib/ui", "lib/ai", "lib/storage", "lib/scan", "feature/ai", "common/ui"],
@@ -114,10 +115,11 @@ ALLOWED: dict[str, set[str]] = {
     "node": {"base", "people", "payment", "net"},
     "relay": {"base", "people", "payment", "net"},
     "mailbox": {"base", "people", "payment", "net", "relay"},
+    "store": {"base", "people", "payment", "net", "relay"},
     "ledger": {"base"},
     "product": {"base"},
     # pp-node-plus is built from the same sources; the default pp-node links no add-on (apps/node/).
-    "node_app": {"base", "product", "people", "payment", "net", "node", "relay", "mailbox", "ledger"},
+    "node_app": {"base", "product", "people", "payment", "net", "node", "relay", "mailbox", "store", "ledger"},
     "app": set(GROUPS),
 }
 
@@ -321,7 +323,7 @@ def standalone_mismatches() -> list[str]:
     out = []
     # This repo's capabilities: node (src/hosting) and the services (src/<service>/); capabilities/<name>/ keeps docs
     # only.
-    folders = ["ledger", "mailbox", "node", "relay"]
+    folders = ["ledger", "mailbox", "node", "relay", "store"]
     for name in folders:
         if name not in table:
             out.append(f"{name}: no PP_CAPABILITY_BELOW_{name}")

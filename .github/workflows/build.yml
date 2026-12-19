@@ -109,8 +109,8 @@ jobs:
           if [ "$os" = '[]' ]; then echo "code=false"; else echo "code=true"; fi >> "$GITHUB_OUTPUT"
           echo "Builds on: $os"
 
-  # pp-node and every capability it builds (pp-cpp-core's at the pin, relay, mailbox and ledger here), headless, every
-  # test. On Windows the capabilities and their tests only (PP_NODE_BUILD_APPS=OFF): pp-node ships on Linux and macOS,
+  # pp-node and every capability it builds (pp-cpp-core's at the pin, relay, mailbox, store and ledger here), headless,
+  # every test. On Windows the capabilities and their tests only (PP_NODE_BUILD_APPS=OFF): pp-node ships on Linux and macOS,
   # but the app that pins this library builds them on Windows too, and links them for a desktop that helps others.
   build:
     name: build (${{ matrix.os }})

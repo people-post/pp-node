@@ -100,7 +100,7 @@ PP_NODE_BUILDER=debian12 PP_NODE_RELEASE_VERSION=0.0.0-local scripts/platform/pp
 ## Adding pp-node to another project
 
 Another project may add pp-node's root (pp-specs cpp-source-layout CS013–CS019) for its libraries: the node's services
-(`pp::node_relay`, `pp::node_mailbox`, `pp::node_ledger`) and what a node hosts (`pp::node_hosting`), with pp-cpp-core's
+(`pp::node_relay`, `pp::node_mailbox`, `pp::node_store`, `pp::node_ledger`) and what a node hosts (`pp::node_hosting`), with pp-cpp-core's
 capabilities below them. Add it at a library tag (`lib-vX.Y.Z`, [RELEASE § Library tags](RELEASE.md#library-tags)), with
 `pp_pin` and `pp_pin_make_available` (pp-cpp-common's `cmake/PpFetchPin.cmake`), `FetchContent` or `add_subdirectory`:
 
@@ -130,8 +130,8 @@ What it needs and what it reads:
   - `PP_NODE_BUILD_APPS`, `PP_NODE_BUILD_TESTS`, `PP_NODE_BUILD_LAB`: off (on only as the top-level project). The
     binaries go to `<pp-node's binary folder>/src/app/node`; the tests come with pp-cpp-core's capabilities' own.
   - `PP_NODE_CAPABILITIES`: which of pp-node's capabilities to build, each with what is below it (default
-    `product;node;relay;mailbox;ledger`; pp-specs mesh-node-boundary MB008). Ask for what you link: `node` alone for
-    `pp::node_hosting`, which then brings no relay, mailbox, ledger role, SQLite or pp-ledger. Inside pp-node's folder it
+    `product;node;relay;mailbox;store;ledger`; pp-specs mesh-node-boundary MB008). Ask for what you link: `node` alone
+    for `pp::node_hosting`, which then brings no relay, mailbox, store, ledger role, SQLite or pp-ledger. Inside pp-node's folder it
     is what pp-cpp-core's root reads as `PP_CAPABILITIES`; the consumer's own `PP_CAPABILITIES` is not read there and
     stays the consumer's. The binaries need `product`, `node`, `relay` and `mailbox`. `PP_WITH_LEDGER` (default on): the
     ledger role, which adds pp-ledger. As the top-level project, a `PP_CAPABILITIES` given is read as

@@ -2,7 +2,7 @@
 
 #include "core/net/certificate/ProviderReceipt.h"
 
-#include "relay/RelaySqlite.h"
+#include "node/relay/RelaySqlite.h"
 
 #include <sqlite3.h>
 

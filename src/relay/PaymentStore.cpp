@@ -1,6 +1,6 @@
 #include "node/relay/PaymentStore.h"
 
-#include "relay/RelaySqlite.h"
+#include "node/relay/RelaySqlite.h"
 
 #include <sqlite3.h>
 
