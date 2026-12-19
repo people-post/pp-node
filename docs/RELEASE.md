@@ -169,6 +169,9 @@ Deploy overlays: [CONFIGURATION.md](CONFIGURATION.md#pp-node-deploy-overlays). L
   time a seed's link reconnects (pp-cpp-mesh v14.4.1); before, it could renew two reservations every minute.
 - **11.3.0:** a node asks another only for what its directory row offers (pp-cpp-mesh v14.5.0). Seeds running it stop
   dialling every listed home node once a minute for a DHT it does not serve.
+- **11.3.0:** a link someone outside opened to the node unasked, from a public address, counts as proof of reach for
+  30 minutes: no probe from a seed while it lasts (pp-cpp-mesh v14.6.0, pp-cpp-amp v9.12.0). The reach verdict says
+  how it was known (`basis`: probed, configured, seen, none) and when it was last proven from outside.
 
 (v11.0.0's went into its release notes: the outside address behind a hand-made port forward, the ledger role's new
 formats, the third-party notices.)
