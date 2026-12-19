@@ -22,10 +22,10 @@ What exists that it builds on:
 
 ## Built
 
-1. **The store's state:** the capability `store` (`include/node/store/`, `src/store/`, `pp::node_store`; not yet a
-   service a binary runs). `StoreDb` (`store.db`: blobs and which chunks each has, holds, accounts in grace, reads
-   per day, withheld blobs; synchronous FULL), `BlobFiles` (each blob's bytes and leaf hashes, a chunk synced before it
-   is recorded), `StoreSweeper` (holds past their time, stalled pending blobs, standing settled, unheld blobs and their
+1. **The store's state:** the capability `store` (`include/node/store/`, `src/store/`, `pp::node_store`; a service
+   pp-node-plus runs from step 7). `StoreDb` (`store.db`: blobs and which chunks each has, holds, accounts in grace,
+   reads per day, withheld blobs; synchronous FULL), `BlobFiles` (each blob's bytes and leaf hashes, a chunk synced
+   before it is recorded), `StoreSweeper` (holds past their time, stalled pending blobs, standing settled, unheld blobs and their
    files, an earlier run's files at start). Hashing was not faked: core's tree code came first, so leaves are
    SHA-256 from the start. Standing: the relay says active, stopped or gone; the store keeps the grace (it starts the
    first time an account that keeps something is stopped, ends when it is active again, and a spent grace is not
@@ -80,3 +80,19 @@ What exists that it builds on:
    promising more than the mailbox enforces, with `body.limits`, and takes a price only once the ledger says its
    `pay_to` account exists; every `payment_unavailable` carries `body.reason`. The store service (step 7) sets
    `limits.store` and `usage.ends_at` (`RelayService::EndsAt`).
+7. **Operators:** `store` is a service pp-node-plus runs (the `plus` preset is `ledger;relay;mailbox;store`; CI's
+   service sets and the image smoke check include it). `StoreSettings` reads `node.store.*` (each key with a
+   `PP_NODE_STORE_<KEY>` override; on by default, it runs only on a relay). `StoreService` starts after the mailbox:
+   it opens the state, takes an earlier run's stray files, starts the endpoint, then adds the calls and follows
+   revokes, advertises `/pp/relay-store/1.0.0`, and sets `limits.store` in the relay's offers answer. It sweeps every
+   10 minutes and at start, and the scrubber reads `scrub_bytes_per_s` for 10 s at a time, a cycle every
+   `scrub_days`. `usage.reach` is the mesh's reachability verdict (direct or mapped: `direct`, through a public node:
+   `punch_only`), read at most every 10 s, with when it was measured. It stops in reverse, before the mailbox.
+   `/metrics` adds `pp_store_*` (blobs by state, bytes, full, holds by kind, public holds, damaged chunks, reports,
+   reads today by accounts and strangers, transfers, the scrubber's cycle and counts). The owner's status page has a
+   "Store" line (on, off or full; bytes of the budget; the largest share one account keeps, no names; that bytes move
+   only on direct or punched links, and when the node is reached only through public nodes that friends get files
+   once their phone is punched to it; damaged pieces; reports waiting), `/status` a `store` object, and an "Ending"
+   line and `ends_at` once the owner gave an end notice. `pp-node-plus operator store`, with the node stopped: a
+   summary, `accounts [--account]`, `purge`, `reports`, `dismiss`, `withhold [--delete]` (the holds end and the bytes
+   go; the mark stays) and `unwithhold`. docs: CONFIGURATION.md, METRICS.md, `docs/services/store.md`.

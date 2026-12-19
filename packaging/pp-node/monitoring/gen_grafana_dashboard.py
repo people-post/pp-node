@@ -284,6 +284,25 @@ ts("DHT", [(f"pp_dht_records{{{SEL}}}", H + " records"),
            (f"sum by (host_name, deployment_environment) (rate(pp_dht_inbound_requests_total{{{SEL}}}[$__rate_interval]))", H + " requests/s")])
 end_row(8)
 
+# The store, a service the relay serves (projects/store): what it keeps, and whether its bytes stay true.
+row("Store")
+ts("Store bytes", [(f"pp_store_bytes{{{SEL}}}", H + " kept"),
+                   (f"sum by (host_name, deployment_environment, reader) (pp_store_read_bytes_today{{{SEL}}})",
+                    H + " read today {{reader}}")], unit="bytes")
+ts("Store blobs and holds",
+   [(f"sum by (host_name, deployment_environment, state) (pp_store_blobs{{{SEL}}})", H + " blobs {{state}}"),
+    (f"sum by (host_name, deployment_environment, kind) (pp_store_holds{{{SEL}}})", H + " holds {{kind}}"),
+    (f"pp_store_holds_public{{{SEL}}}", H + " public holds"),
+    (f"pp_store_withheld{{{SEL}}}", H + " withheld")])
+ts("Store health",
+   [(f"pp_store_full{{{SEL}}}", H + " full"),
+    (f"pp_store_damaged_chunks{{{SEL}}}", H + " damaged chunks"),
+    (f"pp_store_reports{{{SEL}}}", H + " reports waiting"),
+    (f"pp_store_transfers{{{SEL}}}", H + " transfers"),
+    (f"increase(pp_store_scrub_chunks_lost_total{{{SEL}}}[1d])", H + " chunks lost (1 d)")],
+   desc="Damaged chunks that keep coming back mean a failing disk; reports wait for pp-node-plus operator store.")
+end_row(8)
+
 
 def env_variable(envs):
     if not envs:

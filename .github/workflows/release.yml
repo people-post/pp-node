@@ -289,7 +289,7 @@ jobs:
           for name in pp-node pp-node-plus; do
             image="ghcr.io/${GITHUB_REPOSITORY_OWNER}/${name}@$(cat "digests/${name}")"
             edition=node services=ledger
-            [[ "${name}" == pp-node-plus ]] && edition=plus services=ledger,relay,mailbox
+            [[ "${name}" == pp-node-plus ]] && edition=plus services=ledger,relay,mailbox,store
             docker pull -q "${image}"
             docker rm -f pp-node-ci-smoke >/dev/null 2>&1 || true
             docker run -d --name pp-node-ci-smoke \

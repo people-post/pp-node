@@ -91,7 +91,7 @@ The media relay:
 | `pp_media_relay_quotes_total` | counter | `result` = `issued` \| `refused_admission` \| `refused_video_level` \| `refused_busy` | |
 | `pp_media_relay_attaches_total` | counter | `result` = `ok` \| `refused` | |
 
-The relay role and its services (pp-node-plus, [services/relay.md](services/relay.md), [services/mailbox.md](services/mailbox.md)):
+The relay role and its services (pp-node-plus, [services/relay.md](services/relay.md), [services/mailbox.md](services/mailbox.md), [services/store.md](services/store.md)):
 
 | Name | Type | Labels | Meaning |
 |------|------|--------|---------|
@@ -105,6 +105,21 @@ The relay role and its services (pp-node-plus, [services/relay.md](services/rela
 | `pp_mailbox_bytes` | gauge | | Their bytes (the node's budget is `node.mailbox.max_total_bytes`) |
 | `pp_mailbox_accounts` | gauge | | Accounts with mail waiting |
 | `pp_mailbox_watches` | gauge | | Watches open (devices told of new mail at once) |
+| `pp_store_blobs` | gauge | `state` = `pending` \| `complete` \| `damaged` | Blobs the store keeps, by state |
+| `pp_store_withheld` | gauge | | Blobs the operator withholds (the mark outlives their bytes) |
+| `pp_store_bytes` | gauge | | Bytes of every blob, each counted once (the budget is `node.store.max_total_bytes`) |
+| `pp_store_full` | gauge | | 1 when nothing new fits: past the budget, or the disk at its reserve |
+| `pp_store_holds` | gauge | `kind` = `expiring` \| `until_released` | Holds, with an end or until released |
+| `pp_store_holds_public` | gauge | | Holds anyone may read (`read: anyone`) |
+| `pp_store_damaged_chunks` | gauge | | Chunks found damaged, waiting for a holder's app to send them again |
+| `pp_store_reports` | gauge | | Reports of public blobs waiting for the operator |
+| `pp_store_read_bytes_today` | gauge | `reader` = `accounts` \| `strangers` | Bytes read today (UTC); `accounts` counts the owner too |
+| `pp_store_transfers` | gauge | | Puts and gets open now |
+| `pp_store_scrub_cycle_started_seconds` | gauge | | Unix seconds the scrubber's last cycle began; 0 none |
+| `pp_store_scrub_cycle_done_seconds` | gauge | | Unix seconds the scrubber last read every blob back; 0 not yet |
+| `pp_store_scrub_bytes_read_total` | counter | | Bytes the scrubber read back |
+| `pp_store_scrub_chunks_lost_total` | counter | | Chunks the scrubber found no longer matching their hash |
+| `pp_store_scrub_trees_rebuilt_total` | counter | | Trees the scrubber rebuilt from their bytes |
 
 The directory heartbeat (present only while it runs: [CONFIGURATION.md](CONFIGURATION.md), mesh heartbeat):
 
@@ -115,6 +130,6 @@ The directory heartbeat (present only while it runs: [CONFIGURATION.md](CONFIGUR
 | `pp_node_heartbeat_state` | gauge | `state` = `active` \| `draining` \| `retiring` | 1 for the state being reported |
 | `pp_node_heartbeat_clock_skew_seconds` | gauge | | Server time minus local time at the last reply that carried `server_time` (200, and 401 when present) |
 
-Code: pp-cpp-common `common/metrics/MetricsRegistry.*` (the registry and its rendering); `src/app/NodeMetrics.*` (scrape-time collectors, from the mesh's operator snapshot); the relay's and the mailbox's own collectors (`src/relay/`, `src/mailbox/`). The mesh records into the registry its `MeshHost` is given; pp-node gives it the process registry (`MetricsRegistry::Global()`), the one `/metrics` renders.
+Code: pp-cpp-common `common/metrics/MetricsRegistry.*` (the registry and its rendering); `src/app/NodeMetrics.*` (scrape-time collectors, from the mesh's operator snapshot); the relay's, the mailbox's and the store's own collectors (`src/relay/`, `src/mailbox/`, `src/store/`). The mesh records into the registry its `MeshHost` is given; pp-node gives it the process registry (`MetricsRegistry::Global()`), the one `/metrics` renders.
 
 The Grafana dashboard on these series, and the collector labels it expects: [`packaging/pp-node/monitoring/`](../packaging/pp-node/monitoring/README.md). Keep it in step when a series is added or renamed.

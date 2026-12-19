@@ -157,8 +157,16 @@ struct StoreTotals {
   uint64_t damaged = 0;
   uint64_t withheld = 0;
   uint64_t holds = 0;
+  /** Holds with an end, and holds anyone may read (the rest last until released, and are for accounts only). */
+  uint64_t holds_expiring = 0;
+  uint64_t holds_public = 0;
   /** Reports waiting for the operator. */
   uint64_t reports = 0;
+  /** Chunks the damaged blobs miss, waiting for a holder's put. */
+  uint64_t damaged_chunks = 0;
+  /** Bytes read today (UTC) by accounts (the owner too) and by strangers. */
+  uint64_t read_bytes_accounts = 0;
+  uint64_t read_bytes_strangers = 0;
   /** The most any one account holds, in bytes. */
   uint64_t largest_account_bytes = 0;
 };
@@ -305,6 +313,11 @@ public:
 
   Roe<void> Withhold(const BlobId& blob_id);
   Roe<void> Unwithhold(const BlobId& blob_id);
+  /**
+   * Ends every hold of the blob: the operator deletes a withheld blob's bytes (its mark stays, so reads still answer
+   * `blob_withheld`). Its row and files go at the next sweep (TakeUnheld). How many holds.
+   */
+  Roe<int64_t> EndHoldsOf(const BlobId& blob_id);
   /** The operator withholds it; stays so after its bytes are gone (STORE.md § Read by anyone). */
   Roe<bool> IsWithheld(const BlobId& blob_id);
 

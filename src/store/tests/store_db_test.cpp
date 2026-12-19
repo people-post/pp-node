@@ -518,6 +518,53 @@ TEST_F(StoreDbTest, ALostChunkDamagesACompleteBlob) {
   EXPECT_EQ((*blob)->state, StoreState::kComplete);
 }
 
+// projects/store DESIGN § 11: what the owner's page and the metrics read.
+TEST_F(StoreDbTest, TheTotalsSayWhatTheOperatorSees) {
+  StoreLimits limits;
+  limits.max_pending = 10;
+  auto& db = Open(limits);
+  const BlobId kept = IdOf(1);
+  const BlobId shared = IdOf(2);
+  ASSERT_EQ(Refusal(Ask("alice", kept, 2 * kMiB, now_ + kDay)), HoldRefusal::kNone);
+  LandAll(kept);
+  ASSERT_TRUE(db.ChunkLost(kept, 0));
+  HoldAsk open = Ask("owner", shared, 3 * kMiB);
+  open.read = StoreRead::kAnyone;
+  open.anyone_allowed = true;
+  ASSERT_EQ(Refusal(open), HoldRefusal::kNone);
+  ASSERT_EQ(Refusal(Ask("alice", shared, 3 * kMiB)), HoldRefusal::kNone);
+  ASSERT_TRUE(*db.Report(shared, "QmPeer", "spam"));
+  ASSERT_FALSE(*db.TakeRead(Reader{Reader::Kind::kAccount, "alice"}, 5));
+  ASSERT_FALSE(*db.TakeRead(Reader{Reader::Kind::kStranger, "QmPeer"}, 7));
+
+  auto totals = db.Totals();
+  ASSERT_TRUE(totals) << totals.error().message;
+  EXPECT_EQ(totals->blobs, 2u);
+  EXPECT_EQ(totals->bytes, 5 * kMiB) << "each blob once";
+  EXPECT_EQ(totals->damaged, 1u);
+  EXPECT_EQ(totals->damaged_chunks, 1u);
+  EXPECT_EQ(totals->pending, 1u);
+  EXPECT_EQ(totals->holds, 3u);
+  EXPECT_EQ(totals->holds_expiring, 1u);
+  EXPECT_EQ(totals->holds_public, 1u);
+  EXPECT_EQ(totals->reports, 1u);
+  EXPECT_EQ(totals->largest_account_bytes, 5 * kMiB) << "alice holds both";
+  EXPECT_EQ(totals->read_bytes_accounts, 5u);
+  EXPECT_EQ(totals->read_bytes_strangers, 7u);
+
+  // The operator deletes a blob's bytes: every hold ends, the withheld mark stays.
+  ASSERT_TRUE(db.Withhold(shared));
+  auto ended = db.EndHoldsOf(shared);
+  ASSERT_TRUE(ended);
+  EXPECT_EQ(*ended, 2);
+  auto gone = db.TakeUnheld();
+  ASSERT_TRUE(gone);
+  ASSERT_EQ(gone->size(), 1u);
+  EXPECT_EQ((*gone)[0], shared);
+  EXPECT_TRUE(*db.IsWithheld(shared));
+  EXPECT_EQ(db.Totals()->reports, 0u) << "its reports went with it";
+}
+
 TEST_F(StoreDbTest, KeptAcrossARestartAndANewerSchemaRefused) {
   Open();
   ASSERT_EQ(Refusal(Ask("alice", IdOf(1), 10)), HoldRefusal::kNone);

@@ -48,6 +48,11 @@
 #include "node/mailbox/MailboxService.h"
 #include "node/mailbox/MailboxSettings.h"
 #endif
+#if defined(PP_NODE_HAS_STORE)
+#include "node/store/StoreOperatorCommand.h"
+#include "node/store/StoreService.h"
+#include "node/store/StoreSettings.h"
+#endif
 #if defined(PP_NODE_HAS_RELAY) && defined(PP_NODE_HAS_LEDGER)
 #include "app/NodePaymentLedgers.h"
 #endif
@@ -271,7 +276,8 @@ private:
  * The node services this build links (projects/node-relay NR001), but the ledger role (its slot above): each runs on
  * the node's mesh runtime and stops before the mesh. One member per service, under its own PP_NODE_HAS_<SERVICE>, which
  * its library defines: a binary built with the service starts it (cmake/PpNodeServices.cmake). Each has its own
- * settings (`node.<service>.…`). The relay role starts first, and the services it serves (the mailbox) after it.
+ * settings (`node.<service>.…`). The relay role starts first, and the services it serves (the mailbox, the store) after
+ * it.
  */
 class NodeServicesSlot {
 public:
@@ -354,6 +360,29 @@ public:
       started += " mailbox";
     }
 #endif
+#if defined(PP_NODE_HAS_STORE)
+    std::vector<std::string> store_unknown;
+    auto store_settings = pp::node::store::StoreSettings::Read(
+        boot.config.node.getObject("store"), [](const char* name) -> const char* { return std::getenv(name); },
+        &store_unknown);
+    if (!store_settings) {
+      return store_settings.error();
+    }
+    for (const std::string& key : store_unknown) {
+      log.warning << "node.store." << key << " is not a store setting; ignored";
+    }
+    log.info << "store: " << store_settings->Describe() << (relay_.Started() ? "" : ", runs only on a relay");
+    pp::node::store::StoreService::Options store_options;
+    store_options.work_dir = boot.profile_data_dir + "/store";
+    store_options.settings = *store_settings;
+    store_on_ = store_settings->enabled;
+    if (auto ok = store_.Start(relay_, *boot.mesh, std::move(store_options)); !ok) {
+      return ok;
+    }
+    if (store_.Started()) {
+      started += " store";
+    }
+#endif
 #if defined(PP_NODE_HAS_RELAY)
     // Every service has added its calls: the relay serves them now, and advertises its protocol.
     if (auto served = relay_.Serve(); !served) {
@@ -421,7 +450,7 @@ public:
 #endif
   }
 
-  /** What the services tell the owner's status (home-node HN006): accounts, messages held, payment. */
+  /** What the services tell the owner's status (home-node HN006): accounts, messages held, payment, the store. */
   void FillOwnerStatus(pp::node::NodeOwnerStatus& status) const {
 #if defined(PP_NODE_HAS_RELAY)
     status.in_use.accounts = relay_.CountRegistrations();
@@ -443,11 +472,35 @@ public:
       }
     }
 #endif
+#if defined(PP_NODE_HAS_STORE)
+    if (const auto view = store_.Status()) {
+      pp::node::NodeOwnerStatus::Store shown;
+      shown.blobs = view->totals.blobs;
+      shown.bytes = view->totals.bytes;
+      shown.budget_bytes = view->budget_bytes;
+      shown.full = view->full;
+      shown.largest_account_bytes = view->totals.largest_account_bytes;
+      shown.damaged_chunks = view->totals.damaged_chunks;
+      shown.reports = view->totals.reports;
+      shown.reached_through_public_node = view->reach == "punch_only";
+      status.store = shown;
+    } else if (relay_.Started() && !store_on_) {
+      pp::node::NodeOwnerStatus::Store off;
+      off.on = false;
+      status.store = off;
+    }
+#endif
+#if defined(PP_NODE_HAS_RELAY)
+    status.ends_at = relay_.EndsAt();
+#endif
     (void)status;
   }
 
   /** Before the mesh stops. */
   void Stop() {
+#if defined(PP_NODE_HAS_STORE)
+    store_.Stop();
+#endif
 #if defined(PP_NODE_HAS_MAILBOX)
     mailbox_.Stop();
 #endif
@@ -470,6 +523,10 @@ private:
 #endif
 #if defined(PP_NODE_HAS_MAILBOX)
   pp::node::mailbox::MailboxService mailbox_; // after relay_: destroyed before it
+#endif
+#if defined(PP_NODE_HAS_STORE)
+  pp::node::store::StoreService store_; // after relay_: destroyed before it
+  bool store_on_ = true;
 #endif
 };
 
@@ -773,6 +830,9 @@ int RunOperator(int argc, char** argv) {
 #if defined(PP_NODE_HAS_RELAY)
       std::cout << pp::node::relay::OperatorUsage();
 #endif
+#if defined(PP_NODE_HAS_STORE)
+      std::cout << pp::node::store::StoreOperatorUsage();
+#endif
       std::cout << kOperatorResetUsage;
       return 0;
     } else {
@@ -825,6 +885,13 @@ int RunOperator(int argc, char** argv) {
   node.data_dir = opened->data_dir;
   node.clock = [] { return pp::node::util::NowUnixMs(); };
   node.advertise_addrs = opened->config.mesh.advertise_multiaddrs;
+#if defined(PP_NODE_HAS_STORE)
+  if (args[0] == "store") {
+    return pp::node::store::RunStoreOperatorCommand(std::vector<std::string>(args.begin() + 1, args.end()),
+                                                    opened->profile_data_dir + "/store", node.clock, std::cout,
+                                                    std::cerr);
+  }
+#endif
   return pp::node::relay::RunOperatorCommand(args, node, std::cout, std::cerr);
 #else
   std::cerr << "pp-node operator: this build has no relay role (pp-node-plus has it)\n" << kOperatorResetUsage;

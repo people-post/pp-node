@@ -1018,6 +1018,16 @@ Roe<bool> StoreDb::IsWithheld(const BlobId& blob_id) {
   return *withheld != 0;
 }
 
+Roe<int64_t> StoreDb::EndHoldsOf(const BlobId& blob_id) {
+  const std::lock_guard<std::mutex> lock(mu_);
+  Stmt s(db_, "DELETE FROM holds WHERE blob_id = ?");
+  s.Blob(1, Key(blob_id));
+  if (auto r = Done(db_, s, "ending a blob's holds"); !r) {
+    return r.error();
+  }
+  return static_cast<int64_t>(sqlite3_changes(db_));
+}
+
 Roe<void> StoreDb::Unwithhold(const BlobId& blob_id) {
   const std::lock_guard<std::mutex> lock(mu_);
   Stmt s(db_, "DELETE FROM withheld WHERE blob_id = ?");
@@ -1045,6 +1055,21 @@ Roe<StoreTotals> StoreDb::Totals() {
   totals.holds = U(s.ColInt(5));
   totals.reports = U(s.ColInt(6));
   totals.largest_account_bytes = U(s.ColInt(7));
+  const int64_t now = Now();
+  Stmt more(db_,
+            "SELECT (SELECT COUNT(*) FROM holds WHERE until_ms != 0), (SELECT COUNT(*) FROM holds WHERE read = 2), "
+            "(SELECT COALESCE(SUM(chunk_count - have_count), 0) FROM blobs WHERE state = 2), "
+            "(SELECT COALESCE(SUM(bytes), 0) FROM reads WHERE day = ?1 AND who LIKE 'a:%'), "
+            "(SELECT COALESCE(SUM(bytes), 0) FROM reads WHERE day = ?1 AND who = ?2)");
+  more.Int(1, StoreDay(now)).Text(2, kAllStrangers);
+  if (!more.ok() || more.Step() != SQLITE_ROW) {
+    return Db(db_, "reading the totals");
+  }
+  totals.holds_expiring = U(more.ColInt(0));
+  totals.holds_public = U(more.ColInt(1));
+  totals.damaged_chunks = U(more.ColInt(2));
+  totals.read_bytes_accounts = U(more.ColInt(3));
+  totals.read_bytes_strangers = U(more.ColInt(4));
   return totals;
 }
 
