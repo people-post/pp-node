@@ -46,5 +46,26 @@ TEST(NodeReachTest, ThreeAnswersEachWithAReasonAndOneThingToTry) {
   EXPECT_EQ(ReachWordsFor("", "").answer, "checking");
 }
 
+// hn5's relayed rung: every seed with a PeerId is one to park on, a seed the park waits on, and an introducer.
+TEST(NodeReachTest, TheHopPolicyParksOnEverySeedWithAPeerId) {
+  std::vector<mesh::MeshSeed> seeds(3);
+  seeds[0].peer_id = "QmDirectoryNode";
+  seeds[0].multiaddr = "/ip4/192.0.2.1/udp/4001/amp/p2p/QmDirectoryNode";
+  seeds[1].multiaddr = "/ip4/192.0.2.2/udp/4001/amp"; // no PeerId yet: nothing to park on
+  seeds[2].peer_id = "QmConfiguredSeed";
+
+  const mesh::MeshHopPolicy policy = NodeHopPolicy(seeds);
+  ASSERT_EQ(policy.candidates.size(), 2u);
+  EXPECT_EQ(policy.candidates[0].peer_id, "QmDirectoryNode") << "the seeds' order: the directory's nodes first";
+  EXPECT_EQ(policy.candidates[0].multiaddr, seeds[0].multiaddr);
+  EXPECT_EQ(policy.candidates[1].peer_id, "QmConfiguredSeed");
+  for (const mesh::MeshHopCandidate& hop : policy.candidates) {
+    EXPECT_NE(hop.roles & mesh::kReachRoleRendezvous, 0u) << hop.peer_id << ": parked on";
+    EXPECT_NE(hop.roles & mesh::kReachRoleSeed, 0u) << hop.peer_id << ": the park waits on it";
+    EXPECT_NE(hop.roles & mesh::kReachRoleIntroducer, 0u) << hop.peer_id << ": introduces a punch";
+  }
+  EXPECT_TRUE(NodeHopPolicy({}).candidates.empty());
+}
+
 } // namespace
 } // namespace pp::node

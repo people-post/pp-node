@@ -3,7 +3,8 @@
 **2026-12-16:** hn1 (packages) built. The claim's contract is accepted (pp-specs `contracts/relay/CLAIM.md`, and
 `relays` in `LINK.md`; Hongwei, 2026-12-16); pp-cpp-core v7.2.0 has its codec and client. hn2 is built
 (steps 1–5; the app's side of the claim is fl1's). The first loop carries messages through the node, calls as today.
-**2026-12-18:** hn3 (the owner's status) built: up, reachable, in use and payment, on the page and in `/status`.
+**2026-12-18:** hn3 (the owner's status) built: up, reachable, in use and payment, on the page and in `/status`. hn5's
+relayed rung fixed: the node parks on its seeds when nothing else reaches it (step 1 below).
 
 **hn2, step by step** (built):
 
@@ -74,7 +75,11 @@
 1. **The mesh with the relayed rung.** pp-cpp-mesh v14.2.0 and pp-cpp-mesh-types v2.6.0 (home-reach minor B). A
    serving node that finds neither direct nor mapped parks on two relays from its hop policy and renews them; its
    verdict is `relayed` and names them (the ops JSON's `relays`), else `unreachable` with `no_public_node`; its DHT
-   record names them. *Done:* the pins, nothing else changed (the node parks once the mesh climbs: step 4).
+   record names them. *Done:* the pins; and (2026-12-18) the node wires the mesh's reach (`MeshConnectivity`, owned
+   beside the mesh host) with a hop policy of its seeds (`NodeHopPolicy`: each a seed, a rendezvous and an
+   introducer, pushed again every 5 s). Before that nothing parked: the mesh parks a serving node only through the
+   reach its owner wires, and the climb said `unreachable`. Found by the node lab's store scenario
+   (projects/store step 8), with a node behind a symmetric NAT.
 2. **Its relays in the directory row.** pp-cpp-core v7.7.0 (`RegistrationPublishOpts::relays`: `relays`, and
    `multiaddrs` even when empty). The node sends both lists (`MeshListingFor`): its configured addresses, else the
    public ones it advertises, and `MeshHost::AdvertisedRelays()`. A node with relays and no address claims no serving

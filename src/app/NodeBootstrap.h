@@ -9,6 +9,7 @@
 #include "core/people/IdentityStore.h"
 #include "common/runtime/AppRuntime.h"
 #include "common/Error.h"
+#include "mesh/connectivity/MeshConnectivity.h"
 #include "mesh/host/MeshHost.h"
 
 #include <functional>
@@ -55,6 +56,11 @@ struct NodeBootstrapResult {
   std::unique_ptr<IdentityStore> identity;
   /** Shared Amp mesh host: AmpStack + L4 coordinators + reachability. */
   std::unique_ptr<mesh::MeshHost> mesh;
+  /**
+   * Reach on `mesh`, wired while Amp runs: what parks the node on its seeds while neither its own address nor a router
+   * mapping reaches it (the relayed rung, home-node hn5; NodeHopPolicy). After `mesh`, so it goes first.
+   */
+  std::unique_ptr<mesh::MeshConnectivity> connectivity;
 };
 
 /**
