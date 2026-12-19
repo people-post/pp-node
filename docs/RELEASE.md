@@ -167,6 +167,8 @@ Deploy overlays: [CONFIGURATION.md](CONFIGURATION.md#pp-node-deploy-overlays). L
 
 - **11.3.0:** a home node reached directly or through a router mapping no longer parks on public nodes again each
   time a seed's link reconnects (pp-cpp-mesh v14.4.1); before, it could renew two reservations every minute.
+- **11.3.0:** a node asks another only for what its directory row offers (pp-cpp-mesh v14.5.0). Seeds running it stop
+  dialling every listed home node once a minute for a DHT it does not serve.
 
 (v11.0.0's went into its release notes: the outside address behind a hand-made port forward, the ledger role's new
 formats, the third-party notices.)
