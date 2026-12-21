@@ -360,6 +360,40 @@ std::optional<std::string> KeptRelayOwnerKey(const std::string& relay_dir, const
   return key;
 }
 
+std::optional<int64_t> KeptRelayOwnerSince(const std::string& relay_dir, const std::string& owner) {
+  const std::string path = (fs::path(relay_dir) / kRelayOwnerSinceFileName).string();
+  std::error_code ec;
+  if (!fs::exists(path, ec)) {
+    return int64_t{0};
+  }
+  const auto text = ReadText(path);
+  const auto file = text ? TryParseObject(*text) : std::nullopt;
+  if (file && file->getString("account_id").value_or("") == owner) {
+    return file->getIf<int64_t>("since_ms").value_or(0);
+  }
+  return std::nullopt;
+}
+
+Roe<int64_t> RelayOwnerSince(const std::string& relay_dir, const std::string& owner, const int64_t now_ms) {
+  const std::string path = (fs::path(relay_dir) / kRelayOwnerSinceFileName).string();
+  std::error_code ec;
+  const auto kept = KeptRelayOwnerSince(relay_dir, owner);
+  if (kept && fs::exists(path, ec)) {
+    return *kept;
+  }
+  const int64_t since = kept ? 0 : now_ms; // no file: the owner from before it keeps its members
+  if (auto made = EnsureRelayDir(relay_dir); !made) {
+    return made.error();
+  }
+  Object file;
+  file.set("account_id", owner);
+  file.set("since_ms", since);
+  if (auto written = WriteWhole(path, DumpJson(file, 2) + "\n", kPrivate); !written) {
+    return written.error();
+  }
+  return since;
+}
+
 Roe<InstalledCertificate> InstallRelayCertificate(const std::string& text, const std::string& relay_dir,
                                                   const std::string& peer_id, const int64_t now_ms,
                                                   const bool allow_new_relay_id) {

@@ -17,6 +17,7 @@
 #include "core/crypto/TypedBlob.h"
 #include "core/net/RegistrationSignPayload.h"
 #include "core/net/RelayPayment.h"
+#include "core/net/RelaySignBytes.h"
 #include "core/net/certificate/NodeRelayRecords.h"
 #include "core/net/certificate/RelayCertificate.h"
 
@@ -115,6 +116,7 @@ protected:
             .offer = [this] { return offers_->InForce(RelayOfferWho::Friends); },
             .check_payer = [this](const std::string& account,
                                   const Object& body) { return registrations_->CheckPayer(account, body); },
+            .revoked = [this](const std::string& account) { return registrations_->Revoked(account); },
             .quote_ms = 24 * kHour,
             .clock = [this] { return now_; },
             .random =
@@ -207,6 +209,19 @@ protected:
     }
     Envelope(body, now_, account.Sign(BuildRelayPayQuoteSignBytes(kAudience, account.public_key, periods, now_)));
     return Call("pay-quote", body);
+  }
+  /** The owner's revoke of `invitee`'s invite (its waiting mail kept). */
+  relay::RelayAnswer RevokeInvite(const Account& invitee) {
+    Object body;
+    body.set("account_id", owner_.id);
+    body.set("invitee_account_id", invitee.id);
+    body.set("delete_mail", int64_t{0});
+    Envelope(
+        body, now_,
+        owner_.Sign(BuildRelayCallBytes("pp-browser:relay-invite-revoke", kAudience, {}, [&](SignedBytesWriter& out) {
+          out.Utf8(owner_.id).Utf8(invitee.id).U8(0).I64(now_);
+        })));
+    return Call("invite-revoke", body);
   }
   relay::RelayAnswer Renew(const Account& account) {
     Object body;
@@ -309,6 +324,17 @@ TEST_F(RelayPaymentsTest, OnlyARegisteredAccountOrOneWithAnInviteMayAsk) {
   const auto answer = Ask(stranger_, 1, Invite(stranger_));
   EXPECT_EQ(answer.status, 200) << answer.code;
   EXPECT_EQ(core::RelayPayQuoteFromJson(answer.body)->state, RelayPayState::kPending);
+}
+
+// The owner revoked it (NR008): it may still ask, and the answer says what it pays can't renew it.
+TEST_F(RelayPaymentsTest, ARevokedAccountsQuoteSaysSo) {
+  ASSERT_EQ(Register(friend_, Invite(friend_)).status, 200);
+  Price(kPrice, now_);
+  EXPECT_FALSE(Ask(friend_, 0).body.getString("membership").has_value());
+  ASSERT_EQ(RevokeInvite(friend_).status, 200);
+  const auto answer = Ask(friend_, 0);
+  ASSERT_EQ(answer.status, 200) << answer.code;
+  EXPECT_EQ(answer.body.getString("membership").value_or(""), "revoked");
 }
 
 TEST_F(RelayPaymentsTest, PeriodsAreZeroToTwelveAndTheCallIsChecked) {

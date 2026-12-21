@@ -145,6 +145,7 @@ protected:
             .audience = kAudience,
             .relay_id = relay_id_.ToString(),
             .owner = owner_.id,
+            .owner_since_ms = owner_since_,
             .clock = [this] { return now_; },
             .certificate = certificate_,
             .sign = can_sign ? RawSigner(signing_.pair.secret_key) : core::ProviderBytesSigner{}});
@@ -244,6 +245,7 @@ protected:
   fs::path dir_ = fs::temp_directory_path() /
                   ("pp-relay-receipts-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
   int64_t now_ = kNow;
+  int64_t owner_since_ = 0;
   Account owner_{0x01};
   Account friend_{0x02};
   Account stranger_{0x03};
@@ -395,6 +397,9 @@ TEST_F(RelayReceiptsTest, AReceiptAdmitsInPlaceOfAnInvite) {
   ASSERT_NE(by_owner.body.getObject("receipt"), nullptr);
   const Object relay_signed = *by_owner.body.getObject("receipt");
   now_ += kDay;
+  EXPECT_EQ(Register(friend_).status, 200) << "a member registers again without one (NR008)";
+  owner_since_ = now_; // a newcomer again: its receipt is read
+  Make();
   const auto by_relay = Register(friend_, WithReceipt(relay_signed));
   ASSERT_EQ(by_relay.status, 200) << "the relay's own receipt: " << by_relay.body.getString("error").value_or("");
   EXPECT_EQ(registrations_->Find(friend_.id)->expires_at_ms, kNow + 6 * kDay);
@@ -411,8 +416,6 @@ TEST_F(RelayReceiptsTest, AReceiptThatDoesNotHoldIsRefusedWithTheContractsCodes)
       << "issued more than 5 minutes ahead";
   EXPECT_EQ(Register(friend_, WithReceipt(ProviderSigned(friend_, kNow, {"llm"}))).code, "receipt_required")
       << "not for the relay";
-  EXPECT_EQ(Register(friend_, WithReceipt(ProviderSigned(friend_, kNow, {"llm", "relay"}))).status, 200);
-
   Object newer = ProviderSigned(friend_, kNow);
   newer.set("receipt_version", int64_t{2});
   EXPECT_EQ(Register(friend_, WithReceipt(newer)).code, "relay_upgrade_required");
@@ -422,6 +425,7 @@ TEST_F(RelayReceiptsTest, AReceiptThatDoesNotHoldIsRefusedWithTheContractsCodes)
   Object forged = ProviderSigned(friend_, kNow);
   forged.set("signature", ProviderSigned(stranger_, kNow).getString("signature").value_or(""));
   EXPECT_EQ(Register(friend_, WithReceipt(forged)).code, "invalid_receipt");
+  EXPECT_EQ(Register(friend_, WithReceipt(ProviderSigned(friend_, kNow, {"llm", "relay"}))).status, 200);
 
   EXPECT_EQ(Register(stranger_).code, "invite_required") << "neither: as before";
 }
@@ -506,13 +510,24 @@ TEST_F(RelayReceiptsTest, RenewingAReceiptKeepsTheRegistrationItAdmitted) {
   EXPECT_EQ(Renew(friend_).code, "registration_expired");
 }
 
-// An invite's end still caps what a renewal keeps.
-TEST_F(RelayReceiptsTest, ARenewalNeverOutlivesTheInviteThatAdmitted) {
+// A receipt renewal for an account admitted under the owner before (NR008): refused, as after a revoke.
+TEST_F(RelayReceiptsTest, ARenewalForAnotherOwnersMemberIsRefused) {
+  ASSERT_EQ(RegisterOwner().status, 200);
+  ASSERT_EQ(Register(friend_, WithInvite(friend_, kNow)).status, 200);
+  now_ = kNow + kDay;
+  owner_since_ = now_;
+  Make();
+  EXPECT_EQ(Renew(friend_).code, "receipt_revoked");
+  EXPECT_EQ(Renew(owner_).status, 200) << "the owner renews";
+}
+
+// The relay holds membership (NR008): an invite's end bounds the admission, not the renewals after it.
+TEST_F(RelayReceiptsTest, AMemberRenewsPastTheInviteThatAdmittedIt) {
   ASSERT_EQ(RegisterOwner().status, 200);
   ASSERT_EQ(Register(friend_, WithInvite(friend_, kNow, 10 * kDay)).status, 200);
   now_ = kNow + 6 * kDay;
   const auto renewed = Renew(friend_);
-  ASSERT_EQ(renewed.status, 200);
-  EXPECT_EQ(Received(renewed).expires_at, kNow + 10 * kDay);
-  EXPECT_EQ(registrations_->Find(friend_.id)->expires_at_ms, kNow + 10 * kDay);
+  ASSERT_EQ(renewed.status, 200) << renewed.body.getString("error").value_or("");
+  EXPECT_EQ(Received(renewed).expires_at, now_ + 7 * kDay);
+  EXPECT_EQ(registrations_->Find(friend_.id)->expires_at_ms, now_ + 7 * kDay);
 }

@@ -46,6 +46,9 @@ std::string OperatorUsage();
  *   payments [--account <id>]                   paid time, the quotes, and each ledger cursor
  *   payments reread <network> <pay_to> --from <height>
  *                                               moves a cursor to <height>, its link unchecked (after a rewind)
+ *   members                                     the registrations and each one's standing (NR008)
+ *   remove <account>                            the owner's revoke, offline (`delete_mail` 0): collect-only, and a new
+ *                                               invite needed (no receipt revoke, no services' clean-up)
  *
  * Returns the exit code: 0 done, 1 refused (the reason on `err`), 2 a usage error.
  */

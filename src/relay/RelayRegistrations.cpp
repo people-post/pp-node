@@ -223,7 +223,25 @@ struct RelayRegistrations::State {
     int64_t expires_at = 0;
     int64_t admitted_at = 0;
     int64_t admitted_until = 0;
+    /** A member registering again: it keeps when the relay admitted it. */
+    bool member = false;
   };
+
+  /**
+   * The one "revoked" (NR008), read everywhere: the owner revoked the account here (collect-only, or a receipt revoke
+   * held for it), or the relay admitted it before its owner owned the relay (by the relay's clock: an owner's phone
+   * that runs behind can't make its fresh members look older). Such a registration collects what waits for it, takes
+   * no new mail, is told `"membership": "revoked"`, and needs an invite to register or renew. Never the owner.
+   */
+  bool IsRevoked(const Registration& registration) const {
+    if (options.owner && registration.account_id == *options.owner) {
+      return false;
+    }
+    return registration.collect_only || RevokedSince(registration.account_id, registration.admitted_at_ms) ||
+           registration.registered_at_ms < options.owner_since_ms;
+  }
+  /** A member: a registration that holds and is not revoked. It renews and registers again with no invite. */
+  bool Member(const Registration& registration) const { return !IsRevoked(registration); }
 
   /**
    * The relay protocol's check of a provider receipt (PROVIDER_RECEIPT.md § How a service verifies a receipt; § Calls:
@@ -269,6 +287,11 @@ struct RelayRegistrations::State {
     }
     if (account_id == *options.owner) {
       return Admission{.expires_at = now + kRegistrationLifetimeMs, .admitted_at = now};
+    }
+    // A member registers again with no invite (an invite it still sends is not read): 90 days, as a renewal.
+    if (const auto held = Holding(account_id); held && Member(*held)) {
+      return Admission{
+          .expires_at = now + kRegistrationLifetimeMs, .admitted_at = held->admitted_at_ms, .member = true};
     }
     const Object* invite_json = body.getObject("invite");
     if (!invite_json) {
@@ -430,7 +453,7 @@ struct RelayRegistrations::State {
     registration.kem_binding = binding;
     registration.nickname = body.getString("nickname").value_or((*challenge)->nickname);
     registration.account_card = !card_text.empty() ? card_text : (*held ? (*held)->account_card : std::string());
-    registration.registered_at_ms = *held ? (*held)->registered_at_ms : now;
+    registration.registered_at_ms = admission.member && *held ? (*held)->registered_at_ms : now;
     registration.admitted_at_ms = admission.admitted_at;
     registration.admitted_until_ms = admission.admitted_until;
     registration.expires_at_ms = expires_at;
@@ -457,8 +480,9 @@ struct RelayRegistrations::State {
 
   /**
    * `receipt` (`relay-receipt`, PROVIDER_RECEIPT.md § Calls): a fresh receipt for a registered account the owner still
-   * admits, and its registration kept to the receipt's end (never past an invite that admitted it);
-   * `receipt_revoked` once the owner revoked it (its invite, or a receipt revoke held for it); `registrar_unavailable`
+   * admits, and its registration kept to the receipt's end (a member's: past the invite that admitted it, NR008);
+   * `receipt_revoked` once the owner revoked it (its invite, or a receipt revoke held for it) or another owner admitted
+   * it; `registrar_unavailable`
    * while this relay cannot sign for its owner (no signing key its certificate certifies, or no ownership both ways).
    */
   RelayAnswer Renew(const Object& body, const CallerKey& keys) const {
@@ -473,18 +497,16 @@ struct RelayRegistrations::State {
       return RelayRefusal("not_registered", "account not registered");
     }
     const bool owner = options.owner && account_id == *options.owner;
-    if (!owner && (registration->collect_only || RevokedSince(account_id, registration->admitted_at_ms))) {
-      return RelayRefusal("receipt_revoked", "this relay's owner revoked the account");
+    if (!owner && !Member(*registration)) {
+      return RelayRefusal("receipt_revoked", "this relay's owner revoked the account, or another owner admitted it");
     }
     // A renewal keeps the registration its receipt carries (Hongwei, 2026-12-01): a full receipt, and the registration
-    // to its end, never past an invite that admitted it.
+    // to its end. A member renews 90 days at a time (NR008: the invite bounds admission only), within its paid time.
     auto paid = PaidCap(account_id, now);
     if (auto* refusal = std::get_if<RelayAnswer>(&paid)) {
       return *refusal;
     }
-    const int64_t until =
-        std::min(registration->admitted_until_ms != 0 ? registration->admitted_until_ms : now + kRegistrationLifetimeMs,
-                 std::get<int64_t>(paid));
+    const int64_t until = std::min(now + kRegistrationLifetimeMs, std::get<int64_t>(paid));
     auto receipt = IssueReceipt(account_id, until, now);
     if (!receipt) {
       return RelayRefusal("registrar_unavailable",
@@ -674,7 +696,12 @@ CallerKey RelayRegistrations::Keys() const {
 
 bool RelayRegistrations::TakesMail(const std::string& account_id) const {
   const auto found = state_->Holding(account_id);
-  return found && !found->collect_only;
+  return found && !state_->IsRevoked(*found);
+}
+
+bool RelayRegistrations::Revoked(const std::string& account_id) const {
+  const auto found = state_->Holding(account_id);
+  return found && state_->IsRevoked(*found);
 }
 
 std::optional<Registration> RelayRegistrations::Find(const std::string& account_id) const {

@@ -261,6 +261,24 @@ Roe<int64_t> RegistrationStore::CountRegistrations() {
   return s.ColInt(0);
 }
 
+Roe<std::vector<Registration>> RegistrationStore::ListRegistrations() {
+  const std::lock_guard<std::mutex> lock(mu_);
+  const std::string sql = std::string("SELECT ") + kRegistrationColumns + " FROM registrations ORDER BY account_id";
+  Stmt s(db_, sql.c_str());
+  if (!s.ok()) {
+    return DbError(db_, "cannot list registrations");
+  }
+  std::vector<Registration> all;
+  int step = SQLITE_ROW;
+  while ((step = s.Step()) == SQLITE_ROW) {
+    all.push_back(ReadRegistration(s));
+  }
+  if (step != SQLITE_DONE) {
+    return DbError(db_, "cannot list registrations");
+  }
+  return all;
+}
+
 Roe<bool> RegistrationStore::PutReceiptRevoke(const HeldReceiptRevoke& revoke) {
   const std::lock_guard<std::mutex> lock(mu_);
   Stmt s(db_,

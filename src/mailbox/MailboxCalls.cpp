@@ -291,6 +291,16 @@ struct MailboxCalls::State : std::enable_shared_from_this<MailboxCalls::State> {
     return answer;
   }
 
+  /**
+   * The owner revoked the account here (NR008): its waiting mail is still served, and the answer says so, so the app
+   * can tell its user (and stop sending through this relay) at once.
+   */
+  void SetMembership(relay::RelayAnswer& answer, const std::string& account_id) const {
+    if (deps.registrations.Revoked(account_id)) {
+      answer.body.set("membership", "revoked");
+    }
+  }
+
   relay::RelayAnswer Poll(const Object& body) const {
     const int64_t now = Now();
     const auto check = relay::CheckSignedCall(*relay::RelaySignedCallSpec("poll_inbox"), body, deps.audience, now,
@@ -313,6 +323,7 @@ struct MailboxCalls::State : std::enable_shared_from_this<MailboxCalls::State> {
       answer.body.set("next_cursor", EncodeCursor(page->next_after));
     }
     answer.body.set("server_time", now);
+    SetMembership(answer, check.call->account_id);
     return answer;
   }
 

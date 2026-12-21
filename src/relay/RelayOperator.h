@@ -117,6 +117,21 @@ Roe<void> KeepRelayOwnerKey(const std::string& relay_dir, const std::string& acc
 /** The kept owner key when it is `owner`'s (a later claim or install by another owner leaves it unused); none else. */
 std::optional<std::string> KeptRelayOwnerKey(const std::string& relay_dir, const std::string& owner);
 
+inline constexpr const char kRelayOwnerSinceFileName[] = "relay-owner-since.json";
+/**
+ * Since when `owner` owns this relay, by the relay's clock (projects/node-relay NR008, membership): kept in
+ * `<relay_dir>/relay-owner-since.json` and written when the owner it names is not `owner` (a claim or a certificate
+ * naming another owner), as `now_ms`. With no file yet (a relay from before it, or one never owned) the owner owns it
+ * since 0: its members stay. A member the relay admitted before it (Registration::registered_at_ms) was admitted under
+ * another owner and needs this owner's invite to stay.
+ */
+Roe<int64_t> RelayOwnerSince(const std::string& relay_dir, const std::string& owner, int64_t now_ms);
+/**
+ * What RelayOwnerSince keeps, read only: its time when the file names `owner`; 0 with no file; none when it names
+ * another owner (the next start counts every member as admitted under the one before).
+ */
+std::optional<int64_t> KeptRelayOwnerSince(const std::string& relay_dir, const std::string& owner);
+
 /**
  * Installs the certificate in `text` (a `.ppcert`, a certificate file's text, or its base64) as `<relay_dir>/relay.cert`: read as
  * the node reads it at start (version 2, this node's `peer_id`, the Amp binding), and against the one installed: never

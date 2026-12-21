@@ -29,7 +29,8 @@ inline constexpr size_t kMaxAccountCardBytes = 64 * 1024;
  * Who is registered at this relay, and the calls that change it (pp-specs contracts/relay; projects/node-relay NR008):
  * `register_start`, `register`, `revoke`, the owner's `invite-revoke`, and `account_card` (an account's keys and card,
  * as the HTTPS relay's `users/by-account`). The owner (its certificate's `owner`) registers without an invite; every
- * other account with one the owner signed. Services the relay serves check their callers through Keys() and ask
+ * other account with one the owner signed, once: a member (a registration that holds, not revoked, admitted under the
+ * current owner) renews and registers again without one, 90 days at a time (NR008). One that lapsed is invited again. Services the relay serves check their callers through Keys() and ask
  * TakesMail. Thread-safe: its calls run on workers.
  *
  * The relay is its owner's registrar (pp-specs PROVIDER_RECEIPT.md, node-services NS016): when it can sign for its
@@ -51,6 +52,11 @@ public:
     /** Its relay id and owner, from its certificate; none: nobody can register (no certificate, or no owner named). */
     std::string relay_id;
     std::optional<std::string> owner;
+    /**
+     * Since when the owner owns the relay, by the relay's clock (RelayOwnerSince); a member admitted before it needs
+     * the owner's invite again.
+     */
+    int64_t owner_since_ms = 0;
     /** Epoch milliseconds; empty: the system clock. */
     std::function<int64_t()> clock;
     /** Its certificate (accepted at start); null: none, so it issues no receipts. */
@@ -75,8 +81,14 @@ public:
    * (CheckSignedCall's caller key). It shares this object's state.
    */
   CallerKey Keys() const;
-  /** The account is registered and may get new mail (not collect-only since the owner revoked its invite). */
+  /** The account is registered and may get new mail: a member, not revoked (Revoked). */
   bool TakesMail(const std::string& account_id) const;
+  /**
+   * The account is registered here but revoked (NR008): the owner revoked it (collect-only, or a receipt revoke held
+   * for it), or the relay admitted it before its owner owned the relay. Its waiting mail is still served. Calls
+   * that serve it say so with `"membership": "revoked"` (NR008).
+   */
+  bool Revoked(const std::string& account_id) const;
   /** The account's registration while it holds. */
   std::optional<Registration> Find(const std::string& account_id) const;
   /**

@@ -1,6 +1,7 @@
 #include "relay/RelayIdentity.h"
 #include "relay/RelayOperator.h"
 #include "node/relay/PaymentStore.h"
+#include "node/relay/RegistrationStore.h"
 #include "core/net/certificate/NodeRelayRecords.h"
 #include "node/relay/RelayOperatorCommand.h"
 
@@ -382,4 +383,91 @@ TEST_F(RelayOperatorTest, OffersPaymentsAndARereadShowWhatTheStoreKeeps) {
   ASSERT_TRUE(cursor);
   EXPECT_EQ(cursor->next_height, 3u);
   EXPECT_TRUE(cursor->last_hash.empty());
+}
+
+namespace {
+
+relay::Registration Member(const std::string& account, const int64_t registered_at) {
+  relay::Registration r;
+  r.account_id = account;
+  r.registration_id = "r-" + account;
+  r.nickname = "n";
+  r.registered_at_ms = registered_at;
+  r.admitted_at_ms = registered_at;
+  r.expires_at_ms = kNow + 24LL * 60 * 60 * 1000;
+  return r;
+}
+
+} // namespace
+
+// projects/node-relay NR008: since when the owner owns the relay, by the relay's clock; no file keeps the members.
+TEST_F(RelayOperatorTest, TheOwnerSinceIsKeptAndAnotherOwnerStartsAtNow) {
+  EXPECT_EQ(relay::KeptRelayOwnerSince(node_.relay_dir, "account:a"), 0);
+  EXPECT_EQ(relay::RelayOwnerSince(node_.relay_dir, "account:a", kNow).value(), 0) << "an upgrade keeps its members";
+  EXPECT_EQ(relay::RelayOwnerSince(node_.relay_dir, "account:a", kNow + 5).value(), 0) << "kept";
+  EXPECT_FALSE(relay::KeptRelayOwnerSince(node_.relay_dir, "account:b").has_value());
+  EXPECT_EQ(relay::RelayOwnerSince(node_.relay_dir, "account:b", kNow + 7).value(), kNow + 7) << "a new owner";
+  EXPECT_EQ(relay::KeptRelayOwnerSince(node_.relay_dir, "account:b"), kNow + 7);
+  EXPECT_EQ(relay::RelayOwnerSince(node_.relay_dir, "account:a", kNow + 9).value(), kNow + 9) << "and back: new again";
+}
+
+TEST_F(RelayOperatorTest, MembersListsEachAccountAndRemoveRevokesOne) {
+  ASSERT_EQ(Run({"members"}), 0) << err_.str();
+  EXPECT_NE(out_.str().find("no one registered"), std::string::npos) << out_.str();
+  ASSERT_EQ(
+      Run({"self-certify", "--operator-key", (root_ / "keys" / "operator.json").string(), "--owner", "account:owner"}),
+      0)
+      << err_.str();
+  ASSERT_TRUE(relay::RelayOwnerSince(node_.relay_dir, "account:owner", kNow - 100)); // since 0
+  {
+    auto opened = relay::RegistrationStore::Open(node_.relay_dir, node_.clock);
+    ASSERT_TRUE(opened) << opened.error().message;
+    auto& store = *opened;
+    ASSERT_TRUE(store->PutRegistration(Member("account:owner", kNow - 50)));
+    ASSERT_TRUE(store->PutRegistration(Member("account:friend", kNow - 50)));
+    ASSERT_TRUE(store->PutRegistration(Member("account:gone", kNow - 50)));
+    ASSERT_TRUE(store->SetCollectOnly("account:gone"));
+  }
+  ASSERT_EQ(Run({"members"}), 0) << err_.str();
+  const std::string listed = out_.str();
+  EXPECT_NE(listed.find("account:owner \"n\"\n  registered 2026-12-01T23:59:59Z"), std::string::npos) << listed;
+  EXPECT_NE(listed.find("  owner\n"), std::string::npos) << listed;
+  EXPECT_NE(
+      listed.find("account:friend \"n\"\n  registered 2026-12-01T23:59:59Z, until 2026-12-03T00:00:00Z\n  member\n"),
+      std::string::npos)
+      << listed;
+  EXPECT_NE(listed.find("account:gone \"n\"\n  registered 2026-12-01T23:59:59Z, until 2026-12-03T00:00:00Z\n  revoked"),
+            std::string::npos)
+      << listed;
+
+  EXPECT_EQ(Run({"remove"}), 2);
+  EXPECT_EQ(Run({"remove", "account:owner"}), 1) << "the owner is replaced by a certificate, not removed";
+  EXPECT_EQ(Run({"remove", "account:stranger"}), 1) << "no registration";
+  ASSERT_EQ(Run({"remove", "account:friend"}), 0) << err_.str();
+  {
+    auto opened = relay::RegistrationStore::Open(node_.relay_dir, node_.clock);
+    ASSERT_TRUE(opened) << opened.error().message;
+    auto& store = *opened;
+    EXPECT_TRUE(store->GetRegistration("account:friend").value()->collect_only) << "collects only";
+    EXPECT_EQ(store->RevokedAt("account:friend").value(), kNow);
+  }
+  ASSERT_EQ(Run({"members"}), 0);
+  EXPECT_NE(
+      out_.str().find("account:friend \"n\"\n  registered 2026-12-01T23:59:59Z, until 2026-12-03T00:00:00Z\n  revoked"),
+      std::string::npos)
+      << out_.str();
+
+  // Another owner: every member it didn't admit needs its invite.
+  ASSERT_TRUE(relay::RelayOwnerSince(node_.relay_dir, "account:other", kNow));
+  {
+    auto opened = relay::RegistrationStore::Open(node_.relay_dir, node_.clock);
+    ASSERT_TRUE(opened) << opened.error().message;
+    auto& store = *opened;
+    ASSERT_TRUE(store->PutRegistration(Member("account:new", kNow - 50)));
+  }
+  ASSERT_EQ(Run({"members"}), 0);
+  EXPECT_NE(out_.str().find("account:new \"n\"\n  registered 2026-12-01T23:59:59Z, until 2026-12-03T00:00:00Z\n  "
+                            "admitted under another owner"),
+            std::string::npos)
+      << out_.str();
 }
