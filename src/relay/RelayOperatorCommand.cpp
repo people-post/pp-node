@@ -346,7 +346,9 @@ int Members(const OperatorNode& node, std::ostream& out, std::ostream& err) {
       err << kept.error().message << "\n";
       return 1;
     }
-    since = *kept;
+    if (kept->same_owner) {
+      since = kept->since_ms;
+    }
   }
   if (!owner) {
     out << "the certificate names no owner: the relay admits no one, and no one renews\n";

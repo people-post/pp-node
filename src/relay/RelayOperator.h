@@ -127,12 +127,18 @@ inline constexpr const char kRelayOwnerSinceFileName[] = "relay-owner-since.json
  * relay does not start.
  */
 Roe<int64_t> RelayOwnerSince(const std::string& relay_dir, const std::string& owner, int64_t now_ms);
+/** What `relay-owner-since.json` says of an owner. */
+struct KeptOwnerSince {
+  /** The file names this owner (or there is none yet); false: it names another, an owner change. */
+  bool same_owner = true;
+  /** Since when, when it is the same owner (0 with no file). */
+  int64_t since_ms = 0;
+};
 /**
- * What RelayOwnerSince keeps, read only: its time when the file names `owner`; 0 with no file; none when it names
- * another owner (the next start counts every member as admitted under the one before). A file there that is not an
- * owner record is an error naming it, never an owner change: the operator repairs or deletes it.
+ * What RelayOwnerSince keeps, read only. A file there that is not an owner record is an error naming it, never an
+ * owner change: the operator repairs or deletes it.
  */
-Roe<std::optional<int64_t>> KeptRelayOwnerSince(const std::string& relay_dir, const std::string& owner);
+Roe<KeptOwnerSince> KeptRelayOwnerSince(const std::string& relay_dir, const std::string& owner);
 
 /**
  * Installs the certificate in `text` (a `.ppcert`, a certificate file's text, or its base64) as `<relay_dir>/relay.cert`: read as

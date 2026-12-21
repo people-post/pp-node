@@ -402,12 +402,13 @@ relay::Registration Member(const std::string& account, const int64_t registered_
 
 // projects/node-relay NR008: since when the owner owns the relay, by the relay's clock; no file keeps the members.
 TEST_F(RelayOperatorTest, TheOwnerSinceIsKeptAndAnotherOwnerStartsAtNow) {
-  EXPECT_EQ(relay::KeptRelayOwnerSince(node_.relay_dir, "account:a").value(), 0);
+  EXPECT_TRUE(relay::KeptRelayOwnerSince(node_.relay_dir, "account:a").value().same_owner) << "no file";
+  EXPECT_EQ(relay::KeptRelayOwnerSince(node_.relay_dir, "account:a").value().since_ms, 0);
   EXPECT_EQ(relay::RelayOwnerSince(node_.relay_dir, "account:a", kNow).value(), 0) << "an upgrade keeps its members";
   EXPECT_EQ(relay::RelayOwnerSince(node_.relay_dir, "account:a", kNow + 5).value(), 0) << "kept";
-  EXPECT_FALSE(relay::KeptRelayOwnerSince(node_.relay_dir, "account:b").value().has_value());
+  EXPECT_FALSE(relay::KeptRelayOwnerSince(node_.relay_dir, "account:b").value().same_owner);
   EXPECT_EQ(relay::RelayOwnerSince(node_.relay_dir, "account:b", kNow + 7).value(), kNow + 7) << "a new owner";
-  EXPECT_EQ(relay::KeptRelayOwnerSince(node_.relay_dir, "account:b").value(), kNow + 7);
+  EXPECT_EQ(relay::KeptRelayOwnerSince(node_.relay_dir, "account:b").value().since_ms, kNow + 7);
   EXPECT_EQ(relay::RelayOwnerSince(node_.relay_dir, "account:a", kNow + 9).value(), kNow + 9) << "and back: new again";
 }
 
