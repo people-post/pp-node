@@ -167,6 +167,11 @@ Deploy overlays: [CONFIGURATION.md](CONFIGURATION.md#pp-node-deploy-overlays). L
 
 - **11.4.0:** each row of `/status`'s `parties` that the mesh saw says which way its links went (`links`) and what
   each side asked for (`asked`, `opened`, by purpose); `pp-node operator status` prints them under the row.
+- **11.4.0 (pp-node-plus):** the relay holds membership (NR008 amended): an invited account registers again and
+  renews with no invite, 90 days at a time within its paid time; a lapsed or revoked one needs an invite again. A new
+  owner keeps no member it didn't admit. A revoked account's `poll_inbox` and `pay-quote` answers say
+  `"membership": "revoked"`. New `pp-node-plus operator members` and `operator remove <account>`. Relays on 11.0 to
+  11.3 keep the old rule (renewals end with the invite) until they update.
 
 (v11.3.0's went into its release notes: reach from links seen, a node asking another only for what it offers, the
 helpers and listed settings, no daily client-compat read, who the node talks to. v11.0.0's went into its own: the
