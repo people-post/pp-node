@@ -73,7 +73,11 @@ reads the status server at `--status-addr` / `PP_NODE_STATUS_ADDR`, with `PP_NOD
 - `kind`: the page's line for what the node does on its own, built from the parties it opens.
 - `parties`: one row per party, `kind` (`helper`, `directory`, `router`, `payment_network`, `ledger`, `accounts`,
   `caller`, `peer`), `who`, `for`, `opened_by` (`node`, `them`, `both`), `count_today` (links and channels in the last
-  24 hours, where counted), `last_ms`, and `note` (the page's words). Each helper is a row, contacted or not; the apps
+  24 hours, where counted), `last_ms`, and `note` (the page's words). A party the mesh saw adds `links` (`by_node`,
+  `by_them`), `asked` (what this node asked of it) and `opened` (what it opened here), each by purpose (`lookup`,
+  `directory`, `reach_probe`, `punch`, `relay`, `media_relay`, or a product's protocol id) → channels: a node that
+  dials this one for a reach check every minute reads `opened: {"reach_probe": …}`. `operator status` prints them
+  under each row. Each helper is a row, contacted or not; the apps
   of the people it serves are one row, a count; callers (peers that opened links here more than once) and peers the
   node dialled are the ten most frequent, `parties_more` the rest.
 - `reach.router`: the router's port held open for the node, and whether an outsider has come in through it yet; a

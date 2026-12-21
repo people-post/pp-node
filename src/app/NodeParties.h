@@ -4,6 +4,7 @@
 #include "mesh/host/MeshParties.h"
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -29,6 +30,13 @@ struct NodeParty {
   std::optional<uint64_t> count_today;
   /** Unix ms of the last of them; 0: none, or not counted. */
   int64_t last_ms = 0;
+  /** From the mesh's log, for the parties it saw (zero and empty for the node's own rows): links this node opened and
+   * links they opened; what this node asked of them and what they opened here, each by purpose (MeshPartyPurpose:
+   * `lookup`, `directory`, `reach_probe`, `punch`, `relay`, `media_relay`, or a product's protocol id) → channels. */
+  uint32_t links_by_node = 0;
+  uint32_t links_by_them = 0;
+  std::map<std::string, uint32_t> asked;
+  std::map<std::string, uint32_t> opened;
   /** The page's line. */
   std::string note;
 };
@@ -73,7 +81,8 @@ int AddressPort(const std::string& address);
 /** `UPnP`, `NAT-PMP`, `PCP` for a mapping protocol's key; the key itself otherwise. */
 std::string MappingProtocolWords(const std::string& key);
 
-/** `/status`'s `helpers` ({source, nodes}), `listed` ({value, source}) and `parties` (rows, and `more`). */
+/** `/status`'s `helpers` ({source, nodes}), `listed` ({value, source}) and `parties` (rows, and `more`); a row the
+ * mesh saw adds `links` ({by_node, by_them}), `asked` and `opened` (purpose → channels). */
 void AddNodeParties(Object& into, const NodeOutward& outward, const NodePartiesView& view);
 
 /** The rows as the shell prints them (`pp-node operator status`), from `/status`'s JSON; empty when it has none. */
