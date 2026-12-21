@@ -267,6 +267,62 @@ void AddOwnerStatus(Object& into, const NodeOwnerStatus& status) {
   }
 }
 
+Object OwnerStatusAnswer(const NodeOwnerStatus& status, const ReachFacts& reach, const int64_t now_ms) {
+  Object answer;
+  answer.set("schema_version", int64_t{1});
+  answer.set("checked_at", now_ms);
+  answer.set("version", status.version);
+  answer.set("started_at", status.started_at_ms);
+  answer.set("update_due", !status.update_due.empty());
+  if (status.ends_at) {
+    answer.set("ends_at", *status.ends_at);
+  }
+  Object seen;
+  seen.set("answer", ReachWordsFor(reach).answer);
+  for (const auto& [key, value] : {std::pair<const char*, const std::string*>{"path", &reach.path},
+                                   {"reason", &reach.reason},
+                                   {"basis", &reach.basis},
+                                   {"mapping", &reach.mapping}}) {
+    if (!value->empty()) {
+      seen.set(key, *value);
+    }
+  }
+  if (reach.evidence_at_ms > 0 && (reach.path == "direct" || reach.path == "mapped")) {
+    seen.set("evidence_at", reach.evidence_at_ms);
+  }
+  answer.set("reach", seen);
+  Object use;
+  if (status.in_use.accounts) {
+    use.set("accounts", *status.in_use.accounts);
+  }
+  if (status.in_use.messages_held) {
+    use.set("messages_held", *status.in_use.messages_held);
+  }
+  if (status.in_use.calls_now) {
+    use.set("calls_now", *status.in_use.calls_now);
+  }
+  if (status.in_use.calls_today) {
+    use.set("calls_today", static_cast<int64_t>(*status.in_use.calls_today));
+  }
+  if (status.in_use.relayed_bytes_today) {
+    use.set("relayed_bytes_today", static_cast<int64_t>(*status.in_use.relayed_bytes_today));
+  }
+  answer.set("in_use", use);
+  if (status.store) {
+    const NodeOwnerStatus::Store& s = *status.store;
+    Object store;
+    store.set("on", s.on);
+    if (s.on) {
+      store.set("full", s.full);
+      store.set("blobs", static_cast<int64_t>(s.blobs));
+      store.set("bytes", static_cast<int64_t>(s.bytes));
+      store.set("budget_bytes", static_cast<int64_t>(s.budget_bytes));
+    }
+    answer.set("store", store);
+  }
+  return answer;
+}
+
 NodeDayCount::NodeDayCount(int64_t started_at_ms) : day_(started_at_ms / kDayMs) {}
 
 uint64_t NodeDayCount::Today(uint64_t total, int64_t now_ms) {

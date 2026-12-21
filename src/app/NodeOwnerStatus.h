@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/NodeParties.h"
+#include "app/NodeReach.h"
 #include "common/ValueJson.h"
 
 #include <cstdint>
@@ -107,6 +108,14 @@ std::vector<OwnerStatusLine> OwnerStatusLines(const NodeOwnerStatus& status, int
  * `listed`, `kind` and `parties` (AddNodeParties).
  */
 void AddOwnerStatus(Object& into, const NodeOwnerStatus& status);
+
+/**
+ * The owner's status over Amp (pp-specs contracts/relay/OWNER_STATUS.md § `owner-status`): data only, built at
+ * `now_ms`. `reach` is the mesh's verdict (ReachFactsFrom) with the owner's `answer` (ReachWordsFor); `evidence_at`
+ * only on the direct and mapped paths. A value that can't be read now is left out. Nothing of other nodes, and no
+ * sentence: `update_due` is whether one is due.
+ */
+Object OwnerStatusAnswer(const NodeOwnerStatus& status, const ReachFacts& reach, int64_t now_ms);
 
 /** Whether the relay can take payment now, and why not (empty when it can, or when it is free). */
 struct PaymentAnswer {

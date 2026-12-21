@@ -3,6 +3,7 @@
 // and renews without one (2026-12-21); the owner's revoke leaves the invitee collect-only until a newer invite.
 
 #include "node/relay/RelayRegistrations.h"
+#include "node/relay/RelayService.h"
 
 #include "common/ValueJson.h"
 #include "core/crypto/CryptoUtil.h"
@@ -22,6 +23,7 @@
 #include <chrono>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <string>
 
 #include "node/Names.h"
@@ -82,13 +84,13 @@ protected:
   void Make(const std::optional<std::string>& owner, const std::string& relay_id = "-", const int64_t owner_since = 0) {
     auto store = relay::RegistrationStore::Open(dir_.string(), [this] { return now_; });
     ASSERT_TRUE(store) << store.error().message;
+    store_ = std::shared_ptr<relay::RegistrationStore>(std::move(*store));
     registrations_ = std::make_unique<relay::RelayRegistrations>(
-        std::shared_ptr<relay::RegistrationStore>(std::move(*store)),
-        relay::RelayRegistrations::Options{.audience = kAudience,
-                                           .relay_id = relay_id == "-" ? relay_id_ : relay_id,
-                                           .owner = owner,
-                                           .owner_since_ms = owner_since,
-                                           .clock = [this] { return now_; }});
+        store_, relay::RelayRegistrations::Options{.audience = kAudience,
+                                                   .relay_id = relay_id == "-" ? relay_id_ : relay_id,
+                                                   .owner = owner,
+                                                   .owner_since_ms = owner_since,
+                                                   .clock = [this] { return now_; }});
     router_ = relay::RelayCallRouter{};
     registrations_->AddCalls(router_);
   }
@@ -173,6 +175,43 @@ protected:
   Account owner_{0x01};
   Account friend_{0x02};
   Account stranger_{0x03};
+  /** An owner call (OWNER_STATUS.md § The calls) from `by`: `owner-members` with `after`, else `owner-status`. */
+  Object OwnerCall(const Account& by, const std::optional<std::string>& after = std::nullopt) const {
+    Object body;
+    body.set("account_id", by.id);
+    if (after) {
+      body.set("after", *after);
+    }
+    const char* domain = after ? "pp-browser:relay-owner-members" : "pp-browser:relay-owner-status";
+    Envelope(body, now_, by.Sign(BuildRelayCallBytes(domain, kAudience, {}, [&](SignedBytesWriter& out) {
+      out.Utf8(by.id);
+      if (after) {
+        out.Utf8(*after);
+      }
+      out.I64(now_);
+    })));
+    return body;
+  }
+  /** `owner-members`' page after `after`, as the relay answers it (no payment: this relay takes none). */
+  Object Members(const std::string& after = "") const {
+    const auto answer = relay::OwnerMembersAnswer(*registrations_, nullptr, now_, OwnerCall(owner_, after));
+    EXPECT_EQ(answer.status, 200);
+    return answer.body;
+  }
+  /** The rows of a `Members` page, by account. */
+  static std::map<std::string, Object> Rows(const Object& page) {
+    std::map<std::string, Object> rows;
+    if (const auto list = page.getArray("members")) {
+      for (const auto& item : list->elements) {
+        if (const auto* row = std::get_if<ObjectPtr>(&item)) {
+          rows[(*row)->getString("account_id").value_or("")] = **row;
+        }
+      }
+    }
+    return rows;
+  }
+
+  std::shared_ptr<relay::RegistrationStore> store_;
   std::unique_ptr<relay::RelayRegistrations> registrations_;
   relay::RelayCallRouter router_;
 };
@@ -247,7 +286,9 @@ TEST_F(RelayRegistrationsTest, TheOwnersRevokeLeavesTheInviteeCollectOnlyUntilAN
   });
   int told_second = 0; // each service that keeps things for accounts adds its own
   registrations_->AddOnInviteRevoked([&](const std::string&, const bool) { ++told_second; });
-  EXPECT_EQ(RevokeInvite(friend_, owner_, 0).status, 403) << "only the owner revokes";
+  const auto not_the_owner = RevokeInvite(friend_, owner_, 0);
+  EXPECT_EQ(not_the_owner.status, 403) << "only the owner revokes";
+  EXPECT_EQ(not_the_owner.code, "owner_only");
   const auto answer = RevokeInvite(owner_, friend_, 0);
   ASSERT_EQ(answer.status, 200) << answer.body.getString("error").value_or("");
   EXPECT_EQ(revoked, friend_.id);
@@ -443,4 +484,94 @@ TEST(RelayOwnerTest, TheOwnerEntryReadsBack) {
   certificate.body.ext = WithRelayOwner({}, "account:abc").value();
   EXPECT_EQ(RelayCertificateOwner(certificate), "account:abc");
   EXPECT_FALSE(RelayCertificateOwner(core::RelayCertificate{}).has_value());
+}
+
+// OWNER_STATUS.md § The calls: only the relay's owner reads it; another caller is `owner_only` before its key is looked
+// up, and the owner's call is checked as every signed call is.
+TEST_F(RelayRegistrationsTest, OnlyTheOwnerReadsItsRelay) {
+  ASSERT_EQ(Register(owner_).status, 200);
+  ASSERT_EQ(Register(friend_, Invite(friend_, kNow)).status, 200);
+  EXPECT_TRUE(registrations_->CheckOwnerCall("owner-status", OwnerCall(owner_)).ok());
+  EXPECT_TRUE(registrations_->CheckOwnerCall("owner-members", OwnerCall(owner_, "")).ok());
+
+  const auto member = registrations_->CheckOwnerCall("owner-status", OwnerCall(friend_)).refusal;
+  EXPECT_EQ(member.status, 403);
+  EXPECT_EQ(member.code, "owner_only");
+  EXPECT_EQ(registrations_->CheckOwnerCall("owner-members", OwnerCall(stranger_, "")).refusal.code, "owner_only")
+      << "registered or not";
+
+  Object forged = OwnerCall(owner_);
+  forged.set("signature", OwnerCall(friend_).getString("signature").value_or(""));
+  EXPECT_EQ(registrations_->CheckOwnerCall("owner-status", forged).refusal.status, 401) << "the owner's call, forged";
+  Object moved = OwnerCall(owner_, "");
+  moved.set("after", friend_.id);
+  EXPECT_EQ(registrations_->CheckOwnerCall("owner-members", moved).refusal.status, 401) << "`after` is signed";
+  Object no_after = OwnerCall(owner_, "");
+  no_after.erase("after");
+  EXPECT_EQ(registrations_->CheckOwnerCall("owner-members", no_after).refusal.status, 400);
+
+  Make(std::nullopt);
+  EXPECT_EQ(registrations_->CheckOwnerCall("owner-status", OwnerCall(owner_)).refusal.code, "owner_only")
+      << "a relay naming no owner";
+}
+
+// OWNER_STATUS.md § `owner-members`: each registration that holds, with its standing: the owner, a member, one the
+// owner removed, one admitted before the owner owned the relay (removed wins); none past its end.
+TEST_F(RelayRegistrationsTest, TheOwnerReadsEachRegistrationsStanding) {
+  ASSERT_EQ(Register(owner_).status, 200);
+  ASSERT_EQ(Register(friend_, Invite(friend_, kNow)).status, 200);
+  ASSERT_EQ(Register(stranger_, Invite(stranger_, kNow)).status, 200);
+  ASSERT_EQ(RevokeInvite(owner_, stranger_, 0).status, 200);
+
+  Object page = Members();
+  EXPECT_EQ(page.getIf<int64_t>("schema_version").value_or(0), 1);
+  EXPECT_EQ(page.getIf<int64_t>("checked_at").value_or(0), now_);
+  EXPECT_FALSE(page.getString("next_after").has_value()) << "the last page";
+  auto rows = Rows(page);
+  ASSERT_EQ(rows.size(), 3u);
+  EXPECT_EQ(rows[owner_.id].getString("standing").value_or(""), "owner");
+  EXPECT_FALSE(rows[owner_.id].getString("revoked_why").has_value());
+  EXPECT_EQ(rows[friend_.id].getString("standing").value_or(""), "member");
+  EXPECT_EQ(rows[friend_.id].getIf<int64_t>("registered_at").value_or(0), kNow);
+  EXPECT_EQ(rows[friend_.id].getIf<int64_t>("expires_at").value_or(0), registrations_->Find(friend_.id)->expires_at_ms);
+  EXPECT_EQ(rows[friend_.id].getObject("payment"), nullptr) << "a relay taking no payment";
+  EXPECT_EQ(rows[stranger_.id].getString("standing").value_or(""), "revoked");
+  EXPECT_EQ(rows[stranger_.id].getString("revoked_why").value_or(""), "removed");
+
+  now_ = kNow + kDay;
+  Make(owner_.id, "-", now_); // owned since now
+  rows = Rows(Members());
+  ASSERT_EQ(rows.size(), 3u);
+  EXPECT_EQ(rows[owner_.id].getString("standing").value_or(""), "owner");
+  EXPECT_EQ(rows[friend_.id].getString("standing").value_or(""), "revoked");
+  EXPECT_EQ(rows[friend_.id].getString("revoked_why").value_or(""), "previous_owner");
+  EXPECT_EQ(rows[stranger_.id].getString("revoked_why").value_or(""), "removed") << "removed wins";
+
+  now_ = registrations_->Find(friend_.id)->expires_at_ms;
+  EXPECT_EQ(Rows(Members()).count(friend_.id), 0u) << "past its end";
+}
+
+// OWNER_STATUS.md § `owner-members`: at most 100 rows to a page, in account order; `next_after` while more follow.
+TEST_F(RelayRegistrationsTest, TheOwnerReadsMembersAHundredAtATime) {
+  for (size_t i = 0; i < relay::kOwnerMembersPage + 5; ++i) {
+    relay::Registration r;
+    r.account_id = "account:m" + std::to_string(1000 + i);
+    r.registration_id = "reg-" + std::to_string(i);
+    r.public_key = "p";
+    r.kem_public_key = "k";
+    r.registered_at_ms = now_;
+    r.expires_at_ms = now_ + kDay;
+    ASSERT_TRUE(store_->PutRegistration(r));
+  }
+  const Object first = Members();
+  const auto* rows = first.getArray("members");
+  ASSERT_NE(rows, nullptr);
+  ASSERT_EQ(rows->elements.size(), relay::kOwnerMembersPage);
+  const std::string next = first.getString("next_after").value_or("");
+  EXPECT_EQ(next, "account:m" + std::to_string(1000 + relay::kOwnerMembersPage - 1));
+  const Object second = Members(next);
+  ASSERT_NE(second.getArray("members"), nullptr);
+  ASSERT_EQ(second.getArray("members")->elements.size(), 5u);
+  EXPECT_FALSE(second.getString("next_after").has_value());
+  EXPECT_EQ(Rows(second).begin()->first, "account:m" + std::to_string(1000 + relay::kOwnerMembersPage));
 }

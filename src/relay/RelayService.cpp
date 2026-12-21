@@ -5,10 +5,12 @@
 #include "relay/RelayOperator.h"
 
 #include "common/Utilities.h"
+#include "common/ValueJson.h"
 
 #include <filesystem>
 #include <chrono>
 #include <utility>
+#include <vector>
 
 namespace pp::node::relay {
 using namespace ::pp::core;
@@ -23,6 +25,45 @@ std::vector<std::string> MeshAddressHints(const mesh::MeshHost& mesh) {
 }
 
 } // namespace
+
+RelayAnswer OwnerMembersAnswer(const RelayRegistrations& registrations, const RelayPayments* payments,
+                               const int64_t now_ms, const Object& body) {
+  const std::string after = body.getString("after").value_or("");
+  auto page = registrations.Members(after, kOwnerMembersPage + 1);
+  if (!page) {
+    return RelayError(500, page.error().message);
+  }
+  const bool more = page->size() > kOwnerMembersPage;
+  if (more) {
+    page->resize(kOwnerMembersPage);
+  }
+  std::vector<Value> rows;
+  rows.reserve(page->size());
+  for (const RelayRegistrations::Member& member : *page) {
+    Object row;
+    row.set("account_id", member.registration.account_id);
+    row.set("standing", member.standing);
+    if (!member.revoked_why.empty()) {
+      row.set("revoked_why", member.revoked_why);
+    }
+    row.set("registered_at", member.registration.registered_at_ms);
+    row.set("expires_at", member.registration.expires_at_ms);
+    if (payments && member.standing != "owner") {
+      if (auto payment = payments->StatusOf(member.registration.account_id)) {
+        row.set("payment", std::move(*payment));
+      }
+    }
+    rows.push_back(ObjectValue(std::move(row)));
+  }
+  RelayAnswer answer;
+  answer.body.set("schema_version", int64_t{1});
+  answer.body.set("checked_at", now_ms);
+  answer.body.set("members", ArrayValue(std::move(rows)));
+  if (more && !page->empty()) {
+    answer.body.set("next_after", page->back().registration.account_id);
+  }
+  return answer;
+}
 
 RelayService::~RelayService() {
   Stop();
@@ -107,7 +148,7 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
     registration_options.sign = std::move(*sign);
   }
   registration_store_ = std::shared_ptr<RegistrationStore>(std::move(*store));
-  registrations_ = std::make_unique<RelayRegistrations>(registration_store_, std::move(registration_options));
+  registrations_ = std::make_shared<RelayRegistrations>(registration_store_, std::move(registration_options));
   // Upkeep: challenges, registrations and receipt revokes past their time go every few minutes, not only at the next
   // start.
   upkeep_.Start(std::chrono::minutes(10), [store = registration_store_]() { (void)store->Expire(); });
@@ -150,7 +191,7 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
                              .limits = limits_,
                              .clock = options.clock});
     offers_->AddCalls(calls_);
-    payments_ = std::make_unique<RelayPayments>(
+    payments_ = std::make_shared<RelayPayments>(
         payment_store_, payment_watcher_,
         RelayPayments::Options{
             .audience = audience_,
@@ -191,10 +232,26 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
           }
         });
   }
+  // The owner reads who is registered (pp-specs OWNER_STATUS.md § `owner-members`).
+  AddOwnerCall("owner-members",
+               [registrations = registrations_, payments = payments_, clock = options.clock](const Object& body) {
+                 return OwnerMembersAnswer(*registrations, payments.get(), clock ? clock() : util::NowUnixMs(), body);
+               });
   mesh_ = &mesh;
   options_ = std::move(options);
   started_ = true;
   return {};
+}
+
+void RelayService::AddOwnerCall(std::string op, std::function<RelayAnswer(const Object& body)> answer) {
+  calls_.Add(op,
+             [op, answer = std::move(answer), registrations = registrations_](const std::string&, const Object& body) {
+               const auto check = registrations->CheckOwnerCall(op, body);
+               if (!check.ok()) {
+                 return check.refusal;
+               }
+               return answer(body);
+             });
 }
 
 Roe<void> RelayService::Serve() {

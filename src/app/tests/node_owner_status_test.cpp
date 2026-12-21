@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <optional>
 #include <string>
 
 namespace pp::core {}
@@ -182,3 +183,74 @@ TEST(NodeOwnerStatusTest, TheStoreLineAndTheEndNotice) {
 }
 
 } // namespace
+
+// pp-specs OWNER_STATUS.md § `owner-status`: data only, what can't be read left out; `update_due` a bool; the reach
+// with `evidence_at` only on the direct and mapped paths; nothing of the store but `on` while it is off.
+TEST(NodeOwnerStatusTest, TheAnswerOverAmpIsDataOnly) {
+  NodeOwnerStatus status = Running();
+  pp::node::ReachFacts reach;
+  reach.path = "relayed";
+  reach.reason = "no_router_protocol";
+  reach.basis = "probed";
+  reach.evidence_at_ms = kDay;
+  reach.address = "203.0.113.7:4001";
+  Object answer = pp::node::OwnerStatusAnswer(status, reach, kDay + 10 * kHourMs);
+  EXPECT_EQ(answer.getIf<int64_t>("schema_version").value_or(0), 1);
+  EXPECT_EQ(answer.getIf<int64_t>("checked_at").value_or(0), kDay + 10 * kHourMs);
+  EXPECT_EQ(answer.getString("version").value_or(""), "11.1.0");
+  EXPECT_EQ(answer.getIf<int64_t>("started_at").value_or(0), kDay + 9 * kHourMs);
+  EXPECT_EQ(answer.getIf<bool>("update_due"), std::optional<bool>(false));
+  EXPECT_FALSE(answer.contains("ends_at"));
+  EXPECT_FALSE(answer.contains("store")) << "a node without the store";
+  const Object* seen = answer.getObject("reach");
+  ASSERT_TRUE(seen);
+  EXPECT_EQ(seen->getString("answer").value_or(""), "public_node");
+  EXPECT_EQ(seen->getString("path").value_or(""), "relayed");
+  EXPECT_EQ(seen->getString("reason").value_or(""), "no_router_protocol");
+  EXPECT_EQ(seen->getString("basis").value_or(""), "probed");
+  EXPECT_FALSE(seen->contains("evidence_at")) << "only on the direct and mapped paths";
+  EXPECT_FALSE(seen->contains("mapping"));
+  EXPECT_FALSE(seen->contains("address")) << "no addresses";
+  const Object* use = answer.getObject("in_use");
+  ASSERT_TRUE(use);
+  EXPECT_FALSE(use->contains("accounts")) << "left out while it can't be read";
+
+  status.update_due = "the relay it registers at takes pp-node 12.0.0 or newer.";
+  status.in_use.accounts = 3;
+  status.in_use.calls_today = 2;
+  status.ends_at = kDay + 30 * kDayMs;
+  status.store = NodeOwnerStatus::Store{};
+  status.store->on = false;
+  reach.path = "mapped";
+  reach.reason.clear();
+  reach.mapping = "upnp";
+  answer = pp::node::OwnerStatusAnswer(status, reach, kDay + 10 * kHourMs);
+  EXPECT_EQ(answer.getIf<bool>("update_due"), std::optional<bool>(true)) << "whether, not the sentence";
+  EXPECT_EQ(answer.getIf<int64_t>("ends_at").value_or(0), kDay + 30 * kDayMs);
+  seen = answer.getObject("reach");
+  ASSERT_TRUE(seen);
+  EXPECT_EQ(seen->getString("answer").value_or(""), "direct");
+  EXPECT_EQ(seen->getString("mapping").value_or(""), "upnp");
+  EXPECT_EQ(seen->getIf<int64_t>("evidence_at").value_or(0), kDay);
+  EXPECT_FALSE(seen->contains("reason"));
+  use = answer.getObject("in_use");
+  ASSERT_TRUE(use);
+  EXPECT_EQ(use->getIf<int64_t>("accounts").value_or(0), 3);
+  EXPECT_EQ(use->getIf<int64_t>("calls_today").value_or(0), 2);
+  EXPECT_FALSE(use->contains("messages_held"));
+  const Object* store = answer.getObject("store");
+  ASSERT_TRUE(store);
+  EXPECT_EQ(store->getIf<bool>("on"), std::optional<bool>(false));
+  EXPECT_FALSE(store->contains("blobs")) << "off: only `on`";
+
+  status.store = NodeOwnerStatus::Store{};
+  status.store->blobs = 3;
+  status.store->bytes = 400;
+  status.store->budget_bytes = 2000;
+  store = (answer = pp::node::OwnerStatusAnswer(status, reach, kDay)).getObject("store");
+  ASSERT_TRUE(store);
+  EXPECT_EQ(store->getIf<bool>("full"), std::optional<bool>(false));
+  EXPECT_EQ(store->getIf<int64_t>("blobs").value_or(0), 3);
+  EXPECT_EQ(store->getIf<int64_t>("bytes").value_or(0), 400);
+  EXPECT_EQ(store->getIf<int64_t>("budget_bytes").value_or(0), 2000);
+}

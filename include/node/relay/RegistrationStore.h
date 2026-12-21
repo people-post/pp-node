@@ -107,6 +107,9 @@ public:
   Roe<int64_t> CountRegistrations();
   /** Every registration kept (those past their end too, until the upkeep removes them), by account. */
   Roe<std::vector<Registration>> ListRegistrations();
+  /** The registrations that hold (their end not passed), by account, after `after` (empty: from the first), at most
+   * `limit`. */
+  Roe<std::vector<Registration>> ListHeldRegistrations(const std::string& after, size_t limit);
   /**
    * Keeps `revoke` when it is the highest `revoked_at` held for its provider and account (else changes nothing): true
    * when it was kept.

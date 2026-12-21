@@ -43,6 +43,7 @@ int StatusOf(const std::string_view code) {
       {"receipt_expired", 401},
       {"invalid_receipt", 401},
       {"receipt_revoked", 403},
+      {"owner_only", 403},
       {"invalid_revoke", 400},
       // The registrar cannot sign for its provider now (Hongwei, 2026-12-01): temporary, as relay_identity_unavailable.
       {"registrar_unavailable", 503},

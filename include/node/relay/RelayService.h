@@ -33,6 +33,18 @@ using namespace ::pp::core;
 
 class RelayClaim;
 
+/** `owner-members`' page size (pp-specs contracts/relay/OWNER_STATUS.md). */
+inline constexpr size_t kOwnerMembersPage = 100;
+
+/**
+ * `owner-members`' answer (OWNER_STATUS.md § `owner-members`), checked at `now_ms`: the registrations held whose end has
+ * not passed, in account order after `body`'s `after`, at most kOwnerMembersPage with `next_after` when more follow;
+ * each with its standing, and with `payment` (pay-quote's status) when `payments` is given (a relay that takes
+ * payment) and the row is not the owner's.
+ */
+RelayAnswer OwnerMembersAnswer(const RelayRegistrations& registrations, const RelayPayments* payments, int64_t now_ms,
+                               const Object& body);
+
 /**
  * The relay role: with it on, this pp-node-plus is a relay, a serving endpoint of its owner that accounts register
  * with (pp-specs contracts/relay § Names). It serves the relay protocol over Amp (`/pp/rpc/relay/1.0.0`) and proves
@@ -81,6 +93,11 @@ public:
   Roe<void> Start(mesh::MeshHost& mesh, Options options);
   /** The calls this relay will serve: each service adds its own between Start and Serve. */
   RelayCallRouter& Calls() { return calls_; }
+  /**
+   * Adds `op`, a call only the owner makes (pp-specs OWNER_STATUS.md): `owner_only` for any other caller, else the
+   * signed call checked (RelayRegistrations::CheckOwnerCall) and `answer` given its body. Between Start and Serve.
+   */
+  void AddOwnerCall(std::string op, std::function<RelayAnswer(const Object& body)> answer);
   /**
    * Serves the endpoint on Amp's port for the relay protocol (the mesh's guest view: it only answers, so no reach) and
    * advertises the protocol while it serves, beside any other service's (MeshHost::AdvertiseProtocols; nothing when
@@ -175,13 +192,14 @@ private:
   std::shared_ptr<RelayClaim> claim_;
   std::optional<std::string> owner_;
   std::string audience_;
-  std::unique_ptr<RelayRegistrations> registrations_;
+  // Shared: a call still running after Stop holds what it uses (RelayEndpoint).
+  std::shared_ptr<RelayRegistrations> registrations_;
   std::shared_ptr<RegistrationStore> registration_store_;
   std::shared_ptr<PaymentStore> payment_store_;
   std::shared_ptr<RelayLimitsNow> limits_;
   std::unique_ptr<RelayOffers> offers_;
   std::shared_ptr<PaymentWatcher> payment_watcher_;
-  std::unique_ptr<RelayPayments> payments_;
+  std::shared_ptr<RelayPayments> payments_;
   Periodic upkeep_;
   ScopedMetricsCollector metrics_;
   ScopedMetricsCollector payment_metrics_;
