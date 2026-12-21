@@ -71,6 +71,13 @@ Built on pp-cpp-mesh v14.6.0 (lib-v3.12.0's pins), one pull request; the steps b
 - *Done:* `src/app/NodeOwnerStatus.h` (the words and the keys; `OwnerStatusSource` in `main.cpp` reads the services
   and the mesh off the io lane, as `/metrics` does); `RelayService::CountRegistrations` and `Payment`; the page
   shows it while the node runs; `/status` carries the same keys (docs/BUILD.md).
+- **Over Amp** (pp-specs contracts/relay/OWNER_STATUS.md, FL016): the owner's app reads the same status from the
+  relay with the signed, owner-only `owner-status` (data, no sentences: `update_due` is whether one is due, the reach
+  is HN008's answer and the mesh's path), and its registrations with `owner-members` (100 to a page: standing,
+  `revoked_why`, dates, and on a priced relay each member's payment status; no nicknames, addresses or traffic).
+  Any other caller is `owner_only` (403), as are `invite-revoke`, `offer-set` and `end-set` from anyone but the owner.
+  *Done:* `OwnerStatusAnswer` (NodeOwnerStatus.h), `RelayService::AddOwnerCall` and `OwnerMembersAnswer`; the call
+  reads the services with a bounded wait, so a claim's restart leaves their part out rather than holding a worker.
 
 **hn5, step by step** (built, one pull request):
 
