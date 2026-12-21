@@ -13,6 +13,7 @@
 #include "core/error/AppError.h"
 #include "core/people/AccountCard.h"
 #include "core/people/RelayGrantSigner.h"
+#include "core/net/certificate/NodeRelayRecords.h"
 
 #include <algorithm>
 #include <charconv>
@@ -297,7 +298,7 @@ struct MailboxCalls::State : std::enable_shared_from_this<MailboxCalls::State> {
    */
   void SetMembership(relay::RelayAnswer& answer, const std::string& account_id) const {
     if (deps.registrations.Revoked(account_id)) {
-      answer.body.set("membership", "revoked");
+      ::pp::core::SetRelayMembership(answer.body, ::pp::core::RelayMembership::kRevoked);
     }
   }
 

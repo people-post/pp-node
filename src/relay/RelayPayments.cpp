@@ -4,6 +4,7 @@
 
 #include "common/Utilities.h"
 #include "core/net/RelayPayment.h"
+#include "core/net/certificate/NodeRelayRecords.h"
 
 #include <sodium.h>
 
@@ -71,7 +72,7 @@ struct RelayPayments::State {
     RelayAnswer answer = Quote(check.call->account_id, body, now);
     // The owner revoked the account here (NR008): what it pays can't renew it, so the answer says so.
     if (answer.status == 200 && options.revoked && options.revoked(check.call->account_id)) {
-      answer.body.set("membership", "revoked");
+      ::pp::core::SetRelayMembership(answer.body, ::pp::core::RelayMembership::kRevoked);
     }
     return answer;
   }
