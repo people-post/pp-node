@@ -2,6 +2,7 @@
 #include "app/NodeReach.h"
 
 #include "common/ValueJson.h"
+#include "mesh/reachability/dial_back/DialBackTypes.h"
 
 #include <gtest/gtest.h>
 
@@ -149,6 +150,31 @@ TEST(NodePartiesTest, TheStatusSaysWhereEachSettingCameFrom) {
   EXPECT_NE(json.find(R"("kind":"directory")"), std::string::npos) << json;
   const std::string text = NodePartiesText(status);
   EXPECT_NE(text.find("directory at directory.example.org: lists this node"), std::string::npos) << text;
+}
+
+// A row the mesh saw says which way the links went and what each side asked for (a seed dialling for a reach check
+// reads `opened: {reach_probe: …}`), in /status and in the shell.
+TEST(NodePartiesTest, ARowSaysWhoAskedForWhat) {
+  NodePartiesInput in;
+  in.outward = Outward(false, NodeOutward::HelpersFrom::None, {});
+  mesh::MeshParty seed = Party("seed", "203.0.113.20:443", 0, 14);
+  seed.opened[mesh::kDialBackProtocolId] = 7;
+  seed.asked["lookup"] = 1;
+  in.mesh = {seed};
+  const NodePartiesView view = NodePartiesFor(in);
+  ASSERT_EQ(view.parties.size(), 1u);
+  EXPECT_EQ(view.parties[0].links_by_them, 14u);
+  EXPECT_EQ(view.parties[0].asked.at("lookup"), 1u);
+  Object status;
+  AddNodeParties(status, in.outward, view);
+  const std::string json = DumpJson(status);
+  EXPECT_NE(json.find(R"("links":{"by_node":0,"by_them":14})"), std::string::npos) << json;
+  EXPECT_NE(json.find(R"("asked":{"lookup":1})"), std::string::npos) << json;
+  EXPECT_NE(json.find(R"("opened":{"reach_probe":7})"), std::string::npos) << json;
+  const std::string text = NodePartiesText(status);
+  EXPECT_NE(text.find("links opened by this node 0, by them 14; this node asked: lookup 1; they opened: reach_probe 7"),
+            std::string::npos)
+      << text;
 }
 
 TEST(NodePartiesTest, PortsFromEachAddressForm) {

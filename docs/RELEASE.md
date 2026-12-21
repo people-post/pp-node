@@ -165,7 +165,8 @@ Deploy overlays: [CONFIGURATION.md](CONFIGURATION.md#pp-node-deploy-overlays). L
 
 ### Notes owed to the next release
 
-None yet.
+- **11.4.0:** each row of `/status`'s `parties` that the mesh saw says which way its links went (`links`) and what
+  each side asked for (`asked`, `opened`, by purpose); `pp-node operator status` prints them under the row.
 
 (v11.3.0's went into its release notes: reach from links seen, a node asking another only for what it offers, the
 helpers and listed settings, no daily client-compat read, who the node talks to. v11.0.0's went into its own: the

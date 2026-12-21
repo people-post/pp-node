@@ -127,6 +127,18 @@ bool IsLedgerPeer(const mesh::MeshParty& party) {
   return false;
 }
 
+/** Adds what the mesh saw of `party` to `row`: links each way, and channels each way by purpose. */
+void AddSeen(NodeParty& row, const mesh::MeshParty& party) {
+  row.links_by_node += party.links_opened_by_us;
+  row.links_by_them += party.links_opened_by_them;
+  for (const auto& [purpose, count] : party.asked) {
+    row.asked[purpose] += count;
+  }
+  for (const auto& [protocol, count] : party.opened) {
+    row.opened[mesh::MeshPartyPurpose(protocol)] += count;
+  }
+}
+
 /** "the payment network a and the ledger network": the parties the node opens on its own besides its helpers. */
 std::vector<std::string> OwnContacts(const std::vector<NodeParty>& parties) {
   std::vector<std::string> out;
@@ -179,6 +191,39 @@ std::string KindLine(const NodeOutward& outward, const std::vector<NodeParty>& p
       "serve; and a second check on its reach from outside. It is not secret: " +
       not_secret;
   return line;
+}
+
+/** "reach_probe 7, lookup 2" for a purpose → channels object; empty when none. */
+std::string ByPurpose(const Object* counts) {
+  std::string out;
+  if (counts == nullptr) {
+    return out;
+  }
+  for (const auto& [purpose, value] : counts->entries()) {
+    const int64_t* count = std::get_if<int64_t>(&value);
+    out += (out.empty() ? "" : ", ") + purpose + " " + (count != nullptr ? std::to_string(*count) : std::string("?"));
+  }
+  return out;
+}
+
+/** The line under a row in the shell: the links each way, what this node asked, what they opened here. */
+std::string PartyDetail(const Object& row) {
+  std::vector<std::string> parts;
+  if (const Object* links = row.getObject("links")) {
+    parts.push_back("links opened by this node " + std::to_string(links->getIf<int64_t>("by_node").value_or(0)) +
+                    ", by them " + std::to_string(links->getIf<int64_t>("by_them").value_or(0)));
+  }
+  if (const std::string asked = ByPurpose(row.getObject("asked")); !asked.empty()) {
+    parts.push_back("this node asked: " + asked);
+  }
+  if (const std::string opened = ByPurpose(row.getObject("opened")); !opened.empty()) {
+    parts.push_back("they opened: " + opened);
+  }
+  std::string out;
+  for (const std::string& part : parts) {
+    out += (out.empty() ? "    " : "; ") + part;
+  }
+  return out.empty() ? out : out + "\n";
 }
 
 } // namespace
@@ -253,6 +298,7 @@ NodePartiesView NodePartiesFor(const NodePartiesInput& in) {
       note += "not contacted in the last 24 hours";
     } else {
       row.opened_by = OpenedBy(seen->links_opened_by_us, seen->links_opened_by_them);
+      AddSeen(row, *seen);
       row.count_today = seen->count;
       row.last_ms = seen->last_at_ms;
       const std::vector<std::string> purposes = Purposes(*seen);
@@ -305,6 +351,8 @@ NodePartiesView NodePartiesFor(const NodePartiesInput& in) {
   uint32_t apps = 0;
   uint64_t apps_count = 0;
   int64_t apps_last = 0;
+  NodeParty ledger_seen;
+  NodeParty apps_seen;
   std::vector<const mesh::MeshParty*> others;
   for (const mesh::MeshParty& party : in.mesh) {
     if (std::find(helper_ids.begin(), helper_ids.end(), party.peer_id) != helper_ids.end()) {
@@ -316,16 +364,18 @@ NodePartiesView NodePartiesFor(const NodePartiesInput& in) {
       ledger_by_us += party.links_opened_by_us;
       ledger_by_them += party.links_opened_by_them;
       ledger_last = std::max(ledger_last, party.last_at_ms);
+      AddSeen(ledger_seen, party);
     } else if (UsesAService(party)) {
       ++apps;
       apps_count += party.count;
       apps_last = std::max(apps_last, party.last_at_ms);
+      AddSeen(apps_seen, party);
     } else {
       others.push_back(&party);
     }
   }
   if (ledger_peers > 0) {
-    NodeParty row;
+    NodeParty row = std::move(ledger_seen);
     row.kind = "ledger";
     row.who = "ledger network";
     row.for_what = "the ledger role";
@@ -336,7 +386,7 @@ NodePartiesView NodePartiesFor(const NodePartiesInput& in) {
     view.parties.push_back(std::move(row));
   }
   if (apps > 0 || in.accounts.value_or(0) > 0) {
-    NodeParty row;
+    NodeParty row = std::move(apps_seen);
     row.kind = "accounts";
     row.who = in.accounts ? std::to_string(*in.accounts) + (*in.accounts == 1 ? " account's apps" : " accounts' apps")
                           : std::to_string(apps) + (apps == 1 ? " app" : " apps");
@@ -362,6 +412,7 @@ NodePartiesView NodePartiesFor(const NodePartiesInput& in) {
     const std::vector<std::string> purposes = Purposes(*party);
     row.for_what = purposes.empty() ? std::string("nothing this node offers") : JoinWords(purposes);
     row.opened_by = OpenedBy(party->links_opened_by_us, party->links_opened_by_them);
+    AddSeen(row, *party);
     row.count_today = party->count;
     row.last_ms = party->last_at_ms;
     row.note = them ? "node " + row.who + ": contacted this node " + Times(party->count) +
@@ -399,6 +450,23 @@ void AddNodeParties(Object& into, const NodeOutward& outward, const NodePartiesV
     if (party.last_ms > 0) {
       row.set("last_ms", party.last_ms);
     }
+    if (party.links_by_node > 0 || party.links_by_them > 0) {
+      Object links;
+      links.set("by_node", static_cast<int64_t>(party.links_by_node));
+      links.set("by_them", static_cast<int64_t>(party.links_by_them));
+      row.set("links", links);
+    }
+    for (const auto& [key, counts] :
+         {std::pair<const char*, const std::map<std::string, uint32_t>*>{"asked", &party.asked},
+          {"opened", &party.opened}}) {
+      if (!counts->empty()) {
+        Object by_purpose;
+        for (const auto& [purpose, count] : *counts) {
+          by_purpose.set(purpose, static_cast<int64_t>(count));
+        }
+        row.set(key, by_purpose);
+      }
+    }
     row.set("note", party.note);
     rows.push_back(ObjectValue(row));
   }
@@ -421,6 +489,7 @@ std::string NodePartiesText(const Object& status) {
   for (const Value& value : rows->elements) {
     if (const Object* row = asObject(value)) {
       out += "  " + row->getString("note").value_or(row->getString("who").value_or("")) + "\n";
+      out += PartyDetail(*row);
     }
   }
   if (const auto more = status.getNonNegInt("parties_more"); more && *more > 0) {
