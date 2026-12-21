@@ -6,6 +6,7 @@
 
 #include "common/Utilities.h"
 #include "common/ValueJson.h"
+#include "core/net/RelayTransport.h"
 
 #include <filesystem>
 #include <chrono>
@@ -233,7 +234,7 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
         });
   }
   // The owner reads who is registered (pp-specs OWNER_STATUS.md § `owner-members`).
-  AddOwnerCall("owner-members",
+  AddOwnerCall(std::string(relay_op::kOwnerMembers),
                [registrations = registrations_, payments = payments_, clock = options.clock](const Object& body) {
                  return OwnerMembersAnswer(*registrations, payments.get(), clock ? clock() : util::NowUnixMs(), body);
                });

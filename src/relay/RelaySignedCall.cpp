@@ -169,31 +169,29 @@ const std::map<std::string, SignedCallSpec, std::less<>>& Specs() {
           return BuildRelayClaimSignBytes(audience, Text(body, "account_id"), Text(body, "public_key_b64"),
                                           Text(body, "secret"), Text(body, "certificate_b64"), *ts, ext);
         }};
-    // The owner reads its relay (OWNER_STATUS.md § The calls): account_id (the owner), [LenUtf8 after,] i64 timestamp.
-    specs["owner-status"] = SignedCallSpec{
-        .domain = kRelayOwnerStatusDomain,
-        .caller_key = "account_id",
-        .bytes = [](const Object& body, const std::string& audience, const pp::ExtArea& ext) {
-          const auto ts = Timestamp(body);
-          if (!ts || !Has(body, {"account_id"})) {
-            return core::ByteVector{};
-          }
-          return BuildRelayCallBytes(kRelayOwnerStatusDomain, audience, ext,
-                                     [&](SignedBytesWriter& out) { out.Utf8(Text(body, "account_id")).I64(*ts); });
-        }};
-    specs["owner-members"] = SignedCallSpec{
-        .domain = kRelayOwnerMembersDomain,
-        .caller_key = "account_id",
-        .bytes = [](const Object& body, const std::string& audience, const pp::ExtArea& ext) {
-          const auto ts = Timestamp(body);
-          const auto after = body.getString("after"); // empty for the first page
-          if (!ts || !after || !Has(body, {"account_id"})) {
-            return core::ByteVector{};
-          }
-          return BuildRelayCallBytes(kRelayOwnerMembersDomain, audience, ext, [&](SignedBytesWriter& out) {
-            out.Utf8(Text(body, "account_id")).Utf8(*after).I64(*ts);
-          });
-        }};
+    // The owner reads its relay (OWNER_STATUS.md § The calls): account_id (the owner), [LenUtf8 after,] i64 timestamp,
+    // core's bytes.
+    specs["owner-status"] =
+        SignedCallSpec{.domain = kRelayOwnerStatusDomain,
+                       .caller_key = "account_id",
+                       .bytes = [](const Object& body, const std::string& audience, const pp::ExtArea& ext) {
+                         const auto ts = Timestamp(body);
+                         if (!ts || !Has(body, {"account_id"})) {
+                           return core::ByteVector{};
+                         }
+                         return BuildRelayOwnerStatusSignBytes(audience, Text(body, "account_id"), *ts, ext);
+                       }};
+    specs["owner-members"] =
+        SignedCallSpec{.domain = kRelayOwnerMembersDomain,
+                       .caller_key = "account_id",
+                       .bytes = [](const Object& body, const std::string& audience, const pp::ExtArea& ext) {
+                         const auto ts = Timestamp(body);
+                         const auto after = body.getString("after"); // empty for the first page
+                         if (!ts || !after || !Has(body, {"account_id"})) {
+                           return core::ByteVector{};
+                         }
+                         return BuildRelayOwnerMembersSignBytes(audience, Text(body, "account_id"), *after, *ts, ext);
+                       }};
     // A quote or the status (PAYMENT.md § The quote call): the body's own typed key names the account, as at
     // registration (no KEM key); u64 periods, i64 timestamp.
     specs["pay-quote"] =

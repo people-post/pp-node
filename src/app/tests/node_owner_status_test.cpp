@@ -1,6 +1,7 @@
 #include "app/NodeOwnerStatus.h"
 
 #include "common/ValueJson.h"
+#include "core/net/RelayOwner.h"
 
 #include <gtest/gtest.h>
 
@@ -253,4 +254,24 @@ TEST(NodeOwnerStatusTest, TheAnswerOverAmpIsDataOnly) {
   EXPECT_EQ(store->getIf<int64_t>("blobs").value_or(0), 3);
   EXPECT_EQ(store->getIf<int64_t>("bytes").value_or(0), 400);
   EXPECT_EQ(store->getIf<int64_t>("budget_bytes").value_or(0), 2000);
+
+  // The app reads it with core's reader (pp-cpp-core RelayOwner.h): every value as written.
+  const auto read = RelayOwnerStatusFromJson(answer);
+  ASSERT_TRUE(read) << read.error().message;
+  EXPECT_EQ(read->checked_at, kDay);
+  EXPECT_EQ(read->version, std::optional<std::string>("11.1.0"));
+  EXPECT_EQ(read->update_due, std::optional<bool>(true));
+  EXPECT_EQ(read->ends_at, std::optional<int64_t>(kDay + 30 * kDayMs));
+  ASSERT_TRUE(read->reach);
+  EXPECT_EQ(read->reach->answer, RelayReachAnswer::kDirect);
+  EXPECT_EQ(read->reach->path, RelayReachPath::kMapped);
+  EXPECT_EQ(read->reach->basis, RelayReachBasis::kProbed);
+  EXPECT_EQ(read->reach->mapping, RelayReachMapping::kUpnp);
+  EXPECT_EQ(read->reach->evidence_at, std::optional<int64_t>(kDay));
+  ASSERT_TRUE(read->in_use);
+  EXPECT_EQ(read->in_use->accounts, std::optional<uint64_t>(3));
+  EXPECT_FALSE(read->in_use->messages_held);
+  ASSERT_TRUE(read->store);
+  EXPECT_EQ(read->store->bytes, std::optional<uint64_t>(400));
+  EXPECT_EQ(RelayOwnerStatusToJson(*read), answer) << "nothing core does not know";
 }
