@@ -257,6 +257,64 @@ jobs:
           path: ${{ env.CCACHE_DIR }}
           key: ${{ runner.os }}-node-ccache-v2-${{ env.PP_RUNNER_IMAGE }}-${{ github.run_id }}
 
+  # AddressSanitizer + LeakSanitizer + UBSan over this repository's own tests (pp-specs cpp-source-layout CS027: the fuzz
+  # targets run here as tests too). The libraries it pins are built instrumented with it, never their tests. Debug: the
+  # other jobs build Release, so assertions run here.
+  sanitize:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      CCACHE_COMPRESSLEVEL: 5
+      CCACHE_MAXSIZE: 2G
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build ccache pkg-config python3
+
+      - name: Runner image
+        run: echo "PP_RUNNER_IMAGE=${ImageOS:-none}-${ImageVersion:-none}" >> "$GITHUB_ENV"
+      # Its own cache: instrumented objects never hit the Release build's.
+      - name: Restore ccache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: Linux-node-sanitize-ccache-v1-${{ env.PP_RUNNER_IMAGE }}-${{ github.run_id }}
+          restore-keys: |
+            Linux-node-sanitize-ccache-v1-${{ env.PP_RUNNER_IMAGE }}-
+            Linux-node-sanitize-ccache-v1-
+
+      - name: Configure
+        run: |
+          flags="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DPP_COMPILER_CACHE=ON \
+            -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined" \
+            -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=address,undefined"
+      - name: Build
+        run: cmake --build build -j "$(cmake -P cmake/HostCores.cmake)"
+      - name: Test
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+          UBSAN_OPTIONS: print_stacktrace=1
+        run: ctest --test-dir build -j "$(cmake -P cmake/HostCores.cmake)" --output-on-failure --no-tests=error
+
+      - name: ccache stats
+        if: always()
+        run: ccache --show-stats || true
+      - name: Save ccache (main)
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: Linux-node-sanitize-ccache-v1-${{ env.PP_RUNNER_IMAGE }}-${{ github.run_id }}
+
   # The two editions as a release builds them (projects/node-relay NR2): packaged, their images, the default binary's
   # size, an L0 smoke of each image (not pushed), and any service set an operator builds.
   # What a release builds (release.yml), on both architectures: both editions in the Debian 12 builder (projects/home-node
@@ -457,7 +515,7 @@ jobs:
   # reports no check of its own (a docs-only PR builds nothing, a scripts-only one Linux alone), so branch protection
   # asks for this one instead of each build.
   required:
-    needs: [lint, changes, build, node-editions, configure-modes, consumer]
+    needs: [lint, changes, build, sanitize, node-editions, configure-modes, consumer]
     if: always()
     runs-on: ubuntu-24.04
     steps:

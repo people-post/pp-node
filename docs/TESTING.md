@@ -9,6 +9,16 @@ and mix smokes below (force, link, discovery, NAT, mix) are the app's too, besid
 rows (`B-HARD-*`) stay listed here with the lab they share. The node lab is this repo's own: [§ The node lab](#the-node-lab); run it with `tools/lab/run.sh build/src/app/node`
 ([tools/lab/README.md](../tools/lab/README.md)). How much one node serves under load: [STRESS_LAB.md](STRESS_LAB.md).
 
+CI also runs every test here under AddressSanitizer, LeakSanitizer and UBSan (the `sanitize` job, Debug, Linux; the
+libraries pinned are built instrumented, their tests are not run). Locally, the same:
+
+```bash
+flags="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
+cmake -S . -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags" \
+  -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined" -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=address,undefined"
+cmake --build build-asan && ASAN_OPTIONS=detect_leaks=1 ctest --test-dir build-asan --output-on-failure
+```
+
 ## The node lab
 
 A tier of its own between the smokes and the app's lab ([projects/node-lab](../projects/node-lab/), NL001–NL009):
