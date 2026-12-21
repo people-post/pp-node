@@ -123,14 +123,16 @@ inline constexpr const char kRelayOwnerSinceFileName[] = "relay-owner-since.json
  * `<relay_dir>/relay-owner-since.json` and written when the owner it names is not `owner` (a claim or a certificate
  * naming another owner), as `now_ms`. With no file yet (a relay from before it, or one never owned) the owner owns it
  * since 0: its members stay. A member the relay admitted before it (Registration::registered_at_ms) was admitted under
- * another owner and needs this owner's invite to stay.
+ * another owner and needs this owner's invite to stay. A file it can't read refuses (KeptRelayOwnerSince), so the
+ * relay does not start.
  */
 Roe<int64_t> RelayOwnerSince(const std::string& relay_dir, const std::string& owner, int64_t now_ms);
 /**
  * What RelayOwnerSince keeps, read only: its time when the file names `owner`; 0 with no file; none when it names
- * another owner (the next start counts every member as admitted under the one before).
+ * another owner (the next start counts every member as admitted under the one before). A file there that is not an
+ * owner record is an error naming it, never an owner change: the operator repairs or deletes it.
  */
-std::optional<int64_t> KeptRelayOwnerSince(const std::string& relay_dir, const std::string& owner);
+Roe<std::optional<int64_t>> KeptRelayOwnerSince(const std::string& relay_dir, const std::string& owner);
 
 /**
  * Installs the certificate in `text` (a `.ppcert`, a certificate file's text, or its base64) as `<relay_dir>/relay.cert`: read as

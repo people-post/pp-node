@@ -339,7 +339,15 @@ int Members(const OperatorNode& node, std::ostream& out, std::ostream& err) {
   const int64_t now = Now(node);
   const auto owner = InstalledOwner(node);
   // Another owner's file: the next start counts every member as admitted under the owner before.
-  const std::optional<int64_t> since = owner ? KeptRelayOwnerSince(node.relay_dir, *owner) : std::nullopt;
+  std::optional<int64_t> since;
+  if (owner) {
+    auto kept = KeptRelayOwnerSince(node.relay_dir, *owner);
+    if (!kept) {
+      err << kept.error().message << "\n";
+      return 1;
+    }
+    since = *kept;
+  }
   if (!owner) {
     out << "the certificate names no owner: the relay admits no one, and no one renews\n";
   }

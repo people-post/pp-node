@@ -196,7 +196,8 @@ pp-node-plus operator remove account:…                                     # r
 `members` lists each registration: the account, its nickname, when this relay admitted it, its end, and whether it is
 the owner, a member (it registers again and renews with no invite, 90 days at a time), revoked, or admitted under
 another owner (projects/node-relay NR008: a new owner keeps no member it didn't admit; the relay records since when
-its owner owns it in `<profile dir>/relay/relay-owner-since.json`). `remove` is the owner's revoke with
+its owner owns it in `<profile dir>/relay/relay-owner-since.json`; a file there it can't read stops the start, naming
+it: repair it, or delete it to count every registration as admitted under the current owner). `remove` is the owner's revoke with
 `delete_mail` 0: the account collects the mail waiting for it, takes no new mail, and needs a new invite to register
 again. With the node stopped, no receipt revoke is issued and its kept mail and files go with their grace; the owner's
 revoke from the app deletes them at once.

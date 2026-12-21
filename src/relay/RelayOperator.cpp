@@ -360,28 +360,41 @@ std::optional<std::string> KeptRelayOwnerKey(const std::string& relay_dir, const
   return key;
 }
 
-std::optional<int64_t> KeptRelayOwnerSince(const std::string& relay_dir, const std::string& owner) {
+Roe<std::optional<int64_t>> KeptRelayOwnerSince(const std::string& relay_dir, const std::string& owner) {
   const std::string path = (fs::path(relay_dir) / kRelayOwnerSinceFileName).string();
   std::error_code ec;
   if (!fs::exists(path, ec)) {
-    return int64_t{0};
+    return std::optional<int64_t>(0);
   }
+  // A file that can't be read is not an owner change: the relay refuses to start rather than revoke every member.
+  const auto unreadable = [&path](const std::string& why) {
+    return Error(path + " " + why + ": repair it, or delete it to count every registration as admitted under the " +
+                 "current owner");
+  };
   const auto text = ReadText(path);
-  const auto file = text ? TryParseObject(*text) : std::nullopt;
-  if (file && file->getString("account_id").value_or("") == owner) {
-    return file->getIf<int64_t>("since_ms").value_or(0);
+  if (!text) {
+    return unreadable("can't be read (" + text.error().message + ")");
   }
-  return std::nullopt;
+  const auto file = TryParseObject(*text);
+  const auto account = file ? file->getString("account_id") : std::nullopt;
+  const auto since = file ? file->getIf<int64_t>("since_ms") : std::nullopt;
+  if (!account || account->empty() || !since || *since < 0) {
+    return unreadable("is not an owner record ({\"account_id\", \"since_ms\"})");
+  }
+  return *account == owner ? std::optional<int64_t>(*since) : std::nullopt;
 }
 
 Roe<int64_t> RelayOwnerSince(const std::string& relay_dir, const std::string& owner, const int64_t now_ms) {
+  auto kept = KeptRelayOwnerSince(relay_dir, owner);
+  if (!kept) {
+    return kept.error();
+  }
   const std::string path = (fs::path(relay_dir) / kRelayOwnerSinceFileName).string();
   std::error_code ec;
-  const auto kept = KeptRelayOwnerSince(relay_dir, owner);
-  if (kept && fs::exists(path, ec)) {
-    return *kept;
+  if (*kept && fs::exists(path, ec)) {
+    return **kept;
   }
-  const int64_t since = kept ? 0 : now_ms; // no file: the owner from before it keeps its members
+  const int64_t since = *kept ? 0 : now_ms; // no file: the owner from before it keeps its members
   if (auto made = EnsureRelayDir(relay_dir); !made) {
     return made.error();
   }

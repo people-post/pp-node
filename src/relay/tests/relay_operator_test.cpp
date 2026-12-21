@@ -402,13 +402,28 @@ relay::Registration Member(const std::string& account, const int64_t registered_
 
 // projects/node-relay NR008: since when the owner owns the relay, by the relay's clock; no file keeps the members.
 TEST_F(RelayOperatorTest, TheOwnerSinceIsKeptAndAnotherOwnerStartsAtNow) {
-  EXPECT_EQ(relay::KeptRelayOwnerSince(node_.relay_dir, "account:a"), 0);
+  EXPECT_EQ(relay::KeptRelayOwnerSince(node_.relay_dir, "account:a").value(), 0);
   EXPECT_EQ(relay::RelayOwnerSince(node_.relay_dir, "account:a", kNow).value(), 0) << "an upgrade keeps its members";
   EXPECT_EQ(relay::RelayOwnerSince(node_.relay_dir, "account:a", kNow + 5).value(), 0) << "kept";
-  EXPECT_FALSE(relay::KeptRelayOwnerSince(node_.relay_dir, "account:b").has_value());
+  EXPECT_FALSE(relay::KeptRelayOwnerSince(node_.relay_dir, "account:b").value().has_value());
   EXPECT_EQ(relay::RelayOwnerSince(node_.relay_dir, "account:b", kNow + 7).value(), kNow + 7) << "a new owner";
-  EXPECT_EQ(relay::KeptRelayOwnerSince(node_.relay_dir, "account:b"), kNow + 7);
+  EXPECT_EQ(relay::KeptRelayOwnerSince(node_.relay_dir, "account:b").value(), kNow + 7);
   EXPECT_EQ(relay::RelayOwnerSince(node_.relay_dir, "account:a", kNow + 9).value(), kNow + 9) << "and back: new again";
+}
+
+// A file there that can't be read is not an owner change: the relay refuses to start, and the file stays for the
+// operator to repair or delete.
+TEST_F(RelayOperatorTest, AnUnreadableOwnerSinceRefusesAndIsKept) {
+  const fs::path path = fs::path(node_.relay_dir) / relay::kRelayOwnerSinceFileName;
+  for (const std::string text :
+       {"{\"account_id\": \"account:a\", \"since", "[1, 2]", "{\"account_id\": \"account:a\"}", "{\"since_ms\": 5}"}) {
+    std::ofstream(path, std::ios::binary | std::ios::trunc) << text;
+    const auto since = relay::RelayOwnerSince(node_.relay_dir, "account:a", kNow);
+    ASSERT_FALSE(since) << text;
+    EXPECT_NE(since.error().message.find(relay::kRelayOwnerSinceFileName), std::string::npos) << since.error().message;
+    EXPECT_FALSE(relay::RelayOwnerSince(node_.relay_dir, "account:b", kNow)) << "nor read as another owner: " << text;
+    EXPECT_EQ(ReadAll(path), text) << "kept as it was";
+  }
 }
 
 TEST_F(RelayOperatorTest, MembersListsEachAccountAndRemoveRevokesOne) {
