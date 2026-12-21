@@ -80,7 +80,7 @@ protected:
     store_ = std::shared_ptr<relay::PaymentStore>(std::move(relay::PaymentStore::Open(dir_.string()).value()));
     offers_ = std::make_unique<relay::RelayOffers>(
         store_, relay::RelayOffers::Options{.relay_id = relay_id_,
-                                            .owner = owner_.id,
+                                            .owner = owner_id_,
                                             .owner_key = [this]() { return owner_key_; },
                                             .known_networks = [this]() { return known_networks_; },
                                             .check_pay_to =
@@ -129,13 +129,14 @@ protected:
   relay::RelayAnswer SetEnd(const Object& notice) { return Call("end-set", notice); }
 
   /** The owner's end notice for this relay. */
-  Object EndJson(const int64_t issued_at, const int64_t ends_at) const {
+  Object EndJson(const int64_t issued_at, const int64_t ends_at, const Account* by = nullptr) const {
+    const Account& provider = by ? *by : owner_;
     RelayEndNotice notice;
-    notice.provider = owner_.id;
+    notice.provider = provider.id;
     notice.relay_id = relay_id_;
     notice.issued_at = issued_at;
     notice.ends_at = ends_at;
-    const core::ByteVector secret = owner_.signing.secret_key;
+    const core::ByteVector secret = provider.signing.secret_key;
     auto signed_notice = SignRelayEndNotice(notice, [secret](const core::ByteVector& bytes) -> Roe<std::string> {
       return Base64Encode(SignTyped(secret, bytes).value());
     });
@@ -167,6 +168,7 @@ protected:
 
   const Account owner_{0x01};
   const Account stranger_{0x02};
+  std::optional<std::string> owner_id_ = owner_.id;
   RelayId relay_id_;
   std::optional<std::string> owner_key_ = owner_.public_key;
   std::vector<std::string> known_networks_ = {kNetwork};
@@ -225,8 +227,10 @@ TEST_F(RelayOffersTest, TheHeldOfferSentAgainIsTakenAnEarlierOneIsRefused) {
 }
 
 TEST_F(RelayOffersTest, OnlyTheOwnersOfferForThisRelayIsTaken) {
-  // Another provider, signing with its own key.
-  EXPECT_EQ(Set(OfferJson(kNow, 0, &stranger_, &stranger_)).code, "invalid_request");
+  // Another provider, signing with its own key: only the owner sets it (OWNER_STATUS.md § Refusals).
+  const auto stranger = Set(OfferJson(kNow, 0, &stranger_, &stranger_));
+  EXPECT_EQ(stranger.code, "owner_only");
+  EXPECT_EQ(stranger.status, 403);
   // The owner as provider, signed by another key.
   EXPECT_EQ(Set(OfferJson(kNow, 0, &stranger_)).code, "invalid_request");
   // The owner's offer for another relay.
@@ -234,6 +238,18 @@ TEST_F(RelayOffersTest, OnlyTheOwnersOfferForThisRelayIsTaken) {
   const RelayId other_relay = MakeOperatorSet(1, {TypedSigningPublicKey(other.public_key).value()})->Id();
   EXPECT_EQ(Set(OfferJson(kNow, 0, nullptr, nullptr, other_relay)).code, "invalid_request");
   EXPECT_TRUE(Served().empty());
+}
+
+TEST_F(RelayOffersTest, ARelayNamingNoOwnerTakesNoOfferOrEndNotice) {
+  owner_id_.reset();
+  Open();
+  EXPECT_EQ(Set(OfferJson(kNow)).code, "owner_only");
+  EXPECT_EQ(SetEnd(EndJson(kNow, kNow + kGraceMs)).code, "owner_only");
+  EXPECT_TRUE(Served().empty());
+}
+
+TEST_F(RelayOffersTest, AnotherProvidersEndNoticeIsOwnerOnly) {
+  EXPECT_EQ(SetEnd(EndJson(kNow, kNow + kGraceMs, &stranger_)).code, "owner_only");
 }
 
 TEST_F(RelayOffersTest, IssuedAtMayBeAtMostFiveMinutesAhead) {

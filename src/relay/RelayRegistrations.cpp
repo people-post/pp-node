@@ -556,14 +556,30 @@ struct RelayRegistrations::State {
     return answer;
   }
 
+  /** OWNER_STATUS.md § The calls: another caller is refused `owner_only` before its key is looked up. */
+  SignedCallCheck CheckOwnerCall(const std::string_view op, const Object& body, const CallerKey& keys) const {
+    const SignedCallSpec& spec = *RelaySignedCallSpec(op);
+    if (!options.owner || body.getString(spec.caller_key).value_or("") != *options.owner) {
+      return SignedCallCheck{.call = std::nullopt,
+                             .refusal = RelayRefusal("owner_only", options.owner ? "only this relay's owner may"
+                                                                                 : "this relay names no owner")};
+    }
+    return CheckSignedCall(spec, body, options.audience, Now(), keys);
+  }
+
+  /** Why a revoked registration is (IsRevoked): `removed` wins over `previous_owner`. */
+  std::string RevokedWhy(const Registration& registration) const {
+    if (registration.collect_only || RevokedSince(registration.account_id, registration.admitted_at_ms)) {
+      return "removed";
+    }
+    return "previous_owner";
+  }
+
   RelayAnswer InviteRevoke(const Object& body, const CallerKey& keys) const {
     const int64_t now = Now();
-    const auto check = CheckSignedCall(*RelaySignedCallSpec("invite-revoke"), body, options.audience, now, keys);
+    const auto check = CheckOwnerCall("invite-revoke", body, keys);
     if (!check.ok()) {
       return check.refusal;
-    }
-    if (!options.owner || check.call->account_id != *options.owner) {
-      return RelayError(403, "only this relay's owner revokes its invites");
     }
     const std::string invitee = Text(body, "invitee_account_id");
     if (invitee == *options.owner) {
@@ -706,6 +722,34 @@ bool RelayRegistrations::Revoked(const std::string& account_id) const {
 
 std::optional<Registration> RelayRegistrations::Find(const std::string& account_id) const {
   return state_->Holding(account_id);
+}
+
+SignedCallCheck RelayRegistrations::CheckOwnerCall(const std::string_view op, const Object& body) const {
+  return state_->CheckOwnerCall(op, body, Keys());
+}
+
+Roe<std::vector<RelayRegistrations::Member>> RelayRegistrations::Members(const std::string& after,
+                                                                         const size_t limit) const {
+  auto page = state_->store->ListHeldRegistrations(after, limit);
+  if (!page) {
+    return page.error();
+  }
+  std::vector<Member> members;
+  members.reserve(page->size());
+  for (Registration& registration : *page) {
+    Member member;
+    if (state_->options.owner && registration.account_id == *state_->options.owner) {
+      member.standing = "owner";
+    } else if (state_->IsRevoked(registration)) {
+      member.standing = "revoked";
+      member.revoked_why = state_->RevokedWhy(registration);
+    } else {
+      member.standing = "member";
+    }
+    member.registration = std::move(registration);
+    members.push_back(std::move(member));
+  }
+  return members;
 }
 
 std::optional<RelayAnswer> RelayRegistrations::CheckPayer(const std::string& account_id, const Object& body) const {

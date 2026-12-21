@@ -279,6 +279,26 @@ Roe<std::vector<Registration>> RegistrationStore::ListRegistrations() {
   return all;
 }
 
+Roe<std::vector<Registration>> RegistrationStore::ListHeldRegistrations(const std::string& after, const size_t limit) {
+  const std::lock_guard<std::mutex> lock(mu_);
+  const std::string sql = std::string("SELECT ") + kRegistrationColumns +
+                          " FROM registrations WHERE expires_at_ms > ? AND account_id > ? ORDER BY account_id LIMIT ?";
+  Stmt s(db_, sql.c_str());
+  if (!s.ok()) {
+    return DbError(db_, "cannot list registrations");
+  }
+  s.Int(1, Now()).Text(2, after).Int(3, static_cast<int64_t>(limit));
+  std::vector<Registration> page;
+  int step = SQLITE_ROW;
+  while ((step = s.Step()) == SQLITE_ROW) {
+    page.push_back(ReadRegistration(s));
+  }
+  if (step != SQLITE_DONE) {
+    return DbError(db_, "cannot list registrations");
+  }
+  return page;
+}
+
 Roe<bool> RegistrationStore::PutReceiptRevoke(const HeldReceiptRevoke& revoke) {
   const std::lock_guard<std::mutex> lock(mu_);
   Stmt s(db_,

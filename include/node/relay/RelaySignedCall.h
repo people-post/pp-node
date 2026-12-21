@@ -17,6 +17,13 @@
 namespace pp::node::relay {
 using namespace ::pp::core;
 
+/**
+ * The owner reads its relay (pp-specs contracts/relay/OWNER_STATUS.md § The calls): `owner-status` signs account_id
+ * (the owner) and i64 timestamp; `owner-members` account_id, LenUtf8 after and i64 timestamp.
+ */
+inline constexpr char kRelayOwnerStatusDomain[] = "pp-browser:relay-owner-status";
+inline constexpr char kRelayOwnerMembersDomain[] = "pp-browser:relay-owner-members";
+
 /** How far a signed call's `timestamp` may be from the relay's clock (the HTTPS relay's window). */
 inline constexpr int64_t kSignedCallWindowMs = 5 * 60 * 1000;
 
@@ -35,8 +42,8 @@ struct SignedCallSpec {
 
 /**
  * The spec of a relay call by its op name (`register`, `revoke`, `send`, `poll_inbox`, `watch`, `stream_history`,
- * `ack_inbox`, `clear_inbox`, `device_register`, `device_unregister`, `invite-revoke`, `receipt`, `claim`, `pay-quote`); null for a call this
- * relay does not check.
+ * `ack_inbox`, `clear_inbox`, `device_register`, `device_unregister`, `invite-revoke`, `receipt`, `claim`, `pay-quote`,
+ * `owner-status`, `owner-members`); null for a call this relay does not check.
  */
 const SignedCallSpec* RelaySignedCallSpec(std::string_view op);
 

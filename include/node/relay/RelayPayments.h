@@ -63,6 +63,12 @@ public:
    */
   std::function<std::optional<int64_t>(const std::string& account_id)> PaidTime() const;
 
+  /**
+   * What `pay-quote` with `periods` 0 answers `account_id`, without `schema_version` and `membership` (pp-specs
+   * OWNER_STATUS.md § `owner-members`); none while the relay is free, for its owner, or when it can't be read.
+   */
+  std::optional<Object> StatusOf(const std::string& account_id) const;
+
 private:
   struct State;
   std::shared_ptr<State> state_;

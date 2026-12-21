@@ -91,6 +91,24 @@ public:
   bool Revoked(const std::string& account_id) const;
   /** The account's registration while it holds. */
   std::optional<Registration> Find(const std::string& account_id) const;
+
+  /**
+   * A call only the owner makes (pp-specs OWNER_STATUS.md; `invite-revoke`): `owner_only` (403) when the relay names
+   * no owner or the body's caller is another account, before any key is looked up; else the signed call checked as
+   * every one is (CheckSignedCall with Keys()).
+   */
+  SignedCallCheck CheckOwnerCall(std::string_view op, const Object& body) const;
+
+  /** One registration as the owner sees it (OWNER_STATUS.md § `owner-members`). */
+  struct Member {
+    Registration registration;
+    /** `owner`, `member` or `revoked`. */
+    std::string standing;
+    /** When revoked: `removed` (the owner's revoke, or the operator's removal) or `previous_owner`; else empty. */
+    std::string revoked_why;
+  };
+  /** The registrations that hold, by account, after `after` (empty: from the first), at most `limit`. */
+  Roe<std::vector<Member>> Members(const std::string& after, size_t limit) const;
   /**
    * Whether `account_id` may ask for a quote (pp-specs PAYMENT.md § The quote call): registered here, the owner, or
    * with a usable invite in `body` (checked as at registration); else the refusal (`invite_required`, or

@@ -176,6 +176,23 @@ std::function<std::optional<int64_t>(const std::string&)> RelayPayments::PaidTim
   };
 }
 
+std::optional<Object> RelayPayments::StatusOf(const std::string& account_id) const {
+  if (account_id == state_->options.owner) {
+    return std::nullopt;
+  }
+  RelayAnswer answer = state_->Quote(account_id, Object{}, state_->Now()); // no periods: 0, the status
+  if (answer.status != 200) {
+    return std::nullopt;
+  }
+  const auto quote = core::RelayPayQuoteFromJson(answer.body);
+  if (!quote || quote->state == core::RelayPayState::kFree) {
+    return std::nullopt;
+  }
+  answer.body.erase("schema_version");
+  answer.body.erase(core::kRelayMembershipKey);
+  return std::move(answer.body);
+}
+
 void RelayPayments::AddCalls(RelayCallRouter& router) const {
   router.Add("pay-quote", [state = state_](const std::string&, const Object& body) { return state->PayQuote(body); });
 }

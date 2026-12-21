@@ -59,6 +59,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <csignal>
 #include <mutex>
 #include <cstdlib>
@@ -281,6 +282,9 @@ private:
  */
 class NodeServicesSlot {
 public:
+  /** The answer to the owner's `owner-status` call, which the relay serves from Start on; set before Start. */
+  void SetOwnerStatus(std::function<pp::node::Object()> answer) { owner_status_ = std::move(answer); }
+
   pp::node::Roe<void> Start(pp::node::NodeBootstrapResult& boot) {
     std::string started;
     auto log = pp::node::logging::getRootLogger();
@@ -384,6 +388,14 @@ public:
     }
 #endif
 #if defined(PP_NODE_HAS_RELAY)
+    // The owner reads the node's status over Amp (pp-specs OWNER_STATUS.md § `owner-status`).
+    if (relay_.Started() && owner_status_) {
+      relay_.AddOwnerCall("owner-status", [status = owner_status_](const pp::node::Object&) {
+        pp::node::relay::RelayAnswer answer;
+        answer.body = status();
+        return answer;
+      });
+    }
     // Every service has added its calls: the relay serves them now, and advertises its protocol.
     if (auto served = relay_.Serve(); !served) {
       return served;
@@ -515,6 +527,7 @@ public:
   }
 
 private:
+  std::function<pp::node::Object()> owner_status_;
 #if defined(PP_NODE_HAS_RELAY) && defined(PP_NODE_HAS_LEDGER)
   std::shared_ptr<pp::node::app::NodePaymentLedgers> payment_ledgers_;
 #endif
@@ -714,18 +727,26 @@ public:
         calls_today_(started_at_ms_),
         relayed_today_(started_at_ms_) {}
 
-  /** What the running services add; set once they run (and again when they restart). */
-  void SetServices(std::function<void(pp::node::NodeOwnerStatus&)> fill) {
+  /**
+   * What the running services add; set once they run (and again when they restart). `bounded` asks it to give up
+   * after a short wait (the services restarting) and add nothing.
+   */
+  using Fill = std::function<void(pp::node::NodeOwnerStatus&, bool bounded)>;
+  void SetServices(Fill fill) {
     const std::lock_guard<std::mutex> lock(mutex_);
     fill_ = std::move(fill);
   }
 
-  pp::node::NodeOwnerStatus Now() {
+  /**
+   * The status now. `bounded` (a relay call, on the mesh's work executor): the services' part is left out when they
+   * are busy (restarting after a claim), as OWNER_STATUS.md leaves out what can't be read now.
+   */
+  pp::node::NodeOwnerStatus Now(bool bounded = false) {
     pp::node::NodeOwnerStatus status;
     status.started_at_ms = started_at_ms_;
     status.version = pp::node::AppVersionString();
     status.update_due = notice_->Due();
-    std::function<void(pp::node::NodeOwnerStatus&)> fill;
+    Fill fill;
     {
       const std::lock_guard<std::mutex> lock(mutex_);
       if (boot_->mesh) { // the operator snapshot is read off the io lane, as the metrics read it
@@ -738,7 +759,7 @@ public:
       fill = fill_;
     }
     if (fill) { // outside the lock: it takes the services' own
-      fill(status);
+      fill(status, bounded);
     }
     AddOutward(status);
     return status;
@@ -783,7 +804,7 @@ private:
   std::mutex mutex_;
   pp::node::NodeDayCount calls_today_;
   pp::node::NodeDayCount relayed_today_;
-  std::function<void(pp::node::NodeOwnerStatus&)> fill_;
+  Fill fill_;
 };
 
 pp::node::StatusHttpSnapshot MakeSnapshot(pp::node::NodeBootstrapResult& boot) {
@@ -1276,7 +1297,16 @@ int main(int argc, char** argv) {
 
   NodeServicesSlot node_services;
   // The home page reads the claim from the services on its own thread, while this loop may restart them after a claim.
-  std::mutex services_mu;
+  std::timed_mutex services_mu;
+  node_services.SetOwnerStatus([owner_status, boot_ptr = &(*boot)]() {
+    pp::node::ReachFacts reach;
+    if (boot_ptr->mesh) {
+      if (const auto parsed = pp::node::TryParseObject(boot_ptr->mesh->ReachabilityOpsStatusJson())) {
+        reach = pp::node::ReachFactsFrom(*parsed);
+      }
+    }
+    return pp::node::OwnerStatusAnswer(owner_status->Now(/*bounded=*/true), reach, OwnerStatusSource::NowUnixMs());
+  });
   if (auto started = node_services.Start(*boot); !started) {
     root.error << "node service failed to start: " << started.error().message;
     ledger.Stop();
@@ -1285,18 +1315,23 @@ int main(int argc, char** argv) {
     ShutdownNode(*boot);
     return 1;
   }
-  owner_status->SetServices([&](pp::node::NodeOwnerStatus& status) {
-    const std::lock_guard<std::mutex> lock(services_mu);
+  owner_status->SetServices([&](pp::node::NodeOwnerStatus& status, bool bounded) {
+    std::unique_lock<std::timed_mutex> lock(services_mu, std::defer_lock);
+    if (!bounded) {
+      lock.lock();
+    } else if (!lock.try_lock_for(std::chrono::milliseconds(500))) {
+      return; // restarting: the answer goes without the services' part
+    }
     node_services.FillOwnerStatus(status);
   });
   if (first_run) {
     home_page.SetClaim(
         [&]() {
-          const std::lock_guard<std::mutex> lock(services_mu);
+          const std::lock_guard<std::timed_mutex> lock(services_mu);
           return node_services.ClaimCodes();
         },
         [&]() {
-          const std::lock_guard<std::mutex> lock(services_mu);
+          const std::lock_guard<std::timed_mutex> lock(services_mu);
           return node_services.Owner();
         });
   }
@@ -1354,7 +1389,7 @@ int main(int argc, char** argv) {
     }
     pp::node::Roe<bool> restarted = false;
     {
-      const std::lock_guard<std::mutex> lock(services_mu);
+      const std::lock_guard<std::timed_mutex> lock(services_mu);
       restarted = node_services.RestartIfClaimed(*boot);
     }
     if (!restarted) {
@@ -1430,7 +1465,7 @@ int main(int argc, char** argv) {
   }
   owner_status->SetServices({}); // the status server may still read it: not from stopped services
   {
-    const std::lock_guard<std::mutex> lock(services_mu);
+    const std::lock_guard<std::timed_mutex> lock(services_mu);
     node_services.Stop(); // before the mesh stops, like the ledger role
   }
   ledger.Stop(); // its protocols withdrawn, its thread joined — before the mesh stops

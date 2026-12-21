@@ -8,6 +8,7 @@
 
 #include "node/relay/RelayOffers.h"
 #include "node/relay/RelayRegistrations.h"
+#include "node/relay/RelayService.h"
 
 #include "common/ValueJson.h"
 #include "core/crypto/CryptoUtil.h"
@@ -529,4 +530,39 @@ TEST_F(RelayPaymentsTest, ALedgerThatCantReadAheadAdmitsNobodyEarly) {
   status = core::RelayPayQuoteFromJson(Ask(stranger_, 0, Invite(stranger_)).body).value();
   EXPECT_EQ(status.state, RelayPayState::kCredited);
   EXPECT_EQ(Register(stranger_, Invite(stranger_)).status, 200);
+}
+
+// OWNER_STATUS.md § `owner-members`: on a priced relay each member's row carries pay-quote's status (periods 0) with no
+// `schema_version` and no `membership`; the owner's row none, and a free relay none.
+TEST_F(RelayPaymentsTest, TheOwnersMembersPageCarriesEachMembersPayment) {
+  ASSERT_EQ(Register(owner_).status, 200);
+  ASSERT_EQ(Register(friend_, Invite(friend_)).status, 200);
+  EXPECT_FALSE(payments_->StatusOf(friend_.id)) << "a free relay";
+  Price(kPrice, now_);
+  PayInFull(Quote(friend_, 1));
+  ASSERT_EQ(RevokeInvite(friend_).status, 200);
+  EXPECT_FALSE(payments_->StatusOf(owner_.id)) << "the owner pays nothing";
+
+  const auto answer = relay::OwnerMembersAnswer(*registrations_, payments_.get(), now_, Object{});
+  ASSERT_EQ(answer.status, 200);
+  const Array* rows = answer.body.getArray("members");
+  ASSERT_NE(rows, nullptr);
+  ASSERT_EQ(rows->elements.size(), 2u);
+  bool saw_friend = false;
+  for (const auto& item : rows->elements) {
+    const Object& row = *std::get<ObjectPtr>(item);
+    if (row.getString("account_id").value_or("") == owner_.id) {
+      EXPECT_EQ(row.getObject("payment"), nullptr);
+      continue;
+    }
+    saw_friend = true;
+    EXPECT_EQ(row.getString("standing").value_or(""), "revoked");
+    const Object* payment = row.getObject("payment");
+    ASSERT_NE(payment, nullptr);
+    EXPECT_EQ(payment->getString("state").value_or(""), "credited");
+    EXPECT_EQ(payment->getIf<int64_t>("paid_until").value_or(0), now_ + relay::kPeriodMs);
+    EXPECT_FALSE(payment->getIf<int64_t>("schema_version").has_value());
+    EXPECT_FALSE(payment->getString(core::kRelayMembershipKey).has_value()) << "the row's standing says it";
+  }
+  EXPECT_TRUE(saw_friend);
 }
