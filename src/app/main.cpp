@@ -18,6 +18,7 @@
 #include "core/crypto/ProfileSecretsEngine.h"
 #include "core/crypto/SignedBytes.h"
 #include "core/crypto/TypedBlob.h"
+#include "core/net/RelayTransport.h"
 #include "core/product/PlatformLogDefaults.h"
 #include "core/product/DeploymentProfile.h"
 #include "common/runtime/AppRuntime.h"
@@ -390,11 +391,12 @@ public:
 #if defined(PP_NODE_HAS_RELAY)
     // The owner reads the node's status over Amp (pp-specs OWNER_STATUS.md § `owner-status`).
     if (relay_.Started() && owner_status_) {
-      relay_.AddOwnerCall("owner-status", [status = owner_status_](const pp::node::Object&) {
-        pp::node::relay::RelayAnswer answer;
-        answer.body = status();
-        return answer;
-      });
+      relay_.AddOwnerCall(std::string(pp::core::relay_op::kOwnerStatus),
+                          [status = owner_status_](const pp::node::Object&) {
+                            pp::node::relay::RelayAnswer answer;
+                            answer.body = status();
+                            return answer;
+                          });
     }
     // Every service has added its calls: the relay serves them now, and advertises its protocol.
     if (auto served = relay_.Serve(); !served) {

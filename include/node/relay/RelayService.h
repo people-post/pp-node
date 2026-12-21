@@ -10,6 +10,7 @@
 #include "node/relay/RelaySettings.h"
 #include "node/relay/RelayStanding.h"
 #include "core/net/RelayLink.h"
+#include "core/net/RelayOwner.h"
 #include "core/net/certificate/RelayCertificate.h"
 #include "mesh/host/MeshHost.h"
 #include "common/Error.h"
@@ -33,8 +34,8 @@ using namespace ::pp::core;
 
 class RelayClaim;
 
-/** `owner-members`' page size (pp-specs contracts/relay/OWNER_STATUS.md). */
-inline constexpr size_t kOwnerMembersPage = 100;
+/** `owner-members`' page size (pp-specs contracts/relay/OWNER_STATUS.md): core's. */
+inline constexpr size_t kOwnerMembersPage = core::kRelayOwnerMembersPageMax;
 
 /**
  * `owner-members`' answer (OWNER_STATUS.md § `owner-members`), checked at `now_ms`: the registrations held whose end has

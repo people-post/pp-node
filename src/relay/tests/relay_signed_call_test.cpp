@@ -5,6 +5,7 @@
 #include "node/relay/RelaySignedCall.h"
 
 #include "common/ValueJson.h"
+#include "core/crypto/CryptoUtil.h"
 
 #include <gtest/gtest.h>
 #include <sodium.h>
@@ -27,12 +28,12 @@ using namespace pp::node;
 
 namespace {
 
-Object ReadVectors() {
-  std::ifstream in(PP_RELAY_SIGN_VECTORS_PATH, std::ios::binary);
+Object ReadVectors(const char* path = PP_RELAY_SIGN_VECTORS_PATH) {
+  std::ifstream in(path, std::ios::binary);
   std::stringstream text;
   text << in.rdbuf();
   auto object = TryParseObject(text.str());
-  EXPECT_TRUE(object.has_value()) << PP_RELAY_SIGN_VECTORS_PATH;
+  EXPECT_TRUE(object.has_value()) << path;
   return object.value_or(Object{});
 }
 
@@ -150,4 +151,36 @@ TEST(RelaySignedCallTest, TheWindowAndTheCallersRegistrationAreChecked) {
   EXPECT_EQ(refused.refusal.status, 403);
   EXPECT_NE(relay::RelaySignedCallSpec("watch"), nullptr) << "watch signs a poll_inbox body";
   EXPECT_EQ(relay::RelaySignedCallSpec("profile"), nullptr);
+}
+
+// pp-specs OWNER_STATUS.md § Vector cases: the owner's two calls sign the bytes node_relay_vectors.json names.
+TEST(RelaySignedCallTest, TheOwnersCallsSignTheVectorsBytes) {
+  const Object vectors = ReadVectors(PP_NODE_RELAY_VECTORS_PATH);
+  size_t checked = 0;
+  for (const auto& [group, op] :
+       {std::pair<const char*, const char*>{"owner_status", "owner-status"}, {"owner_members", "owner-members"}}) {
+    const Object* calls = vectors.getObject(group);
+    ASSERT_NE(calls, nullptr) << group;
+    const relay::SignedCallSpec* spec = relay::RelaySignedCallSpec(op);
+    ASSERT_NE(spec, nullptr) << op;
+    EXPECT_EQ(spec->domain, calls->getString("domain").value_or(""));
+    const Array* cases = calls->getArray("cases");
+    ASSERT_NE(cases, nullptr) << group;
+    for (const auto& item : cases->elements) {
+      const Object& c = *std::get<ObjectPtr>(item);
+      Object body;
+      body.set("account_id", c.getString("account_id").value_or(""));
+      if (const auto after = c.getString("after")) {
+        body.set("after", *after);
+      }
+      body.set("sign_version", int64_t{4});
+      body.set("timestamp", c.getIf<int64_t>("timestamp").value_or(0));
+      const std::string audience = c.getString("audience").value_or("");
+      body.set("audience", audience);
+      EXPECT_EQ(BytesToHex(spec->bytes(body, audience, {})), c.getString("signed_bytes_hex").value_or(""))
+          << group << " " << c.getString("name").value_or("");
+      ++checked;
+    }
+  }
+  EXPECT_EQ(checked, 3u);
 }

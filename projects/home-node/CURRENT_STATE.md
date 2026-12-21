@@ -79,6 +79,8 @@ Built on pp-cpp-mesh v14.6.0 (lib-v3.12.0's pins), one pull request; the steps b
   carry a record that signs itself, so no caller is refused there: they answer `invalid_request` as before.
   *Done:* `OwnerStatusAnswer` (NodeOwnerStatus.h), `RelayService::AddOwnerCall` and `OwnerMembersAnswer`; the call
   reads the services with a bounded wait, so a claim's restart leaves their part out rather than holding a worker.
+  Since pp-cpp-core v7.13.0 the calls sign core's bytes (pp-specs v1.9.0's vectors pass) and both answers read back
+  through core's readers unchanged.
 
 **hn5, step by step** (built, one pull request):
 

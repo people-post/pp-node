@@ -24,8 +24,10 @@ target_link_libraries(pp_node_relay_test PRIVATE
   GTest::gtest_main)
 # The relay's private headers (src/relay/), as the library includes them.
 target_include_directories(pp_node_relay_test PRIVATE "${PP_NODE_ROOT}/src")
-# pp-specs' relay_sign_vectors.json at the pinned tag (PP_SPECS_VECTORS_DIR, pp-cpp-core's cmake/PpSpecs.cmake).
+# pp-specs' relay_sign_vectors.json and node_relay_vectors.json at the pinned tag (PP_SPECS_VECTORS_DIR, pp-cpp-core's
+# cmake/PpSpecs.cmake).
 target_compile_definitions(pp_node_relay_test PRIVATE
-  PP_RELAY_SIGN_VECTORS_PATH="${PP_SPECS_VECTORS_DIR}/relay_sign_vectors.json")
+  PP_RELAY_SIGN_VECTORS_PATH="${PP_SPECS_VECTORS_DIR}/relay_sign_vectors.json"
+  PP_NODE_RELAY_VECTORS_PATH="${PP_SPECS_VECTORS_DIR}/node_relay_vectors.json")
 pp_core_apply_warnings(pp_node_relay_test)
 pp_core_add_gtest(pp_node_relay_test)

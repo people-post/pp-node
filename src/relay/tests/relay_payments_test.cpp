@@ -17,6 +17,7 @@
 #include "core/crypto/SignedBytes.h"
 #include "core/crypto/TypedBlob.h"
 #include "core/net/RegistrationSignPayload.h"
+#include "core/net/RelayOwner.h"
 #include "core/net/RelayPayment.h"
 #include "core/net/RelaySignBytes.h"
 #include "core/net/certificate/NodeRelayRecords.h"
@@ -563,6 +564,15 @@ TEST_F(RelayPaymentsTest, TheOwnersMembersPageCarriesEachMembersPayment) {
     EXPECT_EQ(payment->getIf<int64_t>("paid_until").value_or(0), now_ + relay::kPeriodMs);
     EXPECT_FALSE(payment->getIf<int64_t>("schema_version").has_value());
     EXPECT_FALSE(payment->getString(core::kRelayMembershipKey).has_value()) << "the row's standing says it";
+    const auto read = RelayOwnerMembersPageFromJson(answer.body); // as the app reads it (core)
+    ASSERT_TRUE(read) << read.error().message;
+    for (const RelayOwnerMember& member : read->members) {
+      if (member.account_id == friend_.id) {
+        ASSERT_TRUE(member.payment);
+        EXPECT_EQ(member.payment->state, RelayPayState::kCredited);
+        EXPECT_EQ(member.payment->paid_until, now_ + relay::kPeriodMs);
+      }
+    }
   }
   EXPECT_TRUE(saw_friend);
 }

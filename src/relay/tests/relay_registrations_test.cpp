@@ -12,6 +12,7 @@
 #include "core/crypto/SignedBytes.h"
 #include "core/crypto/TypedBlob.h"
 #include "core/net/RegistrationSignPayload.h"
+#include "core/net/RelayOwner.h"
 #include "core/net/RelaySignBytes.h"
 #include "core/net/certificate/NodeRelayRecords.h"
 #include "core/net/certificate/RelayCertificate.h"
@@ -537,6 +538,24 @@ TEST_F(RelayRegistrationsTest, TheOwnerReadsEachRegistrationsStanding) {
   EXPECT_EQ(rows[friend_.id].getObject("payment"), nullptr) << "a relay taking no payment";
   EXPECT_EQ(rows[stranger_.id].getString("standing").value_or(""), "revoked");
   EXPECT_EQ(rows[stranger_.id].getString("revoked_why").value_or(""), "removed");
+  // The app reads the page with core's reader (pp-cpp-core RelayOwner.h).
+  const auto read = RelayOwnerMembersPageFromJson(page);
+  ASSERT_TRUE(read) << read.error().message;
+  EXPECT_EQ(read->checked_at, now_);
+  EXPECT_TRUE(read->next_after.empty());
+  ASSERT_EQ(read->members.size(), 3u);
+  for (const RelayOwnerMember& member : read->members) {
+    if (member.account_id == stranger_.id) {
+      EXPECT_EQ(member.standing, RelayMemberStanding::kRevoked);
+      EXPECT_EQ(member.revoked_why, RelayRevokedWhy::kRemoved);
+    } else {
+      EXPECT_EQ(member.standing,
+                member.account_id == owner_.id ? RelayMemberStanding::kOwner : RelayMemberStanding::kMember);
+      EXPECT_FALSE(member.revoked_why);
+    }
+    EXPECT_EQ(member.registered_at, registrations_->Find(member.account_id)->registered_at_ms);
+    EXPECT_FALSE(member.payment);
+  }
 
   now_ = kNow + kDay;
   Make(owner_.id, "-", now_); // owned since now
@@ -573,5 +592,6 @@ TEST_F(RelayRegistrationsTest, TheOwnerReadsMembersAHundredAtATime) {
   ASSERT_NE(second.getArray("members"), nullptr);
   ASSERT_EQ(second.getArray("members")->elements.size(), 5u);
   EXPECT_FALSE(second.getString("next_after").has_value());
+  EXPECT_EQ(RelayOwnerMembersPageFromJson(first)->next_after, next) << "as the app reads it";
   EXPECT_EQ(Rows(second).begin()->first, "account:m" + std::to_string(1000 + relay::kOwnerMembersPage));
 }
