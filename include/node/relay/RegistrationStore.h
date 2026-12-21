@@ -38,6 +38,10 @@ struct Registration {
   std::string nickname;
   /** The account card as received (JSON); empty without one. */
   std::string account_card;
+  /**
+   * When this relay admitted it, by its own clock: at the registration an invite, a receipt or ownership admitted,
+   * kept while it renews as a member (NR008). A member admitted before its owner's RelayOwnerSince needs an invite.
+   */
   int64_t registered_at_ms = 0;
   /**
    * When what admitted it was issued: its invite's `issued_at`, or the time the owner registered. A provider receipt
@@ -101,6 +105,8 @@ public:
 
   /** Registrations that hold now. */
   Roe<int64_t> CountRegistrations();
+  /** Every registration kept (those past their end too, until the upkeep removes them), by account. */
+  Roe<std::vector<Registration>> ListRegistrations();
   /**
    * Keeps `revoke` when it is the highest `revoked_at` held for its provider and account (else changes nothing): true
    * when it was kept.

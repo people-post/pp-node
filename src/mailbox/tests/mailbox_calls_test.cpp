@@ -184,6 +184,9 @@ TEST_F(MailboxCallsTest, ARecipientNotTakingMailHereSendsTheSenderOn) {
   EXPECT_EQ(SendAsContact(bob_, carol_, 1).code, "recipient_not_registered") << "collect-only takes no new mail";
   EXPECT_EQ(Messages(Poll(carol_)), 0u);
   EXPECT_EQ(Poll(carol_).status, 200) << "but it still collects";
+  EXPECT_EQ(Poll(carol_).body.getString("membership").value_or(""), "revoked") << "and is told why (NR008)";
+  Registered(alice_);
+  EXPECT_FALSE(Poll(alice_).body.getString("membership").has_value()) << "a member's answer is as before";
 }
 
 TEST_F(MailboxCallsTest, ASenderNotRegisteredHereSendsItsKey) {

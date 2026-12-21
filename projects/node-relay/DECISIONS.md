@@ -150,13 +150,32 @@ keyed hashes (more code; the running relay sees what it serves anyway).
 
 **Date:** 2026-11-27  
 **Status:** Accepted (Hongwei, 2026-11-27, over several rounds). Generalized on 2026-11-29: admission is the **provider's**, not the relay's — the invite admits an account to the provider, whose registration (a receipt signed with its authority) every service of that provider accepts; the relay is one of its services.  
+**Amended 2026-12-21 (Hongwei), the relay holds membership:** the invite admits once; the relay keeps the account
+as a **member** from then on, and the apps exchange only the opening (pp-specs NODE_RELAY_RECORDS.md § Membership).
+- A member (a registration that holds, not revoked) registers again and renews its receipt with **no invite**, 90 days
+  at a time and within its paid time; an `invite` it still sends is not read. The invite's end bounds the admission
+  only, no longer what renewals keep. Relays from before (pp-node-plus 11.0.0 to 11.3) keep the old cap until they
+  update.
+- A **lapse** (unrenewed past its end, or the account's own `revoke`) or the owner's revoke makes it a newcomer: an
+  invite again.
+- **Revoked** is one state, read everywhere: the owner's revoke (`invite-revoke`, a receipt revoke, or
+  `pp-node operator remove`), or the relay admitted the account before its current owner owned it. The account
+  collects what waits for it and takes no new mail; `poll_inbox` and `pay-quote` answer `"membership": "revoked"`;
+  its receipt renewal answers `receipt_revoked`, a `register` without an invite `invite_required`.
+- **A new owner keeps no member it didn't admit.** The relay records since when its owner owns it, by its own clock
+  (`<profile dir>/relay/relay-owner-since.json`; none yet: since 0, so an upgrade keeps its members), and when it
+  admitted each account (`registered_at`: reset on an admission, kept on a member's renewals).
+- `pp-node operator members` lists who is registered and their standing; `operator remove <account>` is the revoke
+  with `delete_mail` 0, run with the node stopped: no receipt revoke is issued, and the account's mail and files go with
+  their grace (the owner's revoke from the app deletes them at once).  
 **Decision:** A node relay registers an account only with an **invite**: a record signed with the owner's authority
 (NR011) — `relay_id`, owner, invitee account, `issued_at`, `expires_at`, extension area — checked by the relay against
 its owner's key.
 - **The owner's own account** (and its devices) needs none.
 - **Friends** get one from the owner's app: "Invite to my relay" on their contact page, sent in the chat.
 - **Lifetime and renewal:** 90 days, renewed when 30 are left, by the same sweep as relay grants (on messaging ready, on
-  a contacts change, every six hours). Only the owner's app renews: the node does not hold the owner's key.
+  a contacts change, every six hours). Only the owner's app renews: the node does not hold the owner's key. (Since
+  2026-12-21 the invite admits once; renewal is the member's own, above.)
 - **Revocation is immediate:** removing or blocking the friend, or revoking the invite, sends the owner's node a signed
   revoke, and renewal stops.
 - **After an invite ends** (revoked or run out): the relay takes no new mail for the account (senders get

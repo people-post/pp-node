@@ -38,6 +38,11 @@ public:
     std::function<std::optional<core::RelayOffer>()> offer;
     /** Who may ask (RelayRegistrations::CheckPayer): none when the account may, else the refusal. */
     std::function<std::optional<RelayAnswer>(const std::string& account_id, const Object& body)> check_payer;
+    /**
+     * The owner revoked the account here (RelayRegistrations::Revoked): its quote answers carry `"membership":
+     * "revoked"` (NR008). Empty: no one is.
+     */
+    std::function<bool(const std::string& account_id)> revoked;
     /** How long a quote lasts (`node.relay.payment_quote_hours`). */
     int64_t quote_ms = 24LL * 60 * 60 * 1000;
     /** Epoch milliseconds; empty: the system clock. */

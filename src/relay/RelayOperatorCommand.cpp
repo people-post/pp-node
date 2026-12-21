@@ -6,6 +6,7 @@
 #include "core/net/certificate/RelayOwnership.h"
 #include "relay/RelayOperator.h"
 #include "node/relay/PaymentStore.h"
+#include "node/relay/RegistrationStore.h"
 #include "core/net/certificate/NodeRelayRecords.h"
 
 #include "common/ValueJson.h"
@@ -293,6 +294,137 @@ int Payments(const Args& args, const OperatorNode& node, std::ostream& out, std:
   return 0;
 }
 
+/**
+ * The registration store, if the relay keeps one: none is made here (a relay that admitted no one has nothing to show).
+ * The node is stopped, so nothing else has it open.
+ */
+Roe<std::unique_ptr<RegistrationStore>> OpenRegistrations(const OperatorNode& node, std::ostream& out) {
+  if (!fs::exists(fs::path(node.relay_dir) / RegistrationStore::kFileName)) {
+    out << "no one registered: this relay keeps no registrations\n";
+    return std::unique_ptr<RegistrationStore>();
+  }
+  return RegistrationStore::Open(node.relay_dir, node.clock);
+}
+
+/** The owner the installed certificate names; none without one (or one this node can't read). */
+std::optional<std::string> InstalledOwner(const OperatorNode& node) {
+  const std::string path = (fs::path(node.relay_dir) / kRelayCertificateFileName).string();
+  std::error_code ec;
+  if (!fs::exists(path, ec)) {
+    return std::nullopt;
+  }
+  const auto certificate = LoadRelayCertificate(path, node.peer_id, Now(node));
+  return certificate ? RelayCertificateOwner(**certificate) : std::nullopt;
+}
+
+/**
+ * `members`: who is registered here (NR008): the account, its nickname, when this relay admitted it, its end, and its
+ * standing: the owner, a member (renews with no invite), revoked (collect-only), or admitted under another owner
+ * (needs this owner's invite).
+ */
+int Members(const OperatorNode& node, std::ostream& out, std::ostream& err) {
+  auto store = OpenRegistrations(node, out);
+  if (!store) {
+    err << store.error().message << "\n";
+    return 1;
+  }
+  if (!*store) {
+    return 0;
+  }
+  auto all = (*store)->ListRegistrations();
+  if (!all) {
+    err << all.error().message << "\n";
+    return 1;
+  }
+  const int64_t now = Now(node);
+  const auto owner = InstalledOwner(node);
+  // Another owner's file: the next start counts every member as admitted under the owner before.
+  std::optional<int64_t> since;
+  if (owner) {
+    auto kept = KeptRelayOwnerSince(node.relay_dir, *owner);
+    if (!kept) {
+      err << kept.error().message << "\n";
+      return 1;
+    }
+    if (kept->same_owner) {
+      since = kept->since_ms;
+    }
+  }
+  if (!owner) {
+    out << "the certificate names no owner: the relay admits no one, and no one renews\n";
+  }
+  for (const Registration& r : *all) {
+    auto revoked_at = (*store)->RevokedAt(r.account_id);
+    if (!revoked_at) {
+      err << revoked_at.error().message << "\n";
+      return 1;
+    }
+    std::string standing;
+    if (owner && r.account_id == *owner) {
+      standing = "owner";
+    } else if (r.collect_only || (*revoked_at != 0 && r.admitted_at_ms <= *revoked_at)) {
+      standing = "revoked (collects its mail; an invite admits it again)";
+    } else if (!since || r.registered_at_ms < *since) {
+      standing = "admitted under another owner (needs this owner's invite)";
+    } else {
+      standing = "member";
+    }
+    out << r.account_id << (r.nickname.empty() ? std::string() : " \"" + r.nickname + "\"") << "\n"
+        << "  registered " << UtcText(r.registered_at_ms) << ", until " << UtcText(r.expires_at_ms)
+        << (r.expires_at_ms <= now ? " (over: an invite admits it again)" : "") << "\n"
+        << "  " << standing << "\n";
+  }
+  if (all->empty()) {
+    out << "no one registered\n";
+  }
+  return 0;
+}
+
+/**
+ * `remove <account>`: the owner's revoke, offline (NR008): the account can't renew or register again without a new
+ * invite, and takes no new mail; it still collects what waits for it. The relay's receipt revoke and its services'
+ * clean-up are not run (the node is stopped): its kept mail and files go with their grace.
+ */
+int Remove(const Args& args, const OperatorNode& node, std::ostream& out, std::ostream& err) {
+  if (args.positional.size() != 1) {
+    err << "usage: pp-node operator remove <account>\n";
+    return 2;
+  }
+  const std::string& account = args.positional[0];
+  if (const auto owner = InstalledOwner(node); owner && *owner == account) {
+    err << account << " owns this relay: a certificate naming another owner replaces it\n";
+    return 1;
+  }
+  auto store = OpenRegistrations(node, out);
+  if (!store) {
+    err << store.error().message << "\n";
+    return 1;
+  }
+  if (!*store) {
+    return 1;
+  }
+  auto held = (*store)->GetRegistration(account);
+  if (!held) {
+    err << held.error().message << "\n";
+    return 1;
+  }
+  if (!*held) {
+    err << "no registration for " << account << " here\n";
+    return 1;
+  }
+  if (auto put = (*store)->PutRevocation(account, Now(node)); !put) {
+    err << put.error().message << "\n";
+    return 1;
+  }
+  if (auto marked = (*store)->SetCollectOnly(account); !marked) {
+    err << marked.error().message << "\n";
+    return 1;
+  }
+  out << "removed " << account << ": it collects the mail waiting for it, takes no new mail, and needs a new invite\n"
+      << "to register again (its kept mail and files go with their grace)\n";
+  return 0;
+}
+
 int Request(const Args& args, const OperatorNode& node, std::ostream& out, std::ostream& err) {
   auto signing = LoadOrCreateRelaySigningKey(node.relay_dir);
   if (!signing) {
@@ -477,6 +609,9 @@ std::string OperatorUsage() {
          "                               this relay's link for the app (Add a relay), from its certificate;\n"
          "                               the hints default to mesh.advertise_multiaddrs; --relay names a relay\n"
          "                               holding its reservation (a running node's page and claim code name them)\n"
+         "  members                      who is registered here, and whether each renews with no invite\n"
+         "  remove <account>             revoke an account here, as the owner's revoke does: it collects its\n"
+         "                               waiting mail, takes no new mail and needs a new invite\n"
          "  offers                       the offers this relay holds, as its owner signed them\n"
          "  payments [--account <id>]    paid time, quotes, and where each ledger is read from\n"
          "  payments reread <network> <pay_to> --from <height>\n"
@@ -503,6 +638,12 @@ int RunOperatorCommand(const std::vector<std::string>& args, const OperatorNode&
   }
   if (parsed.command == "link") {
     return Link(parsed, node, out, err);
+  }
+  if (parsed.command == "members") {
+    return Members(node, out, err);
+  }
+  if (parsed.command == "remove") {
+    return Remove(parsed, node, out, err);
   }
   if (parsed.command == "offers") {
     return Offers(node, out, err);

@@ -1,6 +1,6 @@
 // Who a node relay admits (pp-specs contracts/relay/NODE_RELAY_RECORDS.md; projects/node-relay NR008): its owner, named
-// by its certificate, without an invite; every other account with one the owner signed; the owner's revoke leaves the
-// invitee collect-only until a newer invite.
+// by its certificate, without an invite; every other account with one the owner signed, once: a member registers again
+// and renews without one (2026-12-21); the owner's revoke leaves the invitee collect-only until a newer invite.
 
 #include "node/relay/RelayRegistrations.h"
 
@@ -79,15 +79,16 @@ protected:
     std::error_code ec;
     fs::remove_all(dir_, ec);
   }
-  void Make(const std::optional<std::string>& owner, const std::string& relay_id = "-") {
+  void Make(const std::optional<std::string>& owner, const std::string& relay_id = "-", const int64_t owner_since = 0) {
     auto store = relay::RegistrationStore::Open(dir_.string(), [this] { return now_; });
     ASSERT_TRUE(store) << store.error().message;
     registrations_ = std::make_unique<relay::RelayRegistrations>(
         std::shared_ptr<relay::RegistrationStore>(std::move(*store)),
-        relay::RelayRegistrations::Options{
-            .audience = kAudience, .relay_id = relay_id == "-" ? relay_id_ : relay_id, .owner = owner, .clock = [this] {
-              return now_;
-            }});
+        relay::RelayRegistrations::Options{.audience = kAudience,
+                                           .relay_id = relay_id == "-" ? relay_id_ : relay_id,
+                                           .owner = owner,
+                                           .owner_since_ms = owner_since,
+                                           .clock = [this] { return now_; }});
     router_ = relay::RelayCallRouter{};
     registrations_->AddCalls(router_);
   }
@@ -260,6 +261,61 @@ TEST_F(RelayRegistrationsTest, TheOwnersRevokeLeavesTheInviteeCollectOnlyUntilAN
   ASSERT_EQ(Register(friend_, Invite(friend_, now_)).status, 200) << "a newer one admits again";
   EXPECT_TRUE(registrations_->TakesMail(friend_.id));
   EXPECT_EQ(RevokeInvite(owner_, owner_, 1).status, 400) << "the owner's own account needs no invite";
+}
+
+// The relay holds membership (NR008): a member registers again with no invite, 90 days at a time; an invite it still
+// sends is not read.
+TEST_F(RelayRegistrationsTest, AMemberRegistersAgainWithoutAnInvite) {
+  ASSERT_EQ(Register(owner_).status, 200);
+  ASSERT_EQ(Register(friend_, Invite(friend_, kNow, 10 * kDay)).status, 200);
+  const int64_t admitted = registrations_->Find(friend_.id)->registered_at_ms;
+
+  now_ = kNow + 8 * kDay;
+  const auto again = Register(friend_);
+  ASSERT_EQ(again.status, 200) << again.body.getString("error").value_or("");
+  EXPECT_EQ(registrations_->Find(friend_.id)->expires_at_ms, now_ + 90 * kDay) << "past the invite's end";
+  EXPECT_EQ(registrations_->Find(friend_.id)->registered_at_ms, admitted) << "when the relay admitted it, kept";
+
+  now_ = kNow + 20 * kDay; // the invite is over
+  auto wrong = Invite(stranger_, kNow - 200 * kDay, kDay);
+  wrong.signature = "not a signature";
+  ASSERT_EQ(Register(friend_, wrong).status, 200) << "an invite a member sends is not read";
+  ASSERT_EQ(Register(friend_, Invite(friend_, kNow, 10 * kDay)).status, 200) << "nor its own, ended";
+}
+
+// A lapse (unrenewed past its end, or the account's own revoke) or the owner's revoke makes it a newcomer.
+TEST_F(RelayRegistrationsTest, ALapsedOrRevokedMemberNeedsAnInviteAgain) {
+  ASSERT_EQ(Register(owner_).status, 200);
+  ASSERT_EQ(Register(friend_, Invite(friend_, kNow, 30 * kDay)).status, 200);
+  now_ = kNow + 31 * kDay;
+  EXPECT_EQ(Register(friend_).code, "invite_required") << "ran out";
+  ASSERT_EQ(Register(friend_, Invite(friend_, now_)).status, 200);
+
+  ASSERT_EQ(RevokeInvite(owner_, friend_, 0).status, 200);
+  now_ += 1000;
+  EXPECT_EQ(Register(friend_).code, "invite_required") << "revoked";
+  EXPECT_TRUE(registrations_->Revoked(friend_.id));
+  ASSERT_EQ(Register(friend_, Invite(friend_, now_)).status, 200);
+  EXPECT_FALSE(registrations_->Revoked(friend_.id));
+}
+
+// A new owner keeps no member it didn't admit: since when it owns the relay, by the relay's clock.
+TEST_F(RelayRegistrationsTest, ANewOwnerKeepsNoMemberItDidNotAdmit) {
+  ASSERT_EQ(Register(owner_).status, 200);
+  ASSERT_EQ(Register(friend_, Invite(friend_, kNow)).status, 200);
+  now_ = kNow + kDay;
+  Make(owner_.id, "-", now_); // the same store, owned since now
+  EXPECT_EQ(Register(friend_).code, "invite_required") << "admitted under the owner before";
+  EXPECT_TRUE(registrations_->Revoked(friend_.id)) << "one state: as the owner's revoke leaves it";
+  EXPECT_FALSE(registrations_->TakesMail(friend_.id)) << "collects what waits, takes no new mail";
+  EXPECT_TRUE(registrations_->Find(friend_.id).has_value()) << "held until it ends";
+  ASSERT_EQ(Register(owner_).status, 200) << "the owner needs none";
+
+  now_ += 1000;
+  ASSERT_EQ(Register(friend_, Invite(friend_, now_)).status, 200);
+  EXPECT_EQ(registrations_->Find(friend_.id)->registered_at_ms, now_) << "admitted again: when, reset";
+  now_ += kDay;
+  EXPECT_EQ(Register(friend_).status, 200) << "a member of this owner";
 }
 
 TEST_F(RelayRegistrationsTest, RevokeRemovesOnlyTheRegistrationItNames) {

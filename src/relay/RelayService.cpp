@@ -88,6 +88,14 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
   registration_options.owner = owner_;
   registration_options.clock = options.clock;
   registration_options.certificate = certificate_;
+  // A new owner keeps no member it didn't admit (NR008): since when this owner owns the relay, by the relay's clock.
+  if (owner_) {
+    auto since = RelayOwnerSince(options.work_dir, *owner_, options.clock ? options.clock() : util::NowUnixMs());
+    if (!since) {
+      return since.error();
+    }
+    registration_options.owner_since_ms = *since;
+  }
   // The relay signs its owner's receipts with the signing key its certificate certifies (PROVIDER_RECEIPT.md § Who
   // signs); another key, or none, signs nothing.
   if (certificate_) {
@@ -151,6 +159,8 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
             .check_payer = [registrations = registrations_.get()](
                                const std::string& account_id,
                                const Object& body) { return registrations->CheckPayer(account_id, body); },
+            .revoked = [registrations = registrations_.get()](
+                           const std::string& account_id) { return registrations->Revoked(account_id); },
             .quote_ms = options.settings.payment_quote_hours * 60 * 60 * 1000,
             .clock = options.clock,
             .random = {}});
@@ -238,8 +248,9 @@ RelayStanding RelayService::StandingOf(const std::string& account_id) const {
   if (owner_ && *owner_ == account_id) {
     return RelayStanding::kActive;
   }
-  // A revoked invite leaves the registration collect-only: not active, so what it keeps goes into its grace.
-  if (const auto registered = registrations_->Find(account_id); !registered || registered->collect_only) {
+  // A revoked account (the owner's revoke, or admitted under the owner before, NR008) collects only: not active, so
+  // what it keeps goes into its grace.
+  if (!registrations_->Find(account_id) || registrations_->Revoked(account_id)) {
     return RelayStanding::kNotActive;
   }
   const auto paid_time = payments_ ? payments_->PaidTime()(account_id) : std::nullopt;

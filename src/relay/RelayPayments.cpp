@@ -68,7 +68,15 @@ struct RelayPayments::State {
     if (!check.ok()) {
       return check.refusal;
     }
-    const std::string& account = check.call->account_id;
+    RelayAnswer answer = Quote(check.call->account_id, body, now);
+    // The owner revoked the account here (NR008): what it pays can't renew it, so the answer says so.
+    if (answer.status == 200 && options.revoked && options.revoked(check.call->account_id)) {
+      answer.body.set("membership", "revoked");
+    }
+    return answer;
+  }
+
+  RelayAnswer Quote(const std::string& account, const Object& body, const int64_t now) {
     const uint64_t periods = body.getNonNegInt("periods").value_or(0); // present: the signed bytes need it
     if (periods > core::kMaxRelayPayPeriods) {
       return RelayRefusal("invalid_request", "periods is 0 (the status) or 1 to 12");

@@ -189,7 +189,18 @@ pp-node-plus operator link --addr /ip4/203.0.113.7/udp/443/adp/2            # th
 pp-node-plus operator offers                                               # the offers the relay holds
 pp-node-plus operator payments [--account account:…]                       # paid time, quotes, where each ledger is read
 pp-node-plus operator payments reread <network> <pay_to> --from <height>   # read again from a block (after a rewind)
+pp-node-plus operator members                                              # who is registered, and their standing
+pp-node-plus operator remove account:…                                     # revoke one account here
 ```
+
+`members` lists each registration: the account, its nickname, when this relay admitted it, its end, and whether it is
+the owner, a member (it registers again and renews with no invite, 90 days at a time), revoked, or admitted under
+another owner (projects/node-relay NR008: a new owner keeps no member it didn't admit; the relay records since when
+its owner owns it in `<profile dir>/relay/relay-owner-since.json`; a file there it can't read stops the start, naming
+it: repair it, or delete it to count every registration as admitted under the current owner). `remove` is the owner's revoke with
+`delete_mail` 0: the account collects the mail waiting for it, takes no new mail, and needs a new invite to register
+again. With the node stopped, no receipt revoke is issued and its kept mail and files go with their grace; the owner's
+revoke from the app deletes them at once.
 
 `request` writes the relay's public keys as a card (`.ppcard`, one `relay-host` entry; pp-specs
 [`contracts/sharing/CARD.md`](https://github.com/people-post/pp-specs/blob/main/contracts/sharing/CARD.md)) named
