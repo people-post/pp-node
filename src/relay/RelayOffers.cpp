@@ -5,7 +5,6 @@
 #include "core/net/RelayPayment.h"
 
 #include <mutex>
-#include <optional>
 #include <utility>
 #include <vector>
 
@@ -97,24 +96,9 @@ struct RelayOffers::State {
   // The contract's order (NODE_RELAY_RECORDS.md § Giving a relay its offer): the owner's key held, then core's check
   // (ReceiveRelayOfferSet), against the offers held and the ledger networks the relay can read. One at a time, so two
   // offers sent together can't both pass the check against the same held one.
-  /**
-   * OWNER_STATUS.md § Refusals: `owner_only` when the relay names no owner, or the record names another provider (a
-   * record naming none is malformed: core's check refuses it `invalid_request`).
-   */
-  std::optional<RelayAnswer> NotTheOwner(const Object& body) const {
-    if (!options.owner) {
-      return RelayRefusal("owner_only", "this relay names no owner");
-    }
-    const std::string provider = body.getString("provider").value_or("");
-    if (!provider.empty() && provider != *options.owner) {
-      return RelayRefusal("owner_only", "only this relay's owner sets it");
-    }
-    return std::nullopt;
-  }
-
   RelayAnswer OfferSet(const Object& body) const {
-    if (auto refused = NotTheOwner(body)) {
-      return std::move(*refused);
+    if (!options.owner) {
+      return RelayRefusal("invalid_request", "this relay names no owner");
     }
     const auto owner_key = options.owner_key ? options.owner_key() : std::nullopt;
     if (!owner_key) {
@@ -181,8 +165,8 @@ struct RelayOffers::State {
   // `end-set` (NODE_RELAY_RECORDS.md § The end notice): the owner's key held, then core's check against the notice held
   // and the grace. One at a time, as offers.
   RelayAnswer EndSet(const Object& body) const {
-    if (auto refused = NotTheOwner(body)) {
-      return std::move(*refused);
+    if (!options.owner) {
+      return RelayRefusal("invalid_request", "this relay names no owner");
     }
     const auto owner_key = options.owner_key ? options.owner_key() : std::nullopt;
     if (!owner_key) {

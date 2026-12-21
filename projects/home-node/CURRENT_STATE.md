@@ -75,7 +75,8 @@ Built on pp-cpp-mesh v14.6.0 (lib-v3.12.0's pins), one pull request; the steps b
   relay with the signed, owner-only `owner-status` (data, no sentences: `update_due` is whether one is due, the reach
   is HN008's answer and the mesh's path), and its registrations with `owner-members` (100 to a page: standing,
   `revoked_why`, dates, and on a priced relay each member's payment status; no nicknames, addresses or traffic).
-  Any other caller is `owner_only` (403), as are `invite-revoke`, `offer-set` and `end-set` from anyone but the owner.
+  Any other caller is `owner_only` (403), as is `invite-revoke` from anyone but the owner. `offer-set` and `end-set`
+  carry a record that signs itself, so no caller is refused there: they answer `invalid_request` as before.
   *Done:* `OwnerStatusAnswer` (NodeOwnerStatus.h), `RelayService::AddOwnerCall` and `OwnerMembersAnswer`; the call
   reads the services with a bounded wait, so a claim's restart leaves their part out rather than holding a worker.
 

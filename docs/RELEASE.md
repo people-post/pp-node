@@ -174,8 +174,8 @@ Deploy overlays: [CONFIGURATION.md](CONFIGURATION.md#pp-node-deploy-overlays). L
   11.3 keep the old rule (renewals end with the invite) until they update.
 - **11.4.0 (pp-node-plus):** the owner's status over Amp (pp-specs OWNER_STATUS.md): the signed, owner-only calls
   `owner-status` and `owner-members`. A new refusal, `owner_only` (403), answers any other caller, and now also
-  `invite-revoke`, `offer-set` and `end-set` from anyone but the owner, or on a relay naming no owner (these answered
-  403 with no code, or `invalid_request`, before). A relay before 11.4 answers the two calls `relay_upgrade_required`.
+  `invite-revoke` from anyone but the owner (it answered 403 with no code before). `offer-set` and `end-set` answer as
+  before. A relay before 11.4 answers the two calls `relay_upgrade_required`.
 
 (v11.3.0's went into its release notes: reach from links seen, a node asking another only for what it offers, the
 helpers and listed settings, no daily client-compat read, who the node talks to. v11.0.0's went into its own: the
