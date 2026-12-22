@@ -165,21 +165,13 @@ Deploy overlays: [CONFIGURATION.md](CONFIGURATION.md#pp-node-deploy-overlays). L
 
 ### Notes owed to the next release
 
-- **11.4.0:** each row of `/status`'s `parties` that the mesh saw says which way its links went (`links`) and what
-  each side asked for (`asked`, `opened`, by purpose); `pp-node operator status` prints them under the row.
-- **11.4.0 (pp-node-plus):** the relay holds membership (NR008 amended): an invited account registers again and
-  renews with no invite, 90 days at a time within its paid time; a lapsed or revoked one needs an invite again. A new
-  owner keeps no member it didn't admit. A revoked account's `poll_inbox` and `pay-quote` answers say
-  `"membership": "revoked"`. New `pp-node-plus operator members` and `operator remove <account>`. Relays on 11.0 to
-  11.3 keep the old rule (renewals end with the invite) until they update.
-- **11.4.0 (pp-node-plus):** the owner's status over Amp (pp-specs OWNER_STATUS.md): the signed, owner-only calls
-  `owner-status` and `owner-members`. A new refusal, `owner_only` (403), answers any other caller, and now also
-  `invite-revoke` from anyone but the owner (it answered 403 with no code before). `offer-set` and `end-set` answer as
-  before. A relay before 11.4 answers the two calls `relay_upgrade_required`.
+None yet.
 
-(v11.3.0's went into its release notes: reach from links seen, a node asking another only for what it offers, the
-helpers and listed settings, no daily client-compat read, who the node talks to. v11.0.0's went into its own: the
-outside address behind a hand-made port forward, the ledger role's new formats, the third-party notices.)
+(v11.4.0's went into its release notes: relay membership, the owner's status over Amp, who asked for what, the link-drop
+crash fix, random media relay ids, log text, the shared status server. v11.3.0's went into its own: reach from links
+seen, a node asking another only for what it offers, the helpers and listed settings, no daily client-compat read, who
+the node talks to. v11.0.0's went into its own: the outside address behind a hand-made port forward, the ledger role's
+new formats, the third-party notices.)
 
 ### Release (`vX.Y.Z`)
 
