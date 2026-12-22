@@ -240,6 +240,19 @@ Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options) 
   return result;
 }
 
+void CloseNodeProfile(NodeBootstrapResult& opened) {
+  if (opened.identity) {
+    opened.identity->Flush();
+    if (opened.secrets) {
+      opened.secrets->UnregisterDekConsumer(opened.identity.get());
+    }
+    opened.identity->ClearDek(); // the vault's Shutdown wipes only the consumers still registered
+  }
+  if (opened.secrets) {
+    opened.secrets->Shutdown();
+  }
+}
+
 Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options) {
   auto log = logging::getLogger("pp-node");
   auto opened = OpenPpNodeProfile(options);
