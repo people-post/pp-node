@@ -7,6 +7,9 @@
 #include <gtest/gtest.h>
 
 #include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <map>
 #include <memory>
 #include <string>
 
@@ -35,6 +38,18 @@ protected:
     EXPECT_TRUE(opened.secrets->Unlock(SecretText("482913")));
     EXPECT_TRUE(opened.identity->LoadOrCreate());
     return opened;
+  }
+
+  /** Every file under the profile, with its bytes: what is on disk. */
+  std::map<std::string, std::string> OnDisk() const {
+    std::map<std::string, std::string> files;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(dir_)) {
+      if (entry.is_regular_file()) {
+        std::ifstream in(entry.path(), std::ios::binary);
+        files[entry.path().string()] = std::string(std::istreambuf_iterator<char>(in), {});
+      }
+    }
+    return files;
   }
 
   std::filesystem::path dir_;
@@ -78,6 +93,34 @@ TEST_F(NodeProfileCloseTest, TheNextOpenReadsTheSameIdentity) {
   ASSERT_TRUE(public_key);
   EXPECT_EQ(std::string(public_key->begin(), public_key->end()), peer_key);
   CloseNodeProfile(again);
+}
+
+// What a failed open or start does (its guard): the keys let go, the identity reads nothing, the vault is shut, and
+// nothing is written.
+TEST_F(NodeProfileCloseTest, ReleasingTheKeysWipesThemAndWritesNothing) {
+  NodeBootstrapResult opened = Opened();
+  ASSERT_TRUE(opened.identity->Get());
+  const auto before = OnDisk();
+  ASSERT_FALSE(before.empty());
+
+  ReleaseProfileKeys(opened.secrets.get(), opened.identity.get());
+
+  EXPECT_FALSE(opened.identity->Get()) << "released: no key to read it with";
+  EXPECT_FALSE(opened.secrets->IsInitialized()) << "the vault is shut";
+  EXPECT_EQ(OnDisk(), before) << "a release saves nothing";
+  ReleaseProfileKeys(opened.secrets.get(), opened.identity.get()); // a second release does nothing
+  ReleaseProfileKeys(nullptr, nullptr);
+  EXPECT_FALSE(opened.identity->Get());
+}
+
+// A vault let go before any identity was made (a failed open's first steps): it shuts.
+TEST_F(NodeProfileCloseTest, ReleasingAVaultAloneShutsIt) {
+  ProfileSecretsEngine secrets;
+  ASSERT_TRUE(secrets.Initialize(dir_.string()));
+  ASSERT_TRUE(secrets.Unlock(SecretText("482913")));
+  ReleaseProfileKeys(&secrets, nullptr);
+  EXPECT_FALSE(secrets.IsInitialized());
+  EXPECT_FALSE(secrets.IsUnlocked());
 }
 
 } // namespace

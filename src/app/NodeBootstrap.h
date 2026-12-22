@@ -71,11 +71,20 @@ struct NodeBootstrapResult {
 Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options);
 
 /**
- * Closes what OpenPpNodeProfile opened: the identity is flushed, leaves the vault's consumers (a DEK consumer
- * unregisters before it is destroyed) and has its DEK wiped, then the vault shuts. Whoever holds an opened profile
+ * Closes what OpenPpNodeProfile opened: the identity is flushed, then the keys are let go (ReleaseProfileKeys: a DEK
+ * consumer unregisters before it is destroyed). Whoever holds an opened profile
  * calls it before the result goes, the node's run with its mesh and runtime stopped first; a second call does nothing.
  */
 void CloseNodeProfile(NodeBootstrapResult& opened);
+
+/**
+ * A profile's keys, let go: the identity leaves the vault's consumers with its DEK wiped, then the vault shuts (wiping
+ * its own). CloseNodeProfile is a flush and then this; a failed open or start is this alone, and saves nothing:
+ * - a failed load may hold a half-made identity, which must not reach the disk;
+ * - after a good LoadOrCreate there is nothing to write: it saved what it changed, and a start only reads the identity.
+ * Either may be null; a second call does nothing.
+ */
+void ReleaseProfileKeys(ProfileSecretsEngine* secrets, IdentityStore* identity);
 
 /** The config (file and env overlays) and the data folder, named and locked: what a start and a reset share. */
 struct NodeDataDir {

@@ -42,6 +42,28 @@ namespace {
 constexpr char kNodeDataDirName[] = "pp-node";
 constexpr char kDataLockFileName[] = "pp-node.lock";
 
+/**
+ * Releases a profile's keys (ReleaseProfileKeys) when it goes, unless dismissed. A failed open or start holds one from
+ * the moment the identity is the vault's consumer, so every way out of it, present or added later, lets go; the success
+ * hands the profile out and dismisses it. Made after the engine's and the identity's owners, so it runs before they go.
+ */
+class ProfileKeysGuard {
+public:
+  ProfileKeysGuard(ProfileSecretsEngine* secrets, IdentityStore* identity) : secrets_(secrets), identity_(identity) {}
+  ~ProfileKeysGuard() { ReleaseProfileKeys(secrets_, identity_); }
+  ProfileKeysGuard(const ProfileKeysGuard&) = delete;
+  ProfileKeysGuard& operator=(const ProfileKeysGuard&) = delete;
+
+  void Dismiss() {
+    secrets_ = nullptr;
+    identity_ = nullptr;
+  }
+
+private:
+  ProfileSecretsEngine* secrets_;
+  IdentityStore* identity_;
+};
+
 } // namespace
 
 Roe<NodeDataDir> OpenPpNodeDataDir(const NodeBootstrapOptions& options) {
@@ -181,10 +203,12 @@ Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options) 
   // Its registration slot is its backend's: moved out of identity.enc at the next save.
   identity->SetBackend((std::filesystem::path(profile_data_dir) / "backends" / backend_id).string(), backend_id);
   secrets->RegisterDekConsumer(identity.get());
+  // Every way out but the success lets go of the keys. After both owners, so it runs before either goes; before this
+  // the vault is only made, not unlocked: nothing to let go.
+  ProfileKeysGuard keys(secrets.get(), identity.get());
 
   if (pin) {
     if (auto unlocked = secrets->Unlock(*pin); !unlocked) {
-      secrets->UnregisterDekConsumer(identity.get());
       return unlocked.error();
     }
   } else {
@@ -204,7 +228,6 @@ Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options) 
     };
     auto asked = options.ask_pin(!secrets->HasVault(), place, try_pin);
     if (!asked) {
-      secrets->UnregisterDekConsumer(identity.get());
       return asked.error();
     }
     pin_file = kept_path;
@@ -213,17 +236,14 @@ Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options) 
   if (const char* seed_hex = std::getenv("PP_NODE_IDENTITY_SEED"); seed_hex != nullptr && seed_hex[0] != '\0') {
     auto seed_bytes = HexToBytes(seed_hex);
     if (!seed_bytes) {
-      secrets->UnregisterDekConsumer(identity.get());
       return Error("PP_NODE_IDENTITY_SEED is not valid hex: " + seed_bytes.error().message);
     }
     if (auto set_seed = identity->SetIdentitySeed(std::move(*seed_bytes)); !set_seed) {
-      secrets->UnregisterDekConsumer(identity.get());
       return set_seed.error();
     }
   }
 
   if (auto loaded = identity->LoadOrCreate(); !loaded) {
-    secrets->UnregisterDekConsumer(identity.get());
     return loaded.error();
   }
 
@@ -235,22 +255,29 @@ Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options) 
   result.profile_id = registry->ActiveProfileId();
   result.config_path = NodeConfigPath(options.argc, options.argv);
   result.pin_file = std::move(pin_file);
+  keys.Dismiss(); // handed out: its holder closes it (CloseNodeProfile)
   result.secrets = std::move(secrets);
   result.identity = std::move(identity);
   return result;
 }
 
+void ReleaseProfileKeys(ProfileSecretsEngine* secrets, IdentityStore* identity) {
+  if (identity) {
+    if (secrets) {
+      secrets->UnregisterDekConsumer(identity);
+    }
+    identity->ClearDek(); // the vault's Shutdown wipes only the consumers still registered
+  }
+  if (secrets) {
+    secrets->Shutdown();
+  }
+}
+
 void CloseNodeProfile(NodeBootstrapResult& opened) {
   if (opened.identity) {
     opened.identity->Flush();
-    if (opened.secrets) {
-      opened.secrets->UnregisterDekConsumer(opened.identity.get());
-    }
-    opened.identity->ClearDek(); // the vault's Shutdown wipes only the consumers still registered
   }
-  if (opened.secrets) {
-    opened.secrets->Shutdown();
-  }
+  ReleaseProfileKeys(opened.secrets.get(), opened.identity.get());
 }
 
 Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options) {
@@ -263,6 +290,7 @@ Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options) {
   const NodeConfig* config = &result.config;
   IdentityStore* identity = result.identity.get();
   ProfileSecretsEngine* secrets = result.secrets.get();
+  ProfileKeysGuard keys(secrets, identity); // a failed start lets go of the keys
 
   AppRuntimeConfig runtime = AppRuntimeConfig{};
   runtime.name_thread = os::SetCurrentThreadName;
@@ -295,14 +323,12 @@ Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options) {
   if (auto started = mesh->Start(mesh_cfg); !started) {
     log.error << "mesh start failed: " << (mesh->LastError().empty() ? started.error().message : mesh->LastError());
     AppRuntime::Shutdown();
-    secrets->UnregisterDekConsumer(identity);
     return started.error();
   }
   if (mesh_cfg.mesh_enabled) {
     if (mesh->LocalPeerId().empty()) {
       log.error << "amp stack failed: " << mesh->AmpLastError();
       AppRuntime::Shutdown();
-      secrets->UnregisterDekConsumer(identity);
       return Error(mesh->AmpLastError().empty() ? "amp stack failed" : mesh->AmpLastError());
     }
     log.info << "amp stack listen=" << ::pp::logging::LogAddress(mesh->AmpListenMultiaddr());
@@ -342,6 +368,7 @@ Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options) {
            << " circuit-relay=" << (result.config.mesh.capabilities.circuit_relay ? "on" : "off")
            << " media-relay=" << (result.config.mesh.capabilities.media_relay ? "on" : "off")
            << " dht=" << (result.config.mesh.capabilities.dht ? "on" : "off");
+  keys.Dismiss(); // running: ShutdownNode closes it
   return result;
 }
 
