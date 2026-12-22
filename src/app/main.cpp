@@ -561,15 +561,7 @@ void ShutdownNode(pp::node::NodeBootstrapResult& boot) {
   if (pp::node::AppRuntime::IsRunning()) {
     pp::node::AppRuntime::Shutdown();
   }
-  if (boot.identity) {
-    boot.identity->Flush();
-    if (boot.secrets) {
-      boot.secrets->UnregisterDekConsumer(boot.identity.get());
-    }
-  }
-  if (boot.secrets) {
-    boot.secrets->Shutdown();
-  }
+  pp::node::CloseNodeProfile(boot);
 }
 
 /**
@@ -900,6 +892,36 @@ int RunOperatorStatus(const std::string& addr_spec, const bool json) {
   return 0;
 }
 
+#if defined(PP_NODE_HAS_RELAY)
+/** An operator command on the node's opened profile (OpenPpNodeProfile); its caller closes the profile after. */
+int RunOperatorOnProfile(const pp::node::NodeBootstrapResult& profile, const std::vector<std::string>& args) {
+  pp::node::relay::OperatorNode node;
+  const auto public_key = profile.identity->GetDeviceMlDsaPublicKey();
+  auto typed = public_key ? pp::node::TypedSigningPublicKey(*public_key)
+                          : pp::node::Roe<pp::node::ByteVector>(pp::node::Error("no key"));
+  auto peer_id = public_key ? pp::crypto::PeerIdFromMlDsaPublicKey(*public_key)
+                            : pp::node::Roe<std::string>(pp::node::Error("no key"));
+  if (!typed || !peer_id) {
+    std::cerr << "pp-node operator: this node has no identity key yet\n";
+    return 1;
+  }
+  node.transport_typed = std::move(*typed);
+  node.peer_id = std::move(*peer_id);
+  node.relay_dir = profile.profile_data_dir + "/relay";
+  node.data_dir = profile.data_dir;
+  node.clock = [] { return pp::node::util::NowUnixMs(); };
+  node.advertise_addrs = profile.config.mesh.advertise_multiaddrs;
+#if defined(PP_NODE_HAS_STORE)
+  if (args[0] == "store") {
+    return pp::node::store::RunStoreOperatorCommand(std::vector<std::string>(args.begin() + 1, args.end()),
+                                                    profile.profile_data_dir + "/store", node.clock, std::cout,
+                                                    std::cerr);
+  }
+#endif
+  return pp::node::relay::RunOperatorCommand(args, node, std::cout, std::cerr);
+}
+#endif
+
 /**
  * `pp-node operator …` (projects/node-relay NR012): certify this relay from the shell. The node's own options
  * (`--config`, `--profile`, `--pin`) open its profile as for a start, with the node stopped (the data folder's lock
@@ -972,30 +994,9 @@ int RunOperator(int argc, char** argv) {
     std::cerr << "pp-node operator: " << opened.error().message << "\n";
     return 1;
   }
-  pp::node::relay::OperatorNode node;
-  const auto public_key = opened->identity->GetDeviceMlDsaPublicKey();
-  auto typed = public_key ? pp::node::TypedSigningPublicKey(*public_key)
-                          : pp::node::Roe<pp::node::ByteVector>(pp::node::Error("no key"));
-  auto peer_id = public_key ? pp::crypto::PeerIdFromMlDsaPublicKey(*public_key)
-                            : pp::node::Roe<std::string>(pp::node::Error("no key"));
-  if (!typed || !peer_id) {
-    std::cerr << "pp-node operator: this node has no identity key yet\n";
-    return 1;
-  }
-  node.transport_typed = std::move(*typed);
-  node.peer_id = std::move(*peer_id);
-  node.relay_dir = opened->profile_data_dir + "/relay";
-  node.data_dir = opened->data_dir;
-  node.clock = [] { return pp::node::util::NowUnixMs(); };
-  node.advertise_addrs = opened->config.mesh.advertise_multiaddrs;
-#if defined(PP_NODE_HAS_STORE)
-  if (args[0] == "store") {
-    return pp::node::store::RunStoreOperatorCommand(std::vector<std::string>(args.begin() + 1, args.end()),
-                                                    opened->profile_data_dir + "/store", node.clock, std::cout,
-                                                    std::cerr);
-  }
-#endif
-  return pp::node::relay::RunOperatorCommand(args, node, std::cout, std::cerr);
+  const int code = RunOperatorOnProfile(*opened, args);
+  pp::node::CloseNodeProfile(*opened); // on every way out of the command
+  return code;
 #else
   std::cerr << "pp-node operator: this build has no relay role (pp-node-plus has it)\n" << kOperatorResetUsage;
   return 2;

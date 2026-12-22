@@ -70,6 +70,13 @@ struct NodeBootstrapResult {
  */
 Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options);
 
+/**
+ * Closes what OpenPpNodeProfile opened: the identity is flushed and leaves the vault's consumers (a DEK consumer
+ * unregisters before it is destroyed), then the vault shuts. Whoever holds an opened profile calls it before the result
+ * goes, the node's run with its mesh and runtime stopped first; a second call does nothing.
+ */
+void CloseNodeProfile(NodeBootstrapResult& opened);
+
 /** The config (file and env overlays) and the data folder, named and locked: what a start and a reset share. */
 struct NodeDataDir {
   std::unique_ptr<os::OsDirLock> lock;
