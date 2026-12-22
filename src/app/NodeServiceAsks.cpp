@@ -1,6 +1,7 @@
 #include "app/NodeServiceAsks.h"
 
 #include "app/NodeEnvOverlay.h"
+#include "core/base/EnvRead.h"
 
 #include <algorithm>
 #include <cctype>
@@ -37,7 +38,7 @@ void ApplyPpNodeServiceEnvOverlays(NodeConfig& config, const std::vector<std::st
     if (!text || !*text) {
       continue;
     }
-    if (const auto enabled = ParsePpNodeBoolEnv(text)) {
+    if (const auto enabled = ::pp::core::ParseBoolEnv(text)) {
       Object section;
       if (const Object* existing = config.node.getObject(service)) {
         section = *existing;

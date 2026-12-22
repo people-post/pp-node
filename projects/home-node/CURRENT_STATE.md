@@ -147,6 +147,6 @@ What exists that the phases build on:
 - **Start:** the PIN from `--pin` or `PP_PIN`; the identity is created at the first start (`NodeBootstrap`).
 - **Certifying:** `pp-node operator request | install | self-certify | link` from a shell (NR012).
 - **Status:** `/healthz`, `/status`, `/metrics` on `127.0.0.1:18518`, with an optional bearer token
-  (`StatusHttpServer`).
+  (pp-cpp-core's `StatusHttpServer`, with the node's answers in `NodeStatus`; pp-specs BA014).
 - **Reachability:** the mesh's climb (hn5 step 4): dial-back, router mapping (PCP, NAT-PMP, UPnP-IGD), the relayed
   rung.

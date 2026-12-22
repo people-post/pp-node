@@ -5,7 +5,9 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <initializer_list>
 #include <optional>
+#include <utility>
 
 namespace pp::core {}
 namespace pp::crypto {}
@@ -39,16 +41,19 @@ struct EnvGuard {
 
 } // namespace
 
-TEST(NodeEnvOverlayTest, ParsesBoolEnv) {
-  EXPECT_EQ(pp::node::ParsePpNodeBoolEnv("1"), true);
-  EXPECT_EQ(pp::node::ParsePpNodeBoolEnv("TRUE"), true);
-  EXPECT_EQ(pp::node::ParsePpNodeBoolEnv(" yes "), true);
-  EXPECT_EQ(pp::node::ParsePpNodeBoolEnv("on"), true);
-  EXPECT_EQ(pp::node::ParsePpNodeBoolEnv("0"), false);
-  EXPECT_EQ(pp::node::ParsePpNodeBoolEnv("No"), false);
-  EXPECT_EQ(pp::node::ParsePpNodeBoolEnv("off"), false);
-  EXPECT_FALSE(pp::node::ParsePpNodeBoolEnv("").has_value());
-  EXPECT_FALSE(pp::node::ParsePpNodeBoolEnv("maybe").has_value());
+// An on/off setting takes every form core's ParseBoolEnv reads; anything else keeps what the config had.
+TEST(NodeEnvOverlayTest, OnOffSettingsTakeEveryForm) {
+  EnvGuard guard("PP_NODE_CAP_DHT");
+  pp::node::NodeConfig config;
+  for (const auto& [value, expected] : std::initializer_list<std::pair<const char*, bool>>{
+           {"1", true}, {"No", false}, {"TRUE", true}, {"off", false}, {" yes ", true}, {"0", false}, {"on", true}}) {
+    SetEnv("PP_NODE_CAP_DHT", value);
+    pp::node::ApplyPpNodeConfigEnvOverlays(config);
+    EXPECT_EQ(config.mesh.capabilities.dht, expected) << value;
+  }
+  SetEnv("PP_NODE_CAP_DHT", "maybe");
+  pp::node::ApplyPpNodeConfigEnvOverlays(config);
+  EXPECT_TRUE(config.mesh.capabilities.dht) << "an unreadable value keeps the config's";
 }
 
 TEST(NodeEnvOverlayTest, ParsesBootstrapPeersCsv) {

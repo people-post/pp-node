@@ -2,6 +2,7 @@
 
 #include "amp/link/PeerId.h"
 #include "app/NodeEnvOverlay.h"
+#include "core/base/EnvRead.h"
 
 #include <utility>
 
@@ -48,7 +49,7 @@ Roe<NodeOutwardAsk> ReadNodeOutwardAsk(const Object& node_section, const char* h
     ask.helpers = std::move(named);
   }
   if (Given(listed_env)) {
-    const auto parsed = ParsePpNodeBoolEnv(listed_env);
+    const auto parsed = ::pp::core::ParseBoolEnv(listed_env);
     if (!parsed) {
       return Error(std::string("PP_NODE_LISTED must be true or false, not '") + listed_env + "'");
     }

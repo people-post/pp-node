@@ -1,29 +1,19 @@
 #include "app/NodeEnvOverlay.h"
 
+#include "core/base/EnvRead.h"
 #include "core/crypto/RelayId.h"
 #include "core/product/DeploymentProfile.h"
-#include "common/Logger.h"
 
 #include <algorithm>
 #include <cctype>
-#include <chrono>
 #include <cstdint>
 #include <cstdlib>
-#include <limits>
 #include <optional>
 #include <string>
 
 namespace pp::node {
 using namespace ::pp::core;
 namespace {
-
-const char* EnvOrNull(const char* name) {
-  const char* v = std::getenv(name);
-  if (v == nullptr || v[0] == '\0') {
-    return nullptr;
-  }
-  return v;
-}
 
 /** A positive count from `name` into `out` (mesh.capacity); anything else leaves it. */
 void ApplyCapacityEnv(const char* name, size_t& out) {
@@ -37,56 +27,6 @@ void ApplyCapacityEnv(const char* name, size_t& out) {
       out = static_cast<size_t>(parsed);
     }
   } catch (...) {
-  }
-}
-
-/** What a limit may be (as pp-cpp-core reads `mesh.limits`): positive, or zero too where 0 turns it off. */
-enum class LimitRange { Positive, NonNegative };
-
-/** `value` as a whole number in [0 or 1, max]; nothing otherwise (not a number, trailing text, negative, too big). */
-std::optional<int64_t> ParseLimit(const char* value, const LimitRange range, const int64_t max) {
-  try {
-    size_t used = 0;
-    const long long parsed = std::stoll(value, &used);
-    const int64_t min = range == LimitRange::Positive ? 1 : 0;
-    if (used != std::string(value).size() || parsed < min || parsed > max) {
-      return std::nullopt;
-    }
-    return static_cast<int64_t>(parsed);
-  } catch (...) {
-    return std::nullopt;
-  }
-}
-
-/** A count from `name` into `out` (mesh.limits); a bad value keeps the config's, with a warning. */
-template <typename Count>
-void ApplyLimitCountEnv(const char* name, const LimitRange range, std::optional<Count>& out) {
-  const char* value = EnvOrNull(name);
-  if (value == nullptr) {
-    return;
-  }
-  const auto max = static_cast<int64_t>(std::min<uint64_t>(std::numeric_limits<Count>::max(),
-                                                           static_cast<uint64_t>(std::numeric_limits<int64_t>::max())));
-  if (const auto parsed = ParseLimit(value, range, max)) {
-    out = static_cast<Count>(*parsed);
-  } else {
-    logging::getLogger("Config").warning << name << "=" << value << " is not a "
-                                         << (range == LimitRange::Positive ? "positive" : "non-negative")
-                                         << " whole number: ignored";
-  }
-}
-
-/** A duration in `Duration`'s unit from `name` into `out` (mesh.limits); a bad value keeps the config's, warned. */
-template <typename Duration>
-void ApplyLimitDurationEnv(const char* name, std::optional<Duration>& out) {
-  const char* value = EnvOrNull(name);
-  if (value == nullptr) {
-    return;
-  }
-  if (const auto parsed = ParseLimit(value, LimitRange::NonNegative, std::numeric_limits<int64_t>::max())) {
-    out = Duration(*parsed);
-  } else {
-    logging::getLogger("Config").warning << name << "=" << value << " is not a non-negative whole number: ignored";
   }
 }
 
@@ -109,18 +49,9 @@ void ApplyLimitsEnv(mesh::MeshLimits& limits) {
   ApplyLimitDurationEnv("PP_NODE_LIMITS_UNANSWERED_SEND_WINDOW_MS", limits.unanswered_send_window);
   // Deployed nodes (before pp-cpp-core v4): the link table was PP_NODE_CAPACITY_LINKS. Read into max_links, warned,
   // unless the new name is set.
-  if (const char* old_links = EnvOrNull("PP_NODE_CAPACITY_LINKS")) {
-    auto log = logging::getLogger("Config");
-    if (EnvOrNull("PP_NODE_LIMITS_MAX_LINKS") != nullptr) {
-      log.warning << "PP_NODE_CAPACITY_LINKS is ignored: PP_NODE_LIMITS_MAX_LINKS is set; remove the old name";
-    } else if (const auto links = ParseLimit(old_links, LimitRange::Positive, std::numeric_limits<int64_t>::max())) {
-      limits.max_links = static_cast<size_t>(*links);
-      log.warning << "PP_NODE_CAPACITY_LINKS is deprecated: read as PP_NODE_LIMITS_MAX_LINKS=" << *links
-                  << "; rename it";
-    } else {
-      log.warning << "PP_NODE_CAPACITY_LINKS=" << old_links
-                  << " is deprecated and not a positive whole number: ignored (use PP_NODE_LIMITS_MAX_LINKS)";
-    }
+  if (const auto links =
+          ReadOldNameCountEnv("PP_NODE_CAPACITY_LINKS", "PP_NODE_LIMITS_MAX_LINKS", LimitRange::Positive)) {
+    limits.max_links = static_cast<size_t>(*links);
   }
 }
 
@@ -136,30 +67,7 @@ std::string Trim(std::string_view in) {
   return std::string(in.substr(begin, end - begin));
 }
 
-std::string ToLowerAscii(std::string_view in) {
-  std::string out;
-  out.reserve(in.size());
-  for (char c : in) {
-    out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-  }
-  return out;
-}
-
 } // namespace
-
-std::optional<bool> ParsePpNodeBoolEnv(std::string_view value) {
-  const std::string v = ToLowerAscii(Trim(value));
-  if (v.empty()) {
-    return std::nullopt;
-  }
-  if (v == "1" || v == "true" || v == "yes" || v == "on") {
-    return true;
-  }
-  if (v == "0" || v == "false" || v == "no" || v == "off") {
-    return false;
-  }
-  return std::nullopt;
-}
 
 std::vector<std::string> ParsePpNodeBootstrapPeersCsv(std::string_view csv) {
   std::vector<std::string> out;
@@ -253,17 +161,17 @@ void ApplyPpNodeConfigEnvOverlays(NodeConfig& config) {
     }
   }
   if (const char* circuit = EnvOrNull("PP_NODE_CAP_CIRCUIT_RELAY")) {
-    if (auto parsed = ParsePpNodeBoolEnv(circuit)) {
+    if (auto parsed = ParseBoolEnv(circuit)) {
       config.mesh.capabilities.circuit_relay = *parsed;
     }
   }
   if (const char* media = EnvOrNull("PP_NODE_CAP_MEDIA_RELAY")) {
-    if (auto parsed = ParsePpNodeBoolEnv(media)) {
+    if (auto parsed = ParseBoolEnv(media)) {
       config.mesh.capabilities.media_relay = *parsed;
     }
   }
   if (const char* dht = EnvOrNull("PP_NODE_CAP_DHT")) {
-    if (auto parsed = ParsePpNodeBoolEnv(dht)) {
+    if (auto parsed = ParseBoolEnv(dht)) {
       config.mesh.capabilities.dht = *parsed;
     }
   }
@@ -281,7 +189,7 @@ void ApplyPpNodeConfigEnvOverlays(NodeConfig& config) {
   ApplyCapacityEnv("PP_NODE_CAPACITY_BRIDGES", config.mesh.capacity.bridges);
   ApplyCapacityEnv("PP_NODE_CAPACITY_GROUP_CALLS", config.mesh.capacity.group_calls);
   if (const char* ledger = EnvOrNull("PP_NODE_CAP_LEDGER_GATEWAY")) {
-    if (auto parsed = ParsePpNodeBoolEnv(ledger)) {
+    if (auto parsed = ParseBoolEnv(ledger)) {
       config.mesh.capabilities.ledger_gateway = *parsed;
     }
   }
@@ -289,7 +197,7 @@ void ApplyPpNodeConfigEnvOverlays(NodeConfig& config) {
     config.mesh.advertise_multiaddrs = ParsePpNodeBootstrapPeersCsv(advertise);
   }
   if (const char* mesh_publish = EnvOrNull("PP_NODE_MESH_PUBLISH")) {
-    if (auto parsed = ParsePpNodeBoolEnv(mesh_publish)) {
+    if (auto parsed = ParseBoolEnv(mesh_publish)) {
       config.mesh.mesh_publish = *parsed;
     }
   } else if (!config.mesh.advertise_multiaddrs.empty()) {
@@ -297,7 +205,7 @@ void ApplyPpNodeConfigEnvOverlays(NodeConfig& config) {
     config.mesh.mesh_publish = true;
   }
   if (const char* heartbeat = EnvOrNull("PP_NODE_MESH_HEARTBEAT")) {
-    if (auto parsed = ParsePpNodeBoolEnv(heartbeat)) {
+    if (auto parsed = ParseBoolEnv(heartbeat)) {
       config.mesh.mesh_heartbeat = *parsed;
     }
   }
@@ -309,7 +217,7 @@ void ApplyPpNodeConfigEnvOverlays(NodeConfig& config) {
     config.registration.relay_id = relay_id;
   }
   if (const char* content_sha256 = EnvOrNull("PP_NODE_RELAY_CONTENT_SHA256")) {
-    if (auto parsed = ParsePpNodeBoolEnv(content_sha256)) {
+    if (auto parsed = ParseBoolEnv(content_sha256)) {
       config.relay_content_sha256 = *parsed;
     }
   }

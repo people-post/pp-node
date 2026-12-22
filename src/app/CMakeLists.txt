@@ -7,9 +7,6 @@ endif()
 
 include(PpCoreWarnings)
 include(PpNodeNoUiDeps)
-# The status server's HTTP: pp-cpp-core's pp::http alone (its cmake/PpCoreHttp.cmake, from core's files at the pin;
-# pp-specs cpp-source-layout CS020), plain HTTP.
-include(PpCoreHttp)
 # The home page's claim code as a QR (pp-cpp-third-party's qrcodegen).
 include(PpThirdParty)
 pp_node_third_party(qrcodegen)
@@ -30,9 +27,8 @@ NodeParties.cpp
 NodeReach.cpp
 NodeReset.cpp
 NodeMetrics.cpp
+NodeStatus.cpp
 NodeUpgradeNotice.cpp
-StatusHttpProtocol.cpp
-StatusHttpServer.cpp
 )
 # "app/…" from src/, "node/<service>/…" from include/. Not the repo root, so this target cannot see another app's sources.
 target_include_directories(pp_app_node PUBLIC
@@ -49,6 +45,7 @@ target_link_libraries(pp_app_node PUBLIC
   pp_core_product_data
   pp_core_platform
   pp_core_product
+  pp_core_product_status
   pp_core_runtime
   pp_core_error
   pp_core_base
@@ -57,7 +54,6 @@ target_link_libraries(pp_app_node PUBLIC
   sodium
   CURL::libcurl
 PRIVATE
-  pp::http
   qrcodegen
 )
 pp_core_apply_warnings(pp_app_node)
@@ -86,12 +82,11 @@ add_subdirectory(tools)
 
 if(PP_NODE_BUILD_TESTS)
   add_executable(pp_node_test
-tests/status_http_protocol_test.cpp
+tests/node_status_test.cpp
 tests/node_config_test.cpp
 tests/node_env_overlay_test.cpp
 tests/node_service_asks_test.cpp
 tests/node_heartbeat_test.cpp
-tests/status_http_server_test.cpp
 tests/node_upgrade_notice_test.cpp
 tests/node_home_page_test.cpp
 tests/node_kept_pin_test.cpp
@@ -113,8 +108,8 @@ NodeParties.cpp
 NodeReach.cpp
 NodeReset.cpp
 NodeUpgradeNotice.cpp
-StatusHttpProtocol.cpp
-StatusHttpServer.cpp
+NodeMetrics.cpp
+NodeStatus.cpp
 NodeConfigLoad.cpp
 NodeEnvOverlay.cpp
 NodeServiceAsks.cpp
@@ -132,8 +127,8 @@ NodeServiceAsks.cpp
     pp_core_net
     pp_core_net_registration
     pp_mesh_host
+    pp_core_product_status
     pp_core_sockets
-    pp::http
     qrcodegen
     Threads::Threads
   )
