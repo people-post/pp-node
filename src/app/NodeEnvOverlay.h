@@ -9,9 +9,6 @@
 
 namespace pp::node {
 
-/** Parse ops bool envs: true/1/yes/on vs false/0/no/off (case-insensitive). */
-std::optional<bool> ParsePpNodeBoolEnv(std::string_view value);
-
 /** Split comma-separated bootstrap multiaddrs; empty tokens dropped. */
 std::vector<std::string> ParsePpNodeBootstrapPeersCsv(std::string_view csv);
 

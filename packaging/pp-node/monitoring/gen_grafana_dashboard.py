@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Generate grafana-dashboard.json (pp-node fleet) from the node's /metrics series (src/app/NodeMetrics.cpp).
+"""Generate grafana-dashboard.json (pp-node fleet) from the node's /metrics series (src/app/NodeMetrics.*,
+with pp-cpp-core's process metrics and pp-cpp-mesh's operator metrics).
 
 Usage: python3 packaging/pp-node/monitoring/gen_grafana_dashboard.py > packaging/pp-node/monitoring/grafana-dashboard.json
 

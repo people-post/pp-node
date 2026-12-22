@@ -30,9 +30,8 @@ NodeParties.cpp
 NodeReach.cpp
 NodeReset.cpp
 NodeMetrics.cpp
+NodeStatus.cpp
 NodeUpgradeNotice.cpp
-StatusHttpProtocol.cpp
-StatusHttpServer.cpp
 )
 # "app/…" from src/, "node/<service>/…" from include/. Not the repo root, so this target cannot see another app's sources.
 target_include_directories(pp_app_node PUBLIC
@@ -49,6 +48,7 @@ target_link_libraries(pp_app_node PUBLIC
   pp_core_product_data
   pp_core_platform
   pp_core_product
+  pp_core_product_status
   pp_core_runtime
   pp_core_error
   pp_core_base
@@ -57,7 +57,6 @@ target_link_libraries(pp_app_node PUBLIC
   sodium
   CURL::libcurl
 PRIVATE
-  pp::http
   qrcodegen
 )
 pp_core_apply_warnings(pp_app_node)
@@ -87,6 +86,7 @@ add_subdirectory(tools)
 if(PP_NODE_BUILD_TESTS)
   add_executable(pp_node_test
 tests/status_http_protocol_test.cpp
+tests/status_on_core_equivalence_test.cpp
 tests/node_config_test.cpp
 tests/node_env_overlay_test.cpp
 tests/node_service_asks_test.cpp
@@ -113,6 +113,8 @@ NodeParties.cpp
 NodeReach.cpp
 NodeReset.cpp
 NodeUpgradeNotice.cpp
+NodeMetrics.cpp
+NodeStatus.cpp
 StatusHttpProtocol.cpp
 StatusHttpServer.cpp
 NodeConfigLoad.cpp
@@ -132,6 +134,7 @@ NodeServiceAsks.cpp
     pp_core_net
     pp_core_net_registration
     pp_mesh_host
+    pp_core_product_status
     pp_core_sockets
     pp::http
     qrcodegen

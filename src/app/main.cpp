@@ -8,14 +8,15 @@
 #include "app/NodeParties.h"
 #include "app/NodeReach.h"
 #include "app/NodeUpgradeNotice.h"
-#include "app/StatusHttpProtocol.h"
+#include "app/NodeStatus.h"
 #include "app/NodeHomePage.h"
 #include "app/NodeKeptPin.h"
 #include "app/NodeOwnerStatus.h"
-#include "app/StatusHttpServer.h"
 #include "app/NodeThirdPartyNotices.h"
 
+#include "core/base/EnvRead.h"
 #include "core/crypto/ProfileSecretsEngine.h"
+#include "core/product/status/StatusHttpServer.h"
 #include "core/crypto/SignedBytes.h"
 #include "core/crypto/TypedBlob.h"
 #include "core/net/RelayTransport.h"
@@ -810,8 +811,8 @@ private:
   Fill fill_;
 };
 
-pp::node::StatusHttpSnapshot MakeSnapshot(pp::node::NodeBootstrapResult& boot) {
-  pp::node::StatusHttpSnapshot snap;
+pp::node::NodeStatusSnapshot MakeSnapshot(pp::node::NodeBootstrapResult& boot) {
+  pp::node::NodeStatusSnapshot snap;
   snap.edition = kEdition;
   snap.services = g_services;
   snap.dormant = g_dormant;
@@ -849,7 +850,7 @@ constexpr char kOperatorResetUsage[] =
 
 /** `pp-node operator status`: the running node's `/status`, in words (or as it is, `json`). */
 int RunOperatorStatus(const std::string& addr_spec, const bool json) {
-  const auto bind = pp::node::ParseStatusHttpBind(addr_spec);
+  const auto bind = pp::core::ParseStatusHttpBind(addr_spec);
   if (!bind) {
     std::cerr << "pp-node operator status: the status server is off (an empty --status-addr or PP_NODE_STATUS_ADDR)\n";
     return 2;
@@ -909,7 +910,7 @@ int RunOperator(int argc, char** argv) {
   std::string pin;
   std::string profile_override = EnvOrEmpty("PP_NODE_PROFILE");
   std::string status_addr_spec =
-      std::string(pp::node::kDefaultStatusHttpBindHost) + ":" + std::to_string(pp::node::kDefaultStatusHttpBindPort);
+      std::string(pp::core::kDefaultStatusHttpBindHost) + ":" + std::to_string(pp::node::kDefaultStatusHttpBindPort);
   if (const char* env_addr = std::getenv("PP_NODE_STATUS_ADDR")) {
     status_addr_spec = env_addr;
   }
@@ -1015,9 +1016,9 @@ int main(int argc, char** argv) {
   // Env defaults; CLI overwrites below (CLI → env → file).
   std::string profile_override = EnvOrEmpty("PP_NODE_PROFILE");
   bool print_status = false;
-  bool first_run = pp::node::ParsePpNodeBoolEnv(EnvOrEmpty("PP_NODE_FIRST_RUN")).value_or(false);
+  bool first_run = pp::core::ParseBoolEnv(EnvOrEmpty("PP_NODE_FIRST_RUN")).value_or(false);
   std::string status_addr_spec =
-      std::string(pp::node::kDefaultStatusHttpBindHost) + ":" + std::to_string(pp::node::kDefaultStatusHttpBindPort);
+      std::string(pp::core::kDefaultStatusHttpBindHost) + ":" + std::to_string(pp::node::kDefaultStatusHttpBindPort);
   if (const char* env_addr = std::getenv("PP_NODE_STATUS_ADDR")) {
     status_addr_spec = env_addr;
   }
@@ -1097,10 +1098,10 @@ int main(int argc, char** argv) {
 
   // First-run mode (projects/home-node HN003): with no PIN given or kept, the status server serves the home page while
   // the start waits for a PIN; then it stops, and starts again below with the node's status behind the same page.
-  pp::node::StatusHttpServer status_http;
+  pp::core::StatusHttpServer status_http;
   // A home node's status port without a token answers home clients only, its status routes too.
   pp::node::NodeHomePage home_page({}, {}, first_run && status_token.empty());
-  const auto page = [&home_page](const pp::node::StatusHttpRequest& request) { return home_page.Handle(request); };
+  const auto page = [&home_page](const pp::core::StatusHttpRequest& request) { return home_page.Handle(request); };
   if (first_run) {
     if (pp::node::NodeHomePage::BridgeSuspected(pp::node::NodeHomePage::InContainer(),
                                                 pp::node::NodeHomePage::OwnIpv4Addresses())) {
@@ -1109,7 +1110,7 @@ int main(int argc, char** argv) {
                       "network_mode: host); its page refuses clients from container networks";
       home_page.SetBridgeSuspected(true);
     }
-    const auto bind = pp::node::ParseStatusHttpBind(status_addr_spec);
+    const auto bind = pp::core::ParseStatusHttpBind(status_addr_spec);
     if (!bind) {
       root.error << "--first-run needs the status server: set --status-addr (e.g. 0.0.0.0:18518)";
       return 2;
@@ -1117,17 +1118,19 @@ int main(int argc, char** argv) {
     options.ask_pin =
         [&](bool new_pin, const pp::node::KeptPinPlace& place,
             const pp::node::NodeBootstrapOptions::TryPinFn& try_pin) -> pp::node::Roe<pp::node::SecretText> {
-      pp::node::StatusHttpAuthConfig auth;
+      pp::core::StatusHttpAuthConfig auth;
       auth.bearer_token = status_token;
-      if (auto started = status_http.Start(
-              *bind, std::move(auth), [] { return pp::node::StatusHttpSnapshot{}; }, {}, page);
-          !started) {
+      // Before the node starts: its status as nothing runs yet.
+      pp::core::StatusHttpHost waiting;
+      waiting.status = [] { return pp::node::NodeStatusObject({}); };
+      waiting.health = [] { return pp::node::NodeHealthObject(false); };
+      if (auto started = status_http.Start(*bind, std::move(auth), std::move(waiting), page); !started) {
         return started.error();
       }
       root.info << "first-run mode: " << (new_pin ? "set" : "enter") << " the node's PIN on its page, http://"
                 << ::pp::logging::LogAddress(status_http.BoundEndpoint())
                 << "/ (by the box's address or .local name on the home network)";
-      if (pp::node::IsLoopbackStatusBindHost(bind->host)) {
+      if (pp::core::IsLoopbackStatusBindHost(bind->host)) {
         root.warning << "first-run page on loopback only: set --status-addr 0.0.0.0:18518 to reach it from the home "
                         "network";
       }
@@ -1212,7 +1215,7 @@ int main(int argc, char** argv) {
   const std::shared_ptr<pp::node::IRelayAudience> relay_audience =
       relay_pins->AudienceFor(boot->config.registration.base_url);
   // Operator metrics for /metrics; goes before the mesh stops.
-  pp::node::ScopedMetricsCollector node_metrics = pp::node::RegisterNodeMetrics(*boot);
+  pp::node::NodeMetricsCollectors node_metrics = pp::node::RegisterNodeMetrics(*boot);
   // Heartbeat runs only where the operator turned it on and this node publishes itself to a mesh directory
   // (opt-in: it tells the directory when the node is up and from where).
   std::optional<pp::node::NodeHeartbeat> heartbeat;
@@ -1220,10 +1223,10 @@ int main(int argc, char** argv) {
       !boot->config.registration.base_url.empty()) {
     heartbeat.emplace(MakeHeartbeatDeps(*boot, relay_audience));
   }
-  if (auto bind = pp::node::ParseStatusHttpBind(status_addr_spec)) {
-    pp::node::StatusHttpAuthConfig auth;
+  if (auto bind = pp::core::ParseStatusHttpBind(status_addr_spec)) {
+    pp::core::StatusHttpAuthConfig auth;
     auth.bearer_token = status_token;
-    if (status_token.empty() && !pp::node::IsLoopbackStatusBindHost(bind->host)) {
+    if (status_token.empty() && !pp::core::IsLoopbackStatusBindHost(bind->host)) {
       // Anyone who reaches the port reads /status and /metrics. A firewall may be all that
       // stands in front of it; set PP_NODE_STATUS_TOKEN (a refusal here is planned once deploys do).
       root.warning << "status HTTP on " << ::pp::logging::LogAddress(bind->host)
@@ -1231,7 +1234,7 @@ int main(int argc, char** argv) {
     }
     pp::node::NodeBootstrapResult* boot_ptr = &(*boot);
     // Lab only (pp_local_test.sh --suite dht): GET /dht/find?peer_id=… starts a DHT lookup.
-    pp::node::StatusHttpActions actions;
+    pp::node::NodeStatusActions actions;
     if (const char* lab_find = std::getenv("PP_NODE_LAB_DHT_FIND"); lab_find && std::string(lab_find) == "1") {
       actions.dht_find = [boot_ptr](const std::string& peer_id) {
         if (!boot_ptr->mesh) {
@@ -1258,7 +1261,7 @@ int main(int argc, char** argv) {
     }
     // State control steers the node: loopback binds only. Draining (or retiring) makes every service take nothing new
     // and say so in its replies, so clients go elsewhere; heartbeat or not; with one, the directory hears it too.
-    if (pp::node::IsLoopbackStatusBindHost(bind->host)) {
+    if (pp::core::IsLoopbackStatusBindHost(bind->host)) {
       pp::node::NodeHeartbeat* hb = heartbeat ? &*heartbeat : nullptr;
       actions.set_state = [hb, boot_ptr](const std::string& state) {
         const auto parsed = pp::node::ParseHeartbeatState(state);
@@ -1271,15 +1274,17 @@ int main(int argc, char** argv) {
         return true;
       };
     }
+    pp::core::StatusHttpHost host;
+    host.status = [boot_ptr, owner_status]() {
+      pp::node::NodeStatusSnapshot snap = MakeSnapshot(*boot_ptr);
+      snap.owner_status = owner_status->Now();
+      return pp::node::NodeStatusObject(snap);
+    };
+    host.health = [boot_ptr]() { return pp::node::NodeHealthObject(boot_ptr->mesh && boot_ptr->mesh->IsRunning()); };
+    host.routes = pp::node::NodeStatusRoutes(actions);
     if (auto started = status_http.Start(
-            *bind, std::move(auth),
-            [boot_ptr, owner_status]() {
-              pp::node::StatusHttpSnapshot snap = MakeSnapshot(*boot_ptr);
-              snap.owner_status = owner_status->Now();
-              return snap;
-            },
-            std::move(actions),
-            first_run ? pp::node::StatusHttpServer::PageFn(page) : pp::node::StatusHttpServer::PageFn{});
+            *bind, std::move(auth), std::move(host),
+            first_run ? pp::core::StatusHttpServer::PageFn(page) : pp::core::StatusHttpServer::PageFn{});
         !started) {
       root.error << "status HTTP failed: " << started.error().message;
       ShutdownNode(*boot);

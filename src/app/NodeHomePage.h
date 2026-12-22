@@ -4,7 +4,7 @@
 
 #include "app/NodeKeptPin.h"
 #include "app/NodeOwnerStatus.h"
-#include "app/StatusHttpProtocol.h"
+#include "core/product/status/StatusHttpProtocol.h"
 
 #include "core/base/Secret.h"
 

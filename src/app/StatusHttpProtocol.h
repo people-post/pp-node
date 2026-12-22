@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/NodeOwnerStatus.h"
+#include "app/NodeStatus.h"
 
 #include <cstdint>
 #include <functional>
@@ -15,7 +16,7 @@ using namespace ::pp::core;
 
 /** Loopback ops admin bind (default). Not the libp2p listen port. */
 inline constexpr const char* kDefaultStatusHttpBindHost = "127.0.0.1";
-inline constexpr uint16_t kDefaultStatusHttpBindPort = 18518;
+// kDefaultStatusHttpBindPort: NodeStatus.h.
 
 struct StatusHttpBind {
   std::string host = kDefaultStatusHttpBindHost;
