@@ -7,9 +7,6 @@ endif()
 
 include(PpCoreWarnings)
 include(PpNodeNoUiDeps)
-# The status server's HTTP: pp-cpp-core's pp::http alone (its cmake/PpCoreHttp.cmake, from core's files at the pin;
-# pp-specs cpp-source-layout CS020), plain HTTP.
-include(PpCoreHttp)
 # The home page's claim code as a QR (pp-cpp-third-party's qrcodegen).
 include(PpThirdParty)
 pp_node_third_party(qrcodegen)
@@ -85,13 +82,11 @@ add_subdirectory(tools)
 
 if(PP_NODE_BUILD_TESTS)
   add_executable(pp_node_test
-tests/status_http_protocol_test.cpp
-tests/status_on_core_equivalence_test.cpp
+tests/node_status_test.cpp
 tests/node_config_test.cpp
 tests/node_env_overlay_test.cpp
 tests/node_service_asks_test.cpp
 tests/node_heartbeat_test.cpp
-tests/status_http_server_test.cpp
 tests/node_upgrade_notice_test.cpp
 tests/node_home_page_test.cpp
 tests/node_kept_pin_test.cpp
@@ -115,8 +110,6 @@ NodeReset.cpp
 NodeUpgradeNotice.cpp
 NodeMetrics.cpp
 NodeStatus.cpp
-StatusHttpProtocol.cpp
-StatusHttpServer.cpp
 NodeConfigLoad.cpp
 NodeEnvOverlay.cpp
 NodeServiceAsks.cpp
@@ -136,7 +129,6 @@ NodeServiceAsks.cpp
     pp_mesh_host
     pp_core_product_status
     pp_core_sockets
-    pp::http
     qrcodegen
     Threads::Threads
   )
