@@ -24,6 +24,7 @@
 #include "core/net/ClientCompat.h"
 #include "common/runtime/AppRuntime.h"
 #include "common/runtime/AppRuntime.h"
+#include "common/LogText.h"
 #include "common/Logger.h"
 
 #include <cstdlib>
@@ -291,7 +292,7 @@ Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options) {
       secrets->UnregisterDekConsumer(identity);
       return Error(mesh->AmpLastError().empty() ? "amp stack failed" : mesh->AmpLastError());
     }
-    log.info << "amp stack listen=" << mesh->AmpListenMultiaddr();
+    log.info << "amp stack listen=" << ::pp::logging::LogAddress(mesh->AmpListenMultiaddr());
     // It asks only its helpers to look others up, and nobody without them (home-node HN009).
     StartOrgSeedServices(*mesh, *identity, config->mesh, ResolveMeshRole(config->mesh) == MeshRole::Node,
                          AppVersionString(), HelperPeerIds(config->outward));
@@ -308,18 +309,23 @@ Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options) {
   result.mesh = std::move(mesh);
 
   const std::string peer_id = result.mesh->LocalPeerId(); // empty while Amp is down
+  // CS029/CS031: the node's own address is written by its kind (whole when it publishes it, as a seed in the
+  // directory does) and its peer id shortened; the status page shows both whole (a screen is not a log).
   const std::string listen = [&]() -> std::string {
     if (!result.mesh) {
       return "(none)";
     }
     const auto advertised = result.mesh->AdvertisedListenMultiaddrs();
     if (!advertised.empty()) {
-      return advertised.front();
+      return ::pp::logging::LogAddress(advertised.front(), result.config.mesh.mesh_publish
+                                                               ? ::pp::logging::Published::kYes
+                                                               : ::pp::logging::Published::kNo);
     }
-    return result.mesh->AmpListenMultiaddr().empty() ? std::string("(none)") : result.mesh->AmpListenMultiaddr();
+    return result.mesh->AmpListenMultiaddr().empty() ? std::string("(none)")
+                                                     : ::pp::logging::LogAddress(result.mesh->AmpListenMultiaddr());
   }();
-  log.info << "pp-node listening on " << listen << (peer_id.empty() ? std::string() : (" peer=" + peer_id))
-           << " underlay=amp"
+  log.info << "pp-node listening on " << listen
+           << (peer_id.empty() ? std::string() : (" peer=" + ::pp::logging::LogId(peer_id))) << " underlay=amp"
            << " circuit-relay=" << (result.config.mesh.capabilities.circuit_relay ? "on" : "off")
            << " media-relay=" << (result.config.mesh.capabilities.media_relay ? "on" : "off")
            << " dht=" << (result.config.mesh.capabilities.dht ? "on" : "off");
