@@ -246,6 +246,7 @@ void CloseNodeProfile(NodeBootstrapResult& opened) {
     if (opened.secrets) {
       opened.secrets->UnregisterDekConsumer(opened.identity.get());
     }
+    opened.identity->ClearDek(); // the vault's Shutdown wipes only the consumers still registered
   }
   if (opened.secrets) {
     opened.secrets->Shutdown();

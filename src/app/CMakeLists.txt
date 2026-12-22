@@ -90,6 +90,7 @@ tests/node_heartbeat_test.cpp
 tests/node_upgrade_notice_test.cpp
 tests/node_home_page_test.cpp
 tests/node_kept_pin_test.cpp
+tests/node_profile_close_test.cpp
 tests/node_owner_status_test.cpp
 tests/node_mesh_publish_test.cpp
 tests/node_outward_test.cpp
@@ -113,6 +114,7 @@ NodeStatus.cpp
 NodeConfigLoad.cpp
 NodeEnvOverlay.cpp
 NodeServiceAsks.cpp
+NodeBootstrap.cpp
   )
   target_include_directories(pp_node_test PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/..
@@ -121,6 +123,7 @@ NodeServiceAsks.cpp
   target_link_libraries(pp_node_test PRIVATE
     GTest::gtest
     GTest::gtest_main
+    pp_node_hosting
     pp_core_product_data
     pp_core_base
     pp_core_tls
