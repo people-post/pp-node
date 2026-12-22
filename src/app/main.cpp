@@ -22,6 +22,7 @@
 #include "core/product/PlatformLogDefaults.h"
 #include "core/product/DeploymentProfile.h"
 #include "common/runtime/AppRuntime.h"
+#include "common/LogText.h"
 #include "common/Logger.h"
 #include "common/Utilities.h"
 #include "common/ValueJson.h"
@@ -1124,7 +1125,8 @@ int main(int argc, char** argv) {
         return started.error();
       }
       root.info << "first-run mode: " << (new_pin ? "set" : "enter") << " the node's PIN on its page, http://"
-                << status_http.BoundEndpoint() << "/ (by the box's address or .local name on the home network)";
+                << ::pp::logging::LogAddress(status_http.BoundEndpoint())
+                << "/ (by the box's address or .local name on the home network)";
       if (pp::node::IsLoopbackStatusBindHost(bind->host)) {
         root.warning << "first-run page on loopback only: set --status-addr 0.0.0.0:18518 to reach it from the home "
                         "network";
@@ -1224,7 +1226,8 @@ int main(int argc, char** argv) {
     if (status_token.empty() && !pp::node::IsLoopbackStatusBindHost(bind->host)) {
       // Anyone who reaches the port reads /status and /metrics. A firewall may be all that
       // stands in front of it; set PP_NODE_STATUS_TOKEN (a refusal here is planned once deploys do).
-      root.warning << "status HTTP on " << bind->host << " without a token: set PP_NODE_STATUS_TOKEN";
+      root.warning << "status HTTP on " << ::pp::logging::LogAddress(bind->host)
+                   << " without a token: set PP_NODE_STATUS_TOKEN";
     }
     pp::node::NodeBootstrapResult* boot_ptr = &(*boot);
     // Lab only (pp_local_test.sh --suite dht): GET /dht/find?peer_id=… starts a DHT lookup.
@@ -1238,17 +1241,17 @@ int main(int argc, char** argv) {
         // NotStarted at once, on this thread (the request is refused); anything else answers later, on the io lane.
         auto asked = std::make_shared<std::atomic<bool>>(false);
         auto refused = std::make_shared<std::atomic<bool>>(false);
-        boot_ptr->mesh->FindPeerRecord(
-            peer_id, [peer_id, asked, refused](pp::node::mesh::MeshHost::PeerRecordRoe found) {
-              auto log = pp::node::logging::getLogger("pp-node");
-              if (found) {
-                log.info << "lab dht find " << peer_id << " found from_cache=" << found->from_cache;
-              } else if (!asked->load() && found.error().GetCode() == pp::node::mesh::AmpDhtProtocol::Err::NotStarted) {
-                refused->store(true); // the DHT is down: no lookup started
-              } else {
-                log.info << "lab dht find " << peer_id << " failed: " << found.error().message;
-              }
-            });
+        boot_ptr->mesh->FindPeerRecord(peer_id, [peer_id, asked,
+                                                 refused](pp::node::mesh::MeshHost::PeerRecordRoe found) {
+          auto log = pp::node::logging::getLogger("pp-node");
+          if (found) {
+            log.info << "lab dht find " << ::pp::logging::LogId(peer_id) << " found from_cache=" << found->from_cache;
+          } else if (!asked->load() && found.error().GetCode() == pp::node::mesh::AmpDhtProtocol::Err::NotStarted) {
+            refused->store(true); // the DHT is down: no lookup started
+          } else {
+            log.info << "lab dht find " << ::pp::logging::LogId(peer_id) << " failed: " << found.error().message;
+          }
+        });
         asked->store(true);
         return !refused->load();
       };

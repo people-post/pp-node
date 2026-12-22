@@ -51,6 +51,7 @@ python3 scripts/check/check_test_subdirs.py
 ./scripts/check/check_core_cmake_copies.sh
 ./scripts/check/check_private_infra.sh
 ./scripts/check/check_release_pins.sh
+python3 scripts/check/check_log_text.py              # ids and addresses in logs through their helpers (CS029, CS031)
 ./scripts/check/check_format.sh                      # clang-format 23.1.5
 ```
 
@@ -76,6 +77,9 @@ builds their images and runs the image smoke, and configures every supported mod
   pp-cpp-common's and pp-cpp-core's at the pin. Change them there; `check_core_cmake_copies.sh` compares.
 - **Only this repository's tests.** pp-cpp-core's testing setup is on (`PP_CORE_TESTING`), its tests are off
   (`PP_CORE_BUILD_TESTS`).
+- **A log is written to be sent** (pp-specs cpp-source-layout CS029, CS031). No secret or content at any level; an
+  account, device or peer id goes through `LogId`, an address through `LogAddress` (pp-cpp-common's `LogText.h`).
+  `check_log_text.py` (pp-cpp-common's, copied unchanged) refuses a bare one; a screen the operator reads is not a log.
 - **Public repository.** Backend URLs and relay ids come into release builds from CI secrets and variables, never from
   the tree. `check_private_infra.sh` and `check_relay_ids.sh` guard this.
 

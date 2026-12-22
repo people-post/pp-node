@@ -42,6 +42,12 @@ jobs:
       # never a candidate, a dev tag, a branch or a commit. The script is one text shared with its consumers' copies.
       - name: Release pins (a release branch pins library tags only)
         run: ./scripts/check/check_release_pins.sh
+      # pp-specs cpp-source-layout CS029 / CS031: a log line writes an account, device or peer id through LogId and an
+      # address through LogAddress (common/LogText.h). The script is pp-cpp-common's, copied unchanged.
+      - name: Log text (ids and addresses through their helpers; pp-cpp-common's check, copied)
+        run: |
+          python3 scripts/check/check_log_text.py --self-test
+          python3 scripts/check/check_log_text.py
       - name: pp-node dashboard is the generator's output
         run: python3 packaging/pp-node/monitoring/gen_grafana_dashboard.py | diff -u packaging/pp-node/monitoring/grafana-dashboard.json -
       - name: C++ formatting (clang-format 23.1.5)
