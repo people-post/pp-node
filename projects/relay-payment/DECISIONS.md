@@ -169,11 +169,11 @@ not once: each tip's own authority proof is replayed from block 0, and the trail
 certificate the relay holds or any node in the same read shows. A tip of a lower generation than the highest verified
 in that read is refused. The highest certificate is held in memory only: after a restart the relay relies on the
 node's proof again, as a fresh wallet does. [DESIGN.md](DESIGN.md) § What the relay checks itself.  
-**Amended 2026-12-23 (proposed, awaiting Hongwei), the statement is a check:** with pp-ledger lib-v7.4.0, the Decision
-first said the relay takes FN010's statement when served, else FN009 over the held headers. It now always takes FN009's
-block and checks the statement against it. A statement that names the same block makes the final block stated. One that
-doesn't verify is the serving node's fault and is dropped. One the beacon's key signed that names another block is
-refused, said and counted, and FN009's block stands, as pp-ledger's relays treat it. **Why:** the relay holds the
-headers FN009 reads, so the check costs nothing. Taking the statement over the headers would let one wrong signature
-move the cursor past blocks this relay checked as not final, against this decision's title. A client that holds no
-headers is the one that takes the statement as its source.
+**Amended 2026-12-23 (Hongwei), the statement is a check:** with pp-ledger lib-v7.4.0, the Decision first said the relay
+takes FN010's statement when served, else FN009 over the held headers. It now always takes FN009's block and checks the
+statement against it. A statement that names the same block makes the final block stated. One that doesn't verify is the
+serving node's fault and is dropped. One the beacon's key signed that names another block is refused, said and counted,
+and FN009's block stands, as pp-ledger's relays treat it. **Why:** the relay holds the headers FN009 reads, so the check
+costs nothing. Taking the statement over the headers would let one wrong signature move the cursor past blocks this
+relay checked as not final, against this decision's title. A client that holds no headers is the one that takes the
+statement as its source.

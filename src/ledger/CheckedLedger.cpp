@@ -170,6 +170,8 @@ struct CheckedLedger::Impl {
   bool final_stated = false;
   /** The beacon generation a refused statement was last logged for: logged once a generation. */
   std::optional<uint64_t> refused_logged;
+  /** The nodes, with the beacon generation, a statement that doesn't verify was logged for. */
+  std::set<std::pair<size_t, uint64_t>> unverified_logged;
   std::set<size_t> behind_logged;
   /**
    * Per account, each lowest block a read needed (its `from` - 1) and when it was last asked for, by the clock. One
@@ -347,10 +349,12 @@ struct CheckedLedger::Impl {
       auto named = verify::finalOfTip(*c.trail, c.tip, *c.statement);
       if (named) {
         c.named = named.value();
-      } else {
+      } else if (unverified_logged.emplace(c.node, c.tip.generation).second) {
+        // Said once per node and generation, as a refused statement is: a node that keeps serving one says it once.
         Log().warning << "ledger " << options.network_id << ": " << nodes[c.node]->Name()
                       << " served a final block statement for tip " << c.tip.height
-                      << " that does not verify; not taken: " << named.error().message;
+                      << " that does not verify; not taken (said once for this node and generation): "
+                      << named.error().message;
       }
     }
     return {};
