@@ -207,9 +207,16 @@ Not built yet: the watcher above takes a ledger node's answers.
   - FN009 in a library tag;
   - the filter `TX_TO_ACCOUNT` uses, as a library function, so the relay counts what a node would;
   - later, a read of several blocks in one request.
-- **Open:** on a quiet network a block turns final only when a later tip lands past its `finalAt`: the next heartbeat,
-  or the next transaction. Admission (until `finalAt` + 1 h) can end before the credit comes. One answer is for
-  admission to last until the credit while the block stays under a verified tip and the network isn't stale.
+- **Open: a quiet network.** A block turns final only when a later tip lands past its `finalAt`: the next heartbeat,
+  or the next transaction. With a heartbeat of days, the credit waits days, and so does the stale bound above.
+  Admission keeps its rule (until `finalAt` + 1 h, RP008), so it doesn't come to depend on how quiet a network is.
+  The cause is the network's heartbeat. pp-ledger chooses between two answers:
+  - pp-ledger FN010 states the heartbeat a network that takes payments sets: some minutes;
+  - the beacon signs a statement as of a slot, without a block, so finality moves on with no new block.
+
+  Once pp-ledger chooses, this section says which. It also says what the relay does on a network whose heartbeat is
+  longer than admission's margin. The proposed default is `payment_unavailable` for early admission only, with the
+  reason, while counting goes on.
 
 ## 3. Settings and operators
 
