@@ -214,8 +214,9 @@ private:
 class NodePaymentLedgers {
 public:
   /**
-   * `relay_dir`: the relay role's folder; each network's highest beacon certificate is kept in its
-   * `ledger-certificates` folder, one file a network (named by the network id in hex), across starts (RP012).
+   * `relay_dir`: the relay role's folder; each network's highest beacon certificate and the lowest tip of its
+   * generation are kept in its `ledger-certificates` folder, one file a network (named by the network id in hex),
+   * across starts (RP012).
    */
   NodePaymentLedgers(mesh::MeshHost& mesh, const relay::RelaySettings& settings, const std::string& folder,
                      const std::string& relay_dir) {
@@ -237,7 +238,7 @@ public:
         log.warning << "relay payments: the card for " << network << " names no node to read; not used";
         continue;
       }
-      const std::string kept = relay_dir + "/ledger-certificates/" + HexOf(network) + ".record";
+      const std::string kept = relay_dir + "/ledger-certificates/" + HexOf(network) + ".kept";
       ledgers_.emplace(network, std::make_shared<CardPaymentLedger>(mesh, std::move(card), kept));
     }
     for (const auto& [network, _] : ledgers_) {

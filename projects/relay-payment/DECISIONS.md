@@ -173,6 +173,11 @@ node's proof again, as a fresh wallet does. [DESIGN.md](DESIGN.md) § What the r
 file per network and, after a start, taken only as one a node shows out of band would be; one that doesn't check is
 dropped, never a stop. A rotation's certificate still bounds nothing out of band (pp-ledger's rule), so a fresh start
 against nodes that all leave it out stays open. [DESIGN.md](DESIGN.md) § What the relay checks itself.  
+**Note (2026-12-23, a rotation's bound):** with pp-ledger lib-v7.8.0 (B038, B039), a rotation's certificate held out
+of band is bounded by the lowest tip of its generation any read showed, and that tip is kept with the certificate; at
+one generation a takeover's certificate replaces a rotation's. The fresh start is closed for a relay that has the
+certificate and a tip of its generation, kept or shown; with neither it stays open, as for any reader
+(pp-ledger's BEACON_AUTHORITY § Certificates out of band).  
 **Amended 2026-12-23 (Hongwei), the statement is a check:** with pp-ledger lib-v7.4.0, the Decision first said the relay
 takes FN010's statement when served, else FN009 over the held headers. It now always takes FN009's block and checks the
 statement against it. A statement that names the same block makes the final block stated. One that doesn't verify is the
