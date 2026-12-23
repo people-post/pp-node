@@ -11,8 +11,10 @@
 #include "common/Logger.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <deque>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <set>
@@ -70,7 +72,7 @@ Roe<void> CheckBlock(const LLedger::ChainNode& block, const uint64_t height, con
   return {};
 }
 
-void Scan(const LLedger::ChainNode& block, const uint64_t account, Held& held) {
+void Scan(const LLedger::ChainNode& block, const uint64_t account, const size_t max_meta, Held& held) {
   std::vector<ChainTransfer> found;
   for (const auto& t : verify::transfersTo(block, account)) {
     found.push_back(ChainTransfer{.height = t.height,
@@ -78,7 +80,7 @@ void Scan(const LLedger::ChainNode& block, const uint64_t account, Held& held) {
                                   .is_transfer = t.type == LLedger::T_DEFAULT,
                                   .token_id = t.tokenId,
                                   .amount = t.amount,
-                                  .meta = t.meta,
+                                  .meta = t.meta.size() <= max_meta ? t.meta : std::string(),
                                   .final_at = t.finalAt});
   }
   if (found.empty()) {
@@ -88,7 +90,7 @@ void Scan(const LLedger::ChainNode& block, const uint64_t account, Held& held) {
   }
 }
 
-Held Compact(const LLedger::ChainNode& block, const std::set<uint64_t>& accounts) {
+Held Compact(const LLedger::ChainNode& block, const std::set<uint64_t>& accounts, const size_t max_meta) {
   Held held{.height = block.block.index,
             .slot = block.block.slot,
             .hash = block.hash,
@@ -96,7 +98,7 @@ Held Compact(const LLedger::ChainNode& block, const std::set<uint64_t>& accounts
             .final_at = block.block.finalAt,
             .to = {}};
   for (const uint64_t account : accounts) {
-    Scan(block, account, held);
+    Scan(block, account, max_meta, held);
   }
   return held;
 }
@@ -135,6 +137,8 @@ struct CheckedLedger::Impl {
 
   mutable std::mutex mu;
   bool closed = false;
+  /** Set by Close before it waits: a read under way stops at its next block. */
+  std::atomic<bool> stopping{false};
   size_t current = 0;
 
   std::optional<LLedger::ChainNode> genesis; // block 0, checked against the card
@@ -158,7 +162,54 @@ struct CheckedLedger::Impl {
   std::optional<std::string> doubt;
   uint64_t behind_total = 0;
   std::set<size_t> behind_logged;
-  std::optional<CheckedStatus> last;
+  /** Follow calls so far: a pass of the reader. */
+  uint64_t pass = 0;
+  /** Per account, the lowest block its last read needs (its `from` - 1) and the pass it asked in. */
+  std::map<uint64_t, std::pair<uint64_t, uint64_t>> asked;
+  /** Per catch-up under way, what it had left to read and how many calls in a row it made no progress. */
+  std::map<std::string, std::pair<uint64_t, int>> progress;
+
+  /** The last status, readable while a read holds `mu`. */
+  struct Snapshot {
+    CheckedStatus status;
+    int64_t slot_start = 0;
+  };
+  mutable std::mutex status_mu;
+  std::optional<Snapshot> snapshot;
+
+  /** What one call may fetch, and until when. */
+  struct Budget {
+    size_t blocks = 0;
+    std::chrono::steady_clock::time_point until;
+  };
+  Budget NewBudget() const {
+    return Budget{options.blocks_per_call, std::chrono::steady_clock::now() + options.time_per_call};
+  }
+  /** Whether a call that has fetched `fetched` blocks must stop here: at least one is fetched, unless stopping. */
+  bool Spent(const Budget& budget, const size_t fetched) const {
+    return stopping || (fetched > 0 && (fetched >= budget.blocks || std::chrono::steady_clock::now() >= budget.until));
+  }
+
+  /**
+   * A catch-up's `remaining` after a call: no progress kStallsBeforeFailure calls in a row is a failure, said, not a
+   * catch-up for ever.
+   */
+  Roe<void> Progress(const std::string& what, const uint64_t remaining) {
+    auto [it, added] = progress.try_emplace(what, std::numeric_limits<uint64_t>::max(), 0);
+    auto& [left, stalls] = it->second;
+    if (remaining < left) {
+      left = remaining;
+      stalls = 0;
+      return {};
+    }
+    if (++stalls < kStallsBeforeFailure) {
+      return {};
+    }
+    progress.erase(it);
+    return Fault(CheckFault::kUnreachable, "reading " + what + " makes no progress (" + std::to_string(remaining) +
+                                               " blocks to go after " + std::to_string(kStallsBeforeFailure) +
+                                               " reads)");
+  }
 
   int64_t Now() const {
     if (options.clock_s) {
@@ -204,8 +255,11 @@ struct CheckedLedger::Impl {
     return {};
   }
 
-  /** `node`'s tip, verified: its block under it, the authority replayed from block 0 up to it. */
-  Roe<Candidate> Verified(const size_t i) {
+  /**
+   * `node`'s tip with its block under it and the authority replayed from block 0 up to it; the tip itself is verified
+   * by Bounded, once every node read has shown its highest certificate.
+   */
+  Roe<Candidate> Proven(const size_t i) {
     LedgerSource& node = *nodes[i];
     if (auto ok = Genesis(node); !ok) {
       return ok.error();
@@ -259,15 +313,24 @@ struct CheckedLedger::Impl {
         c.certificate = seen.value();
       }
     }
-    if (certificate && certificate->generation > c.certificate.generation) {
-      trail.value().setSeenCertificate(certificate); // one this relay saw before, left out of this proof
-    }
-    if (auto ok = trail.value().verifyTip(c.tip); !ok) {
-      return Fault(CheckFault::kUnreachable,
-                   node.Name() + " shows a tip that does not verify: " + std::string(ok.error().message));
-    }
     c.trail.emplace(std::move(trail.value()));
     return c;
+  }
+
+  /**
+   * `c`'s tip verified against its trail bounded by `highest`, the highest certificate this relay holds or any node in
+   * this read showed: a node can't leave a newer certificate out of its proof to have a superseded key's tip taken.
+   */
+  Roe<void> Bounded(Candidate& c, const std::optional<::pp::ledger::BeaconCertificate>& highest) {
+    if (highest && highest->generation > c.certificate.generation) {
+      c.trail->setSeenCertificate(highest);
+      c.certificate = *highest;
+    }
+    if (auto ok = c.trail->verifyTip(c.tip); !ok) {
+      return Fault(CheckFault::kUnreachable,
+                   nodes[c.node]->Name() + " shows a tip that does not verify: " + std::string(ok.error().message));
+    }
+    return {};
   }
 
   /**
@@ -279,12 +342,19 @@ struct CheckedLedger::Impl {
     LedgerSource& node = *nodes[w.from.node];
     const int64_t tip_time = w.from.trail->config().genesisTime +
                              static_cast<int64_t>(w.from.block.block.slot * w.from.trail->config().slotDuration);
+    const Budget budget = NewBudget();
+    const std::string what = "the blocks under tip " + std::to_string(w.from.tip.height);
     for (size_t fetched = 0;;) {
       const Held& low = w.down.back();
       if (run.empty()) {
         if (low.final_at <= tip_time || low.height == 0) {
           break; // the start: from the tip down to the final block
         }
+      } else if (low.height == 0) {
+        doubt = "the chain under the beacon's tip " + std::to_string(w.from.tip.height) + " (from " + node.Name() +
+                ") reaches block 0 without meeting the blocks this relay read as final";
+        walk.reset();
+        return Fault(CheckFault::kInDoubt, *doubt);
       } else if (low.height <= run.back().height + 1) {
         const Held* below = At(low.height - 1);
         if (below && below->hash == low.previous_hash) {
@@ -298,27 +368,34 @@ struct CheckedLedger::Impl {
         }
         // A block above the final one was dropped: walk on down to where the chains meet.
       }
-      if (fetched == options.blocks_per_call) {
+      if (Spent(budget, fetched)) {
+        const uint64_t floor = run.empty() ? 0 : run.back().height;
+        if (auto moving = Progress(what, low.height - std::min(low.height, floor)); !moving) {
+          walk.reset();
+          return moving.error();
+        }
         return false;
       }
       const uint64_t height = low.height - 1;
       auto block = node.Block(height);
       if (!block) {
-        walk.reset();
-        current = Next(current);
+        // The blocks walked so far stand by their hashes: the next node goes on from here.
+        w.from.node = Next(w.from.node);
+        current = w.from.node;
         return Fault(CheckFault::kUnreachable,
                      node.Name() + ": block " + std::to_string(height) + ": " + block.error().message);
       }
       if (auto ok = CheckBlock(block.value(), height, low.previous_hash); !ok) {
-        walk.reset();
-        current = Next(current);
+        w.from.node = Next(w.from.node);
+        current = w.from.node;
         return Fault(CheckFault::kUnreachable, node.Name() + " served a block " + std::to_string(height) +
                                                    " that is not the one under block " + std::to_string(low.height) +
                                                    ": " + ok.error().message);
       }
-      w.down.push_back(Compact(block.value(), w.accounts));
+      w.down.push_back(Compact(block.value(), w.accounts, options.max_meta));
       ++fetched;
     }
+    progress.erase(what);
     if (w.down.back().height == 0 && w.down.back().hash != options.genesis_hash) {
       walk.reset();
       current = Next(current);
@@ -365,8 +442,17 @@ struct CheckedLedger::Impl {
         break;
       }
     }
-    // The blocks below the last final one read are done with: every cursor read up to it.
-    const uint64_t keep = before.value_or(run.front().height);
+    // The blocks below the last final one read are done with, except what a reader asked for in its last two passes:
+    // a cursor further down keeps what is read for it until it reads past.
+    uint64_t keep = before.value_or(run.front().height);
+    for (auto it = asked.begin(); it != asked.end();) {
+      if (it->second.second + 2 < pass) {
+        it = asked.erase(it);
+        continue;
+      }
+      keep = std::min(keep, it->second.first);
+      ++it;
+    }
     while (run.size() > 1 && run.front().height < keep) {
       run.pop_front();
     }
@@ -384,6 +470,7 @@ struct CheckedLedger::Impl {
   }
 
   Roe<CheckedStatus> Follow() {
+    ++pass;
     if (doubt) {
       return Fault(CheckFault::kInDoubt, *doubt);
     }
@@ -407,13 +494,18 @@ struct CheckedLedger::Impl {
     if (!tip) {
       return Fault(CheckFault::kUnreachable, "no ledger node has shown a tip that verifies");
     }
-    last = Status();
-    if (heartbeat_s > 0 && last->tip_age_s > static_cast<int64_t>(heartbeat_s) + kStaleMarginS) {
-      return Fault(CheckFault::kStale,
-                   "no ledger node shows a signed tip newer than " + std::to_string(last->tip_age_s) + " s (block " +
-                       std::to_string(tip->height) + "); the heartbeat is " + std::to_string(heartbeat_s) + " s");
+    const CheckedStatus last = Status();
+    {
+      const std::lock_guard<std::mutex> lock(status_mu);
+      snapshot = Snapshot{.status = last, .slot_start = SlotStart(tip_slot)};
     }
-    return *last;
+    // A network with no heartbeat can't be told stale: only the comparison between nodes holds there.
+    if (heartbeat_s > 0 && last.tip_age_s > static_cast<int64_t>(heartbeat_s) + kStaleMarginS) {
+      return Fault(CheckFault::kStale, "no ledger node shows a signed tip newer than " +
+                                           std::to_string(last.tip_age_s) + " s (block " + std::to_string(tip->height) +
+                                           "); the heartbeat is " + std::to_string(heartbeat_s) + " s");
+    }
+    return last;
   }
 
   /** The tips the current node and the next show, verified; a walk starts from the highest that is news. */
@@ -425,7 +517,7 @@ struct CheckedLedger::Impl {
     const size_t asks = nodes.size() > 1 ? 2 : 1;
     for (size_t k = 0; k < asks; ++k) {
       const size_t i = (first + k) % nodes.size();
-      auto c = Verified(i);
+      auto c = Proven(i);
       if (c) {
         found.push_back(std::move(c.value()));
         continue;
@@ -436,6 +528,40 @@ struct CheckedLedger::Impl {
         current = Next(current);
       }
     }
+    // Every tip is bounded by the highest certificate among the held one and all those read, and none of a lower
+    // generation than the highest verified in this read is taken.
+    std::optional<::pp::ledger::BeaconCertificate> highest = certificate;
+    for (const auto& c : found) {
+      if (!highest || c.certificate.generation > highest->generation) {
+        highest = c.certificate;
+      }
+    }
+    uint64_t top_generation = generation;
+    std::erase_if(found, [&](Candidate& c) {
+      auto ok = Bounded(c, highest);
+      if (!ok) {
+        why.push_back(ok.error().message);
+        all_wrong_network = false;
+        if (c.node == current) {
+          current = Next(current);
+        }
+        return true;
+      }
+      top_generation = std::max(top_generation, c.tip.generation);
+      return false;
+    });
+    std::erase_if(found, [&](const Candidate& c) {
+      if (c.tip.generation >= top_generation) {
+        return false;
+      }
+      why.push_back(nodes[c.node]->Name() + " shows a tip of beacon generation " + std::to_string(c.tip.generation) +
+                    ", older than " + std::to_string(top_generation) + " another node showed");
+      all_wrong_network = false;
+      if (c.node == current) {
+        current = Next(current);
+      }
+      return true;
+    });
     if (found.empty()) {
       std::string text;
       for (const auto& w : why) {
@@ -482,10 +608,13 @@ struct CheckedLedger::Impl {
     auto best = std::max_element(found.begin(), found.end(),
                                  [](const Candidate& a, const Candidate& b) { return a.tip.height < b.tip.height; });
     if (best == found.end() || (tip && best->tip.height <= tip->height)) {
-      return {}; // nothing newer than what is held
+      // Nothing newer than what is held: the next read asks the next pair, so a third node is reached when two
+      // stopped advancing.
+      current = Next(current);
+      return {};
     }
     WalkState w{.from = std::move(*best), .accounts = Accounts(), .down = {}};
-    w.down.push_back(Compact(w.from.block, w.accounts));
+    w.down.push_back(Compact(w.from.block, w.accounts, options.max_meta));
     walk = std::move(w);
     return {};
   }
@@ -497,8 +626,13 @@ struct CheckedLedger::Impl {
   Roe<bool> ScanAccount(const uint64_t account, const uint64_t from) {
     auto [it, added] = scanned_from.try_emplace(account, run.back().height + 1);
     LedgerSource& node = *nodes[current];
+    const Budget budget = NewBudget();
+    const std::string what = "account " + std::to_string(account) + "'s transfers";
     for (size_t fetched = 0; it->second > std::max(from, run.front().height); ++fetched) {
-      if (fetched == options.blocks_per_call) {
+      if (Spent(budget, fetched)) {
+        if (auto moving = Progress(what, it->second - std::max(from, run.front().height)); !moving) {
+          return moving.error();
+        }
         return false;
       }
       const uint64_t height = it->second - 1;
@@ -514,9 +648,10 @@ struct CheckedLedger::Impl {
         return Fault(CheckFault::kUnreachable, node.Name() + " served a block " + std::to_string(height) +
                                                    " that is not the one held: " + ok.error().message);
       }
-      Scan(block.value(), account, held);
+      Scan(block.value(), account, options.max_meta, held);
       it->second = height;
     }
+    progress.erase(what);
     return true;
   }
 
@@ -526,8 +661,9 @@ struct CheckedLedger::Impl {
     std::set<uint64_t> accounts = Accounts();
     accounts.insert(account);
     const uint64_t old_front = run.front().height;
+    const Budget budget = NewBudget();
     for (size_t fetched = 0; run.front().height > height; ++fetched) {
-      if (fetched == options.blocks_per_call) {
+      if (Spent(budget, fetched)) {
         break;
       }
       const uint64_t below = run.front().height - 1;
@@ -543,7 +679,7 @@ struct CheckedLedger::Impl {
                                                    " that is not the one under block " + std::to_string(below + 1) +
                                                    ": " + ok.error().message);
       }
-      run.push_front(Compact(block.value(), accounts));
+      run.push_front(Compact(block.value(), accounts, options.max_meta));
     }
     for (const uint64_t a : accounts) {
       auto [it, added] = scanned_from.try_emplace(a, run.back().height + 1);
@@ -557,7 +693,15 @@ struct CheckedLedger::Impl {
     if (run.front().height == 0 && run.front().hash != options.genesis_hash) {
       return Fault(CheckFault::kWrongNetwork, node.Name() + "'s chain starts at another block 0 than the card's");
     }
-    return run.front().height <= height;
+    const std::string what = "the blocks down to " + std::to_string(height);
+    if (run.front().height > height) {
+      if (auto moving = Progress(what, run.front().height - height); !moving) {
+        return moving.error();
+      }
+      return false;
+    }
+    progress.erase(what);
+    return true;
   }
 
   /** `account` by a proof against a checked block's state root, from the current node, else the next. */
@@ -590,6 +734,11 @@ struct CheckedLedger::Impl {
       if (!held) {
         why.push_back(node.Name() + " proves account " + std::to_string(account) + " at block " + std::to_string(at) +
                       ", not one this relay checked");
+        continue;
+      }
+      if (!run.empty() && held->slot + kBehindSlots <= run.back().slot) {
+        why.push_back(node.Name() + " proves account " + std::to_string(account) + " at block " + std::to_string(at) +
+                      ", " + std::to_string(kBehindSlots) + " or more slots under the checked tip");
         continue;
       }
       const std::string hash = held->hash;
@@ -628,10 +777,17 @@ struct CheckedLedger::Impl {
     if (!tip || run.empty()) {
       return Fault(CheckFault::kUnreachable, "no ledger node has shown a tip that verifies");
     }
+    if (through_tip && heartbeat_s == 0) {
+      return Error(
+          "the network seals no block while idle (heartbeat 0), so a stale tip cannot be told from a quiet "
+          "one: nobody is admitted before a payment is final");
+    }
     if (through_tip && static_cast<int64_t>(heartbeat_s) > kAdmissionMarginS) {
       return Error("the network's heartbeat (" + std::to_string(heartbeat_s) +
                    " s) is longer than admission's hour: nobody is admitted before a payment is final");
     }
+    // Kept from trimming while this reader's cursor is below the final block (see Join).
+    asked[account] = {from > 0 ? from - 1 : 0, pass};
     if (walk && !walk->accounts.contains(account) && !scanned_from.contains(account)) {
       return Fault(CheckFault::kCatchingUp, "reading the blocks under a new tip first");
     }
@@ -737,6 +893,7 @@ Roe<std::unique_ptr<CheckedLedger>> CheckedLedger::Open(mesh::MeshHost& mesh, co
 }
 
 void CheckedLedger::Close() {
+  impl_->stopping = true; // a read under way stops at its next block, so the lock comes soon
   const std::lock_guard<std::mutex> lock(impl_->mu);
   if (impl_->closed) {
     return;
@@ -757,11 +914,14 @@ Roe<CheckedStatus> CheckedLedger::Follow() {
 }
 
 std::optional<CheckedStatus> CheckedLedger::LastStatus() const {
-  const std::lock_guard<std::mutex> lock(impl_->mu);
-  if (!impl_->tip) {
+  // Not under `mu`: a long read must not hold up the status a metrics scrape asks for.
+  const std::lock_guard<std::mutex> lock(impl_->status_mu);
+  if (!impl_->snapshot) {
     return std::nullopt;
   }
-  return impl_->Status();
+  CheckedStatus status = impl_->snapshot->status;
+  status.tip_age_s = impl_->Now() - impl_->snapshot->slot_start;
+  return status;
 }
 
 Roe<bool> CheckedLedger::AccountExists(const uint64_t account) {

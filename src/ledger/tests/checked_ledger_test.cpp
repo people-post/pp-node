@@ -6,6 +6,8 @@
 
 #include "../LedgerSource.h"
 
+#include "ledger/chain/AuthorityTrail.h"
+#include "ledger/chain/ClientVerify.h"
 #include "ledger/client/Client.h"
 #include "ledger/operation/Operation.h"
 #include "ledger/test_chain/TestChain.h"
@@ -88,6 +90,9 @@ public:
     if (down) {
       return Error("connection refused");
     }
+    if (held_proof) {
+      return *held_proof;
+    }
     auto proof = client_.fetchAccountProof(account);
     if (!proof) {
       return Error(proof.error().message);
@@ -101,9 +106,12 @@ public:
 
   /** Shows this state (an old tip) instead of the chain's. */
   void HoldState() { held_state = client_.fetchBeaconState().value(); }
+  /** Proves `account` as it is now (at today's tip) from here on. */
+  void HoldProof(const uint64_t account) { held_proof = client_.fetchAccountProof(account).value(); }
 
   bool down = false;
   std::optional<LClient::BeaconState> held_state;
+  std::optional<LClient::AccountProof> held_proof;
   std::function<void(LClient::BeaconState&)> alter_state;
   std::function<void(LLedger::ChainNode&)> alter_block;
   std::function<void(LClient::AccountProof&)> alter_account;
@@ -127,8 +135,8 @@ protected:
     pay_to_ = chain_->accounts().at(1).id;
   }
 
-  /** A ledger over `count` nodes, the first `a`, the second `b`. */
-  void Open(const size_t count = 1, const size_t blocks_per_call = 2000) {
+  /** A ledger over `count` nodes: `a`, `b`, `c`. */
+  void Open(const size_t count = 1, const size_t blocks_per_call = 2000, const size_t max_meta = 64) {
     std::vector<std::unique_ptr<ledger::LedgerSource>> nodes;
     auto first = std::make_unique<Node>("node-a", *chain_);
     a_ = first.get();
@@ -138,11 +146,17 @@ protected:
       b_ = second.get();
       nodes.push_back(std::move(second));
     }
+    if (count > 2) {
+      auto third = std::make_unique<Node>("node-c", *chain_);
+      c_ = third.get();
+      nodes.push_back(std::move(third));
+    }
     ledger_ = CheckedLedger::OpenOn(std::move(nodes),
                                     CheckedLedger::Options{.network_id = chain_->networkId(),
                                                            .genesis_hash = chain_->genesisHash(),
                                                            .clock_s = [this] { return chain_->now() + skew_s_; },
-                                                           .blocks_per_call = blocks_per_call});
+                                                           .blocks_per_call = blocks_per_call,
+                                                           .max_meta = max_meta});
   }
 
   /** A payment to pay_to with `meta`, sealed in the next block; its height. */
@@ -209,6 +223,7 @@ protected:
   int64_t skew_s_ = 0;
   Node* a_ = nullptr;
   Node* b_ = nullptr;
+  Node* c_ = nullptr;
   std::unique_ptr<CheckedLedger> ledger_;
 };
 
@@ -444,6 +459,122 @@ TEST_F(CheckedLedgerTest, AProofThatDoesNotCheckCountsAsNoAnswerAndTheNextNodeIs
   auto other = ledger_->AccountExists(pay_to_);
   ASSERT_FALSE(other);
   EXPECT_EQ(FaultOf(other.error()), CheckFault::kUnreachable) << other.error().message;
+}
+
+} // namespace
+
+namespace {
+
+TEST_F(CheckedLedgerTest, ACursorFarUnderTheFinalBlockIsReachedWhileTheChainMoves) {
+  std::vector<uint64_t> paid;
+  for (int i = 0; i < 12; ++i) {
+    paid.push_back(Pay(100 + i, "ref-" + std::to_string(i)));
+  }
+  SettleAll();
+  Open(1, /*blocks_per_call=*/2);
+  auto start = FollowUntilDone();
+  ASSERT_TRUE(start) << start.error().message;
+  ASSERT_TRUE(start->final_height);
+  ASSERT_GE(*start->final_height, paid.back());
+  // A relay restarted with its cursor 10 blocks and more under the final block; a block is sealed between every call.
+  const uint64_t from = paid.front();
+  std::optional<ledger::ChainTransfersPage> page;
+  int calls = 0;
+  for (; calls < 200 && !page; ++calls) {
+    Pay(1, "meanwhile");
+    auto followed = ledger_->Follow();
+    ASSERT_TRUE(followed || FaultOf(followed.error()) == CheckFault::kCatchingUp) << followed.error().message;
+    auto read = ledger_->TransfersTo(pay_to_, from, "", false);
+    if (read) {
+      page = std::move(read.value());
+    } else {
+      ASSERT_EQ(FaultOf(read.error()), CheckFault::kCatchingUp) << read.error().message;
+    }
+  }
+  ASSERT_TRUE(page) << "never reached the cursor in " << calls << " calls";
+  std::vector<std::string> metas = Metas(*page);
+  ASSERT_GE(metas.size(), 12u);
+  EXPECT_EQ(metas.front(), "ref-0");
+}
+
+TEST_F(CheckedLedgerTest, AProofAtABlockFarUnderTheTipIsRefusedAndTheNextNodeAsked) {
+  Open(2);
+  a_->HoldProof(pay_to_ + 1000); // "absent", proven at today's tip
+  ASSERT_TRUE(chain_->advance(7 * (CheckedLedger::kBehindSlots + 5)));
+  Pay(1, "later");
+  auto exists = ledger_->AccountExists(pay_to_ + 1000);
+  ASSERT_TRUE(exists) << exists.error().message;
+  EXPECT_FALSE(*exists) << "node-b's fresh proof";
+
+  b_->held_proof = a_->held_proof;
+  auto old = ledger_->AccountExists(pay_to_ + 1000);
+  ASSERT_FALSE(old) << "a proof " << CheckedLedger::kBehindSlots << " slots under the tip is no answer";
+  EXPECT_EQ(FaultOf(old.error()), CheckFault::kUnreachable);
+  EXPECT_NE(old.error().message.find("slots under the checked tip"), std::string::npos) << old.error().message;
+}
+
+TEST_F(CheckedLedgerTest, ALongMetaIsNotHeld) {
+  const std::string long_meta(65, 'm');
+  Pay(500, long_meta);
+  Pay(501, "short");
+  Open(1, 2000, /*max_meta=*/64);
+  ASSERT_TRUE(FollowUntilDone());
+  auto tail = ReadUntilDone(1, "", true);
+  ASSERT_TRUE(tail) << tail.error().message;
+  EXPECT_EQ(Metas(*tail), (std::vector<std::string>{"", "short"})) << "a meta over the bound is never a reference";
+}
+
+TEST_F(CheckedLedgerTest, TwoNodesThatStoppedGiveWayToAThirdThatMovesOn) {
+  Open(3);
+  ASSERT_TRUE(FollowUntilDone());
+  a_->HoldState();
+  b_->HoldState();
+  const uint64_t paid = Pay(500, "ref-1");
+  std::optional<uint64_t> tip;
+  for (int i = 0; i < 4 && tip != paid; ++i) {
+    auto followed = FollowUntilDone();
+    ASSERT_TRUE(followed) << followed.error().message;
+    tip = followed->tip_height;
+  }
+  EXPECT_EQ(tip, paid) << "node-c, the third, is asked";
+}
+
+TEST_F(CheckedLedgerTest, TheFinalBlockIsTheOnePpLedgersFinalUnderTipGives) {
+  Open();
+  LClient client;
+  client.setTransport(chain_->transport());
+  const auto check = [&](const std::string& when) {
+    auto followed = FollowUntilDone();
+    ASSERT_TRUE(followed) << when << ": " << followed.error().message;
+    auto state = client.fetchBeaconState();
+    ASSERT_TRUE(state && state.value().signedTip) << when;
+    const auto& tip = *state.value().signedTip;
+    ASSERT_EQ(tip.height, followed->tip_height) << when;
+    std::vector<LLedger::ChainNode> blocks;
+    for (uint64_t h = tip.height + 1; h-- > 0;) {
+      blocks.push_back(client.fetchBlock(h).value());
+    }
+    auto proof = client.fetchAuthorityProof(tip.height);
+    ASSERT_TRUE(proof) << when;
+    auto trail = ::pp::ledger::verify::authorityAt(blocks.back(), chain_->genesisHash(), proof.value(), tip.height,
+                                                   blocks.front().block.epoch);
+    ASSERT_TRUE(trail) << when << ": " << trail.error().message;
+    auto final = ::pp::ledger::verify::finalUnderTip(trail.value(), tip, blocks);
+    ASSERT_TRUE(final) << when << ": " << final.error().message;
+    ASSERT_EQ(followed->final_height.has_value(), final.value().has_value()) << when;
+    if (final.value()) {
+      EXPECT_EQ(*followed->final_height, final.value()->height) << when;
+    }
+  };
+  check("a new chain");
+  Pay(1, "early");
+  ASSERT_TRUE(chain_->advance(1800));
+  Pay(2, "middle");
+  ASSERT_TRUE(chain_->advance(1900));
+  Pay(3, "late");
+  check("some blocks final, some not");
+  SettleAll();
+  check("all final");
 }
 
 } // namespace

@@ -5,6 +5,7 @@
 #include "mesh/host/MeshHost.h"
 #include "common/Error.h"
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -73,8 +74,14 @@ public:
     std::string genesis_hash;
     /** Unix seconds; empty: the system clock. */
     std::function<int64_t()> clock_s;
-    /** Blocks fetched in one call at most; a longer run goes on in the next call (kCatchingUp). */
+    /** Blocks fetched in one call at most, and the time it may take; a longer run goes on next call (kCatchingUp). */
     size_t blocks_per_call = 2000;
+    std::chrono::milliseconds time_per_call{15000};
+    /**
+     * A transfer's meta longer than this is held empty: what a reader counts by is short (a payment reference is 31
+     * bytes), and a payer must not fill the relay's memory with long ones.
+     */
+    size_t max_meta = 64;
   };
 
   /** A node this many slots behind the highest verified tip is skipped for that read. */
@@ -85,6 +92,8 @@ public:
   static constexpr int64_t kAdmissionMarginS = 3600;
   /** Blocks in one page of transfers. */
   static constexpr uint64_t kPageBlocks = 1000;
+  /** Calls in a row a catch-up may make no progress before it counts as the nodes not answering. */
+  static constexpr int kStallsBeforeFailure = 5;
 
   /** The card's nodes over the mesh's Amp (its guest view). Fails when the mesh isn't started or no node is named. */
   static Roe<std::unique_ptr<CheckedLedger>> Open(mesh::MeshHost& mesh, const NetworkCardInfo& card);
@@ -97,9 +106,11 @@ public:
   /**
    * Brings the chain up to the newest tip a node shows that verifies: the current node's and, when the card names
    * more than one, the next one's. Then where it stands; else why not (FaultOf). A stale tip still moves the chain.
+   * Every tip is bounded by the highest beacon certificate held or shown in the read (memory only). A read that
+   * brings nothing newer moves on by one node.
    */
   Roe<CheckedStatus> Follow();
-  /** Where it stood at the last Follow, the tip's age as of now; none before a tip verified. */
+  /** Where it stood at the last Follow, the tip's age as of now; none before a tip verified. Never waits on a read. */
   std::optional<CheckedStatus> LastStatus() const;
 
   /**
@@ -107,18 +118,20 @@ public:
    * block, or with `through_tip` up to the tip, each then with its block's `final_at`. `after` (raw) is block
    * from-1's hash, empty on a first read; a different one gives `rewound` and nothing else. A block below what is
    * held is fetched and checked by its link down from the held ones. An account asked for the first time is
-   * scanned in the held blocks: kCatchingUp while that is under way.
+   * scanned in the held blocks: kCatchingUp while that is under way. What a reader asked for in its last two passes
+   * (Follow calls) is held until it has read past it.
    */
   Roe<ChainTransfersPage> TransfersTo(uint64_t account, uint64_t from, const std::string& after, bool through_tip);
 
   /**
    * Whether `account` exists, by a node's proof against the state root of a block checked under a verified tip
-   * (pp-ledger verify::checkAccountProof). A node whose proof doesn't check, or is of a block not checked here,
-   * counts as not answering: the next node is asked. An error when none gives one that checks.
+   * (pp-ledger verify::checkAccountProof). A node's proof is of its newest block: one that doesn't check, is of a
+   * block not checked here, or is kBehindSlots or more under the verified tip counts as not answering, and the next
+   * node is asked. An error when none gives one that checks.
    */
   Roe<bool> AccountExists(uint64_t account);
 
-  /** Stops reading: calls fail from here on. Idempotent. */
+  /** Stops reading: a read under way stops at its next block, and calls fail from here on. Idempotent. */
   void Close();
 
 private:
