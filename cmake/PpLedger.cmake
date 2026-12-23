@@ -20,6 +20,12 @@ endif()
 # pp-ledger's own apps, HTTP server and tests build in its repo: each is off when another project adds it (its defaults;
 # pp-specs cpp-source-layout CS014). Its -Werror follows the build's PP_WARNINGS_AS_ERRORS (since lib-v2.2.0).
 
+# Its in-process test chain (pp::ledger_test_chain) is a test helper: on with this repository's tests, for the checked
+# ledger reads (projects/relay-payment RP012). Its tests stay off.
+if(PP_NODE_BUILD_TESTS)
+  set(PP_LEDGER_BUILD_TEST_CHAIN ON CACHE BOOL "Build the in-process test chain (pp::ledger_test_chain)")
+endif()
+
 pp_pin_make_available(pp-ledger)
 
 if(NOT TARGET pp_server)

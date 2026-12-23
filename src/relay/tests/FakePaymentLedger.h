@@ -42,7 +42,13 @@ public:
     if (fail) {
       return Error("connection refused");
     }
-    return LedgerStatus{.network_id = network, .finalized_height = finalized, .doubt = doubt};
+    if (doubt) {
+      return Error(static_cast<int32_t>(LedgerFault::kInDoubt), *doubt);
+    }
+    if (fault) {
+      return Error(static_cast<int32_t>(*fault), "fault " + std::to_string(static_cast<int>(*fault)));
+    }
+    return LedgerStatus{.network_id = network, .finalized_height = finalized, .tip_age_s = 0, .behind_total = 0};
   }
 
   Roe<LedgerTransfersPage> TransfersTo(const uint64_t account, const uint64_t from, const std::string& after) override {
@@ -85,7 +91,7 @@ public:
       return Error("connection refused");
     }
     if (!reads_tail) {
-      return Error("the node does not read version 2"); // a node before pp-ledger lib-v4.5.0
+      return Error("the network's heartbeat is longer than admission's hour");
     }
     LedgerTransfersPage page{.network_id = network, .genesis_hash = genesis, .finalized_height = finalized};
     page.next_height = from;
@@ -153,9 +159,12 @@ public:
   std::string network = kNetwork;
   std::string genesis = Hash('G');
   std::optional<uint64_t> finalized = 0;
+  /** Evidence the checked reader holds that the history is in doubt: its status fails with kInDoubt. */
   std::optional<std::string> doubt;
+  /** Another fault its status fails with (kStale, kCatchingUp, ...). */
+  std::optional<LedgerFault> fault;
   bool fail = false;
-  /** False: a node before pp-ledger lib-v4.5.0, which refuses the read through the tip. */
+  /** False: a ledger that can't read ahead of finality (a heartbeat over admission's hour). */
   bool reads_tail = true;
   uint64_t missing_account = 0;
   uint64_t page_blocks = 1000;

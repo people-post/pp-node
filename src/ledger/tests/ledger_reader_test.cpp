@@ -1,6 +1,7 @@
 // Reading a ledger network from the node (projects/relay-payment RP003): its cards from a folder, by network, and the
 // chain reader's refusals before it reads anything.
 
+#include "node/ledger/CheckedLedger.h"
 #include "node/ledger/LedgerReader.h"
 
 #include "ledger/client/NetworkCard.h"
@@ -90,10 +91,12 @@ TEST(GenesisFromHexTest, SixtyFourHexDigitsOnly) {
   EXPECT_FALSE(GenesisFromHex(std::string(63, '0') + "g"));
 }
 
-TEST(ChainReaderTest, ItNeedsANodeAndAStartedMesh) {
+TEST(CheckedLedgerOpenTest, ItNeedsANodeAndAStartedMesh) {
   mesh::MeshHost mesh{mesh::MeshExecutors{}, MetricsRegistry::Global()};
-  EXPECT_FALSE(static_cast<bool>(ChainReader::Open(mesh, {})));
-  auto stopped = ChainReader::Open(mesh, {kNodeA});
+  NetworkCardInfo card{.network_id = "pp-test-net", .genesis_hash = std::string(32, 'G'), .nodes = {}};
+  EXPECT_FALSE(static_cast<bool>(CheckedLedger::Open(mesh, card)));
+  card.nodes = {kNodeA};
+  auto stopped = CheckedLedger::Open(mesh, card);
   ASSERT_FALSE(static_cast<bool>(stopped));
   EXPECT_NE(stopped.error().message.find("not started"), std::string::npos);
 }

@@ -300,6 +300,55 @@ TEST_F(PaymentWatcherTest, AHistoryInDoubtStopsIt) {
   EXPECT_EQ(WhyNot(watcher_->StartCursor({kNetwork, kPayTo})).code, Reason::kHistoryInDoubt);
 }
 
+TEST_F(PaymentWatcherTest, AStaleTipStopsItUntilAFreshOneIsShown) {
+  Quote(kRefA, "alice", 100);
+  ledger_->fault = relay::LedgerFault::kStale;
+  ledger_->AddBlock({Pay(kRefA, 100)});
+  ledger_->FinalizeAll();
+  watcher_->ReadOnce();
+  EXPECT_FALSE(Kept(kRefA).credited_ms);
+  EXPECT_FALSE(watcher_->Available(kNetwork).available) << "at once, not after three reads";
+  EXPECT_EQ(watcher_->Available(kNetwork).code, Reason::kLedgerUnreachable);
+  EXPECT_EQ(WhyNot(watcher_->StartCursor({kNetwork, kPayTo})).code, Reason::kLedgerUnreachable);
+
+  ledger_->fault.reset();
+  watcher_->ReadOnce();
+  EXPECT_TRUE(watcher_->Available(kNetwork).available);
+  EXPECT_TRUE(Kept(kRefA).credited_ms);
+}
+
+TEST_F(PaymentWatcherTest, ReadingALongRunNeitherFailsNorStopsAndCountsOnceDone) {
+  Quote(kRefA, "alice", 100);
+  ledger_->AddBlock({Pay(kRefA, 100)});
+  ledger_->FinalizeAll();
+  ledger_->fault = relay::LedgerFault::kCatchingUp;
+  for (int i = 0; i < relay::PaymentWatcher::kFailuresBeforeUnavailable + 2; ++i) {
+    watcher_->ReadOnce();
+  }
+  EXPECT_TRUE(watcher_->Available(kNetwork).available) << "a part read each pass is no failure";
+  EXPECT_FALSE(Kept(kRefA).credited_ms);
+  EXPECT_EQ(WhyNot(watcher_->StartCursor({kNetwork, kPayTo})).code, Reason::kLedgerUnreachable)
+      << "a new quote waits: the relay says to try again shortly";
+
+  ledger_->fault.reset();
+  watcher_->ReadOnce();
+  EXPECT_TRUE(Kept(kRefA).credited_ms);
+}
+
+TEST_F(PaymentWatcherTest, ARefusalThatRepeatsKeepsItUnavailableAndSaysWhy) {
+  Quote(kRefA, "alice", 100);
+  ledger_->fail = true;
+  for (int i = 0; i < 20; ++i) {
+    watcher_->ReadOnce();
+  }
+  const auto now = watcher_->Available(kNetwork);
+  EXPECT_FALSE(now.available);
+  EXPECT_EQ(now.code, Reason::kLedgerUnreachable);
+  EXPECT_NE(now.reason.find("connection refused"), std::string::npos);
+  EXPECT_EQ(WhyNot(watcher_->StartCursor({kNetwork, kPayTo})).code, Reason::kLedgerUnreachable);
+  EXPECT_EQ(watcher_->CheckPayTo({kNetwork, kPayTo}).code, Reason::kLedgerUnreachable);
+}
+
 TEST_F(PaymentWatcherTest, WithoutACardOrSettingItCantTakePayment) {
   has_card_ = false;
   const auto now = watcher_->Available(kNetwork);

@@ -162,4 +162,9 @@ pp-ledger decision, a format change). It is not needed now.
 **Alternatives rejected:** a switch between checked and unchecked reading (two paths to keep, and the weaker one
 stays reachable); trusting a majority of the card's nodes (a card may name one node, and agreement is not proof);
 waiting for a proven list of an account's transfers (a later pp-ledger format change, not needed at today's block
-rates).
+rates).  
+**Note (2026-12-23, as built):** the decision text stands; this says how the authority is built. It is built per tip,
+not once: each tip's own authority proof is replayed from block 0, and the trail is bounded by the highest beacon
+certificate the relay holds or any node in the same read shows. A tip of a lower generation than the highest verified
+in that read is refused. The highest certificate is held in memory only: after a restart the relay relies on the
+node's proof again, as a fresh wallet does. [DESIGN.md](DESIGN.md) § What the relay checks itself.

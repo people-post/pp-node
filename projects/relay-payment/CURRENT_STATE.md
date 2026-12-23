@@ -1,9 +1,11 @@
 # Paying a relay — current state
 
-**2026-12-23:** RP012 accepted (Hongwei, with pp-ledger FN010 and FN011): the watcher is to check the chain itself
-(verified tips, blocks under them, account proofs) instead of taking a ledger node's answers. pp-ledger lib-v7.2.0,
-pinned on main, has the checks it needs (FN009 stands in until FN010's statement is built). The build is next
-(phase 7), with the old reading removed in the same change.
+**2026-12-23:** phase 7 built (RP012, draft): the watcher reads through `CheckedLedger`, which checks the chain
+itself (block 0, the authority, verified tips, blocks and their records under them, FN009's final block, `pay_to` by
+account proof); `ChainReader`, the reading of a node's answers, is removed. Tested on pp-ledger's in-process test chain
+with nodes that lie, fall behind or go away for days. FN010's statement is used once pp-ledger serves it.
+After review: a cursor far under the final block is reached while the chain moves, a stalled catch-up fails and says
+so, every tip is bounded by the highest certificate read, and a third node is reached when two stop advancing.
 
 **2026-12-17:** steps 1 to 6 are merged (#97); admission before finality is built on its own branch.
 
@@ -17,7 +19,7 @@ pinned on main, has the checks it needs (FN009 stands in until FN010's statement
 - Step 3: pp-cpp-core v7.6.0, pp-specs v1.6.0 and pp-ledger lib-v4.4.0 pinned. `offer-set` runs core's
   `ReceiveRelayOfferSet`, so priced offers are taken on a network the relay can read. `pay-quote` (`RelayPayments`)
   makes and answers quotes, with its cursor read from the ledger when a quote is made. The ledger capability reads
-  network cards and final transfers (`ChainReader`); the node app joins them to the relay (`NodePaymentLedgers`), from
+  network cards and final transfers (`ChainReader`, replaced by `CheckedLedger` in phase 7); the node app joins them to the relay (`NodePaymentLedgers`), from
   the settings (`node.relay.payment_network`, `_ledger`, `_genesis`) and the networks folder.
 
 - Step 4: on a priced relay `register` and the receipt's renewal need paid time from every account but the owner,

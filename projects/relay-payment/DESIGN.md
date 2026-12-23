@@ -45,8 +45,8 @@ Each part holds one state and is tested alone ([RP001](DECISIONS.md#rp001--four-
 watcher before the mesh.
 
 **Where the ledger is read.** pp-ledger's types stay in the ledger capability, which the relay doesn't build on: it
-reads the network cards (`ReadNetworkCards`) and a network's final transfers through pp-ledger's client on the node's
-Amp (`ChainReader`), in plain types. The relay reads through its own `PaymentLedger`, and the node app joins the two.
+reads the network cards (`ReadNetworkCards`) and follows a network through pp-ledger's client on the node's Amp,
+checking every answer (`CheckedLedger`, RP012), in plain types. The relay reads through its own `PaymentLedger`, and the node app joins the two.
 So a node built with the relay but without the ledger capability takes no priced offer (`payment_unavailable`);
 pp-node-plus, the edition we ship with the relay, has the ledger too.
 
@@ -99,7 +99,7 @@ pp-node-plus, the edition we ship with the relay, has the ledger too.
   payment on that network.
 - **No pin of its own:** the network's id and genesis are the card's. A page with another network or genesis stops
   the watcher until a person looks.
-- **The cursor** is per (network, `pay_to`). The quote call reads the ledger's `finalizedHeight + 1` before it makes
+- **The cursor** is per (network, `pay_to`). The quote call reads the checked final height + 1 (RP012) before it makes
   a quote (an empty page whose `nextHeight` and `lastHash` are the cursor) and keeps it with the quote in one
   transaction, unless that account has a cursor already; a ledger it can't read then means no quote. So no transfer
   to a new reference can be final before the cursor. The cursor is dropped when no reference to that account is open ([RP006](DECISIONS.md#rp006--the-watcher-reads-from-the-first-open-reference-on-and-forgets-when-none-is-open)).
@@ -142,36 +142,61 @@ pp-node-plus, the edition we ship with the relay, has the ledger too.
 
 ### What the relay checks itself (RP012)
 
-Not built yet: the watcher above takes a ledger node's answers.
-[RP012](DECISIONS.md#rp012--a-transfer-counts-only-if-this-node-checked-it) replaces that reading in one change. It uses pp-ledger's client checks, as a wallet runs them.
+[RP012](DECISIONS.md#rp012--a-transfer-counts-only-if-this-node-checked-it): the watcher reads through the ledger
+capability's `CheckedLedger`, which uses pp-ledger's client checks as a wallet runs them. No reading of a node's
+answers is left.
 
-- **The authority.** Once per network and process:
-  - block 0 from a card node, checked (`checkGenesis`) against the card's genesis hash;
-  - the authority proof, replayed from it (`authorityAt`).
-
-  Held in memory. A newer beacon certificate moves it once its admin signatures check.
+- **The authority.**
+  - Block 0 from a card node, checked (`checkGenesis`) against the card's genesis hash, once per network and process.
+  - With each tip, the node's authority proof up to it, replayed from block 0 (`authorityAt`), so a newer certificate
+    or config is in it once its admin signatures check. A certificate the node holds out of band is taken when it
+    checks (`acceptOutOfBand`).
+  - Every tip of a read is bounded (`setSeenCertificate`) by the highest certificate among the one the relay holds
+    and those every node in that read showed, and a tip of a lower generation than the highest verified in the read
+    is refused. So a node can't leave a newer certificate out of its proof to have a superseded key's tip taken,
+    even on the first read after a key change.
+  - The highest certificate is held in memory only. After a restart the relay relies on the nodes' proofs again, as
+    a fresh wallet does, until a read shows it again.
 - **Each read:**
   - The beacon state from the current node and, when the card names more than one, from the next in turn. Each
     signed tip is verified (`AuthorityTrail::verifyTip`), and the higher verified tip is taken.
+  - A read that brings nothing newer moves on by one node, so on a card of three or more, two nodes that stopped
+    advancing don't keep the others from being asked.
   - Two verified tips at one height with different hashes are equivocation evidence the relay holds itself: the
-    history is in doubt, and the relay stops.
+    history is in doubt, and the relay stops. That evidence is in memory only: a restart clears it, and the relay
+    stops again as soon as it reads the two tips again.
   - The blocks from the cursor up to that tip, each fetched once. `checkBlocksUnderTip` checks them, the lowest must
     link to the cursor's hash, and each body is checked against its `txRoot`. A block that fails is that node's fault:
     the relay goes to the next node and counts nothing from it.
 - **Final:**
   - The final block is the one the tip's signed statement names, when the network serves one (pp-ledger FN010,
-    `finalOfTip`). Otherwise it is the same rule over the held headers (FN009, `finalUnderTip`).
+    `finalOfTip`). Otherwise it is the same rule over the held headers (FN009). The relay keeps no headers, so it
+    applies `finalUnderTip`'s comparison to its held entries; a test on pp-ledger's test chain holds the two equal.
   - The cursor moves to the final block. For each block above it, the relay holds only its hash, its `finalAt` and its
     seen rows.
   - The relay never uses a node's `finalizedHeight`, `rewound` or doubt flags.
 - **Counting and admission** read the checked records: final blocks count (§ What the relay counts), and blocks above
   them under the verified tip are seen (RP008).
-  - Without a statement, the relay must hold the run between the cursor and the tip to find the final block. Past
-    20,000 blocks it counts nothing and admits nobody early: `payment_unavailable` (`ledger_unreachable`) with that
-    reason.
+  - Without a statement, the relay holds the run from the last final block it read up to the tip, an entry per
+    block (hash, `finalAt`, the transfers to the accounts it reads): some 100 bytes each, so a day's run is about 1 MB.
+  - A transfer's `meta` over 64 bytes is not held (a reference is 31): such a transfer is never a reference.
+  - A long run (a first start, a stop of days) is read up to 2,000 blocks or 15 seconds a read, from the tip down to
+    the held blocks; nothing counts from it until it all links. Meanwhile the network stays available (it is no
+    failure), a new quote is refused `payment_unavailable` (`ledger_unreachable`, "try again shortly"), and what was
+    seen stands.
+  - A cursor further down than the held run (a relay restarted after a stop) is read down to in the same parts. The
+    blocks read for it stay held, under the final block, while any read asked for that block in the last 5 minutes
+    (several watcher passes), so a new tip doesn't drop them before the cursor passes. Each block asked for is kept
+    on its own: a quote's read of the same account, from the final block up, never shortens the watcher's.
+  - A catch-up that makes no progress over 5 reads in a row is a failure (`ledger_unreachable`, saying what it was
+    reading), not a catch-up for ever.
+  - The status a metrics scrape reads is the last pass's, so a long read never holds it up. At the node's stop the
+    ledger readers close before the relay stops: a read under way ends at its next block and later ones fail at once,
+    so the watcher's last pass doesn't run out its budgets.
 - **The `pay_to` account** (RP011, and each quote): the relay reads its proof (`fetchAccountProof`, `checkAccountProof`)
   against the state root of a block checked under the verified tip.
-  - A node that answers without a proof that checks counts as not answering, and the next node is asked.
+  - A node that answers without a proof that checks, or with a proof of a block 30 slots or more under the verified
+    tip, counts as not answering, and the next node is asked.
   - With none left, `offer-set` is refused `payment_unavailable` (`ledger_unreachable`) as today, and the owner tries
     again.
 - **A slow node.** The relay can't make a node serve a new tip, but it notices one that doesn't:
@@ -182,7 +207,8 @@ Not built yet: the watcher above takes a ledger node's answers.
     - The network is then unavailable (`ledger_unreachable`, "no ledger node shows a signed tip newer than …").
     - A payer's `pay-quote` and the owner's status page say so.
     - `pp_relay_pay_network_available{network}` is 0, and `pp_relay_pay_tip_age_seconds{network}` shows the age.
-    - A network with no heartbeat has only the comparison between nodes.
+    - A network with no heartbeat (`heartbeatSlots` 0) has only the comparison between nodes: a stale tip can't be
+      told from a quiet one there, so the relay admits nobody early on it (counting goes on).
   - With one node on the card, or with every node behind together, a hold-back shows only as the stale bound. The
     card is the operator's, and a second node is the remedy.
 - **Still on a node's word, and why:**
@@ -206,8 +232,8 @@ Not built yet: the watcher above takes a ledger node's answers.
     change), not needed now.
 - **From pp-ledger:** lib-v7.2.0 (pinned) has the public check of a block's records against its `txRoot`, FN009, and
   the filter `TX_TO_ACCOUNT` uses as a library function (`ClientVerify.h`), so the relay counts what a node would.
-  Still to come: FN010's signed statement (until then, FN009 within the 20,000-block limit), and later a read of
-  several blocks in one request.
+  Still to come: FN010's signed statement (until then, FN009 over the held entries), and later a read of several
+  blocks in one request.
 - **A quiet network.** A block turns final only when a later tip lands past its `finalAt`: the next heartbeat, or
   the next transaction. Admission keeps its rule (until `finalAt` + 1 h, RP008), so it doesn't come to depend on how
   quiet a network is.
@@ -249,6 +275,13 @@ account's paid time, its quotes and what was counted); changing the offer stays 
 - The call path end to end in-process: an account asks a quote, the fake ledger gets the transfer, the watcher
   credits, `register` is taken; without it, `payment_required`.
 - The node lab's N-RELAY-PAY: a real local ledger network (pp-ledger's smoke library), about an hour for finality.
+- `CheckedLedger` on pp-ledger's in-process test chain (RP012): nodes that lie in each field, fall behind, stop
+  advancing or go away for days; a cursor far under the final block reached while the chain moves and quotes read the
+  same account; old or false account proofs; and its final block equal to `verify::finalUnderTip`'s.
+- Open:
+  - The certificate bound (a node leaving a newer certificate out of its proof) needs a test chain that can change
+    the beacon key: to ask of pp-ledger.
+  - A network with no heartbeat is tested with the lib-v7.3.0 pin, whose test chain sets `heartbeatSlots`.
 
 ## 6. What the relay says, and what an offer may promise
 
