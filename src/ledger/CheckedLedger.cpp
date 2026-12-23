@@ -162,10 +162,11 @@ struct CheckedLedger::Impl {
   std::optional<std::string> doubt;
   uint64_t behind_total = 0;
   std::set<size_t> behind_logged;
-  /** Follow calls so far: a pass of the reader. */
-  uint64_t pass = 0;
-  /** Per account, the lowest block its last read needs (its `from` - 1) and the pass it asked in. */
-  std::map<uint64_t, std::pair<uint64_t, uint64_t>> asked;
+  /**
+   * Per account, each lowest block a read needed (its `from` - 1) and when it was last asked for, by the clock. One
+   * caller's read never replaces another's: each block asked for is kept until nobody asked for it for kAskedKeepS.
+   */
+  std::map<uint64_t, std::map<uint64_t, int64_t>> asked;
   /** Per catch-up under way, what it had left to read and how many calls in a row it made no progress. */
   std::map<std::string, std::pair<uint64_t, int>> progress;
 
@@ -353,6 +354,7 @@ struct CheckedLedger::Impl {
       } else if (low.height == 0) {
         doubt = "the chain under the beacon's tip " + std::to_string(w.from.tip.height) + " (from " + node.Name() +
                 ") reaches block 0 without meeting the blocks this relay read as final";
+        progress.erase(what);
         walk.reset();
         return Fault(CheckFault::kInDoubt, *doubt);
       } else if (low.height <= run.back().height + 1) {
@@ -363,6 +365,7 @@ struct CheckedLedger::Impl {
         if (!below || (final_height && low.height - 1 <= *final_height)) {
           doubt = "the chain under the beacon's tip " + std::to_string(w.from.tip.height) + " (from " + node.Name() +
                   ") does not hold block " + std::to_string(low.height - 1) + " this relay read as final";
+          progress.erase(what);
           walk.reset();
           return Fault(CheckFault::kInDoubt, *doubt);
         }
@@ -442,16 +445,18 @@ struct CheckedLedger::Impl {
         break;
       }
     }
-    // The blocks below the last final one read are done with, except what a reader asked for in its last two passes:
-    // a cursor further down keeps what is read for it until it reads past.
+    // The blocks below the last final one read are done with, except what a reader asked for lately: a cursor
+    // further down keeps what is read for it until nobody asked for it for kAskedKeepS.
     uint64_t keep = before.value_or(run.front().height);
-    for (auto it = asked.begin(); it != asked.end();) {
-      if (it->second.second + 2 < pass) {
-        it = asked.erase(it);
+    const int64_t now = Now();
+    for (auto account = asked.begin(); account != asked.end();) {
+      std::erase_if(account->second, [&](const auto& entry) { return now - entry.second > kAskedKeepS; });
+      if (account->second.empty()) {
+        account = asked.erase(account);
         continue;
       }
-      keep = std::min(keep, it->second.first);
-      ++it;
+      keep = std::min(keep, account->second.begin()->first);
+      ++account;
     }
     while (run.size() > 1 && run.front().height < keep) {
       run.pop_front();
@@ -470,7 +475,6 @@ struct CheckedLedger::Impl {
   }
 
   Roe<CheckedStatus> Follow() {
-    ++pass;
     if (doubt) {
       return Fault(CheckFault::kInDoubt, *doubt);
     }
@@ -787,7 +791,7 @@ struct CheckedLedger::Impl {
                    " s) is longer than admission's hour: nobody is admitted before a payment is final");
     }
     // Kept from trimming while this reader's cursor is below the final block (see Join).
-    asked[account] = {from > 0 ? from - 1 : 0, pass};
+    asked[account][from > 0 ? from - 1 : 0] = Now();
     if (walk && !walk->accounts.contains(account) && !scanned_from.contains(account)) {
       return Fault(CheckFault::kCatchingUp, "reading the blocks under a new tip first");
     }

@@ -185,12 +185,14 @@ answers is left.
     failure), a new quote is refused `payment_unavailable` (`ledger_unreachable`, "try again shortly"), and what was
     seen stands.
   - A cursor further down than the held run (a relay restarted after a stop) is read down to in the same parts. The
-    blocks read for it stay held, under the final block, while its reader keeps asking (within its last two reads),
-    so a new tip doesn't drop them before the cursor passes.
+    blocks read for it stay held, under the final block, while any read asked for that block in the last 5 minutes
+    (several watcher passes), so a new tip doesn't drop them before the cursor passes. Each block asked for is kept
+    on its own: a quote's read of the same account, from the final block up, never shortens the watcher's.
   - A catch-up that makes no progress over 5 reads in a row is a failure (`ledger_unreachable`, saying what it was
     reading), not a catch-up for ever.
-  - The status a metrics scrape reads is the last pass's, so a long read never holds it up; closing stops a read at
-    its next block.
+  - The status a metrics scrape reads is the last pass's, so a long read never holds it up. At the node's stop the
+    ledger readers close before the relay stops: a read under way ends at its next block and later ones fail at once,
+    so the watcher's last pass doesn't run out its budgets.
 - **The `pay_to` account** (RP011, and each quote): the relay reads its proof (`fetchAccountProof`, `checkAccountProof`)
   against the state root of a block checked under the verified tip.
   - A node that answers without a proof that checks, or with a proof of a block 30 slots or more under the verified
@@ -273,6 +275,13 @@ account's paid time, its quotes and what was counted); changing the offer stays 
 - The call path end to end in-process: an account asks a quote, the fake ledger gets the transfer, the watcher
   credits, `register` is taken; without it, `payment_required`.
 - The node lab's N-RELAY-PAY: a real local ledger network (pp-ledger's smoke library), about an hour for finality.
+- `CheckedLedger` on pp-ledger's in-process test chain (RP012): nodes that lie in each field, fall behind, stop
+  advancing or go away for days; a cursor far under the final block reached while the chain moves and quotes read the
+  same account; old or false account proofs; and its final block equal to `verify::finalUnderTip`'s.
+- Open:
+  - The certificate bound (a node leaving a newer certificate out of its proof) needs a test chain that can change
+    the beacon key: to ask of pp-ledger.
+  - A network with no heartbeat is tested with the lib-v7.3.0 pin, whose test chain sets `heartbeatSlots`.
 
 ## 6. What the relay says, and what an offer may promise
 

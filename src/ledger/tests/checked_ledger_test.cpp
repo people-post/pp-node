@@ -497,6 +497,47 @@ TEST_F(CheckedLedgerTest, ACursorFarUnderTheFinalBlockIsReachedWhileTheChainMove
   EXPECT_EQ(metas.front(), "ref-0");
 }
 
+TEST_F(CheckedLedgerTest, QuotesAskedMeanwhileDoNotUndoACursorsCatchUp) {
+  std::vector<uint64_t> paid;
+  for (int i = 0; i < 12; ++i) {
+    paid.push_back(Pay(100 + i, "ref-" + std::to_string(i)));
+  }
+  SettleAll();
+  Open(1, /*blocks_per_call=*/2);
+  auto start = FollowUntilDone();
+  ASSERT_TRUE(start) << start.error().message;
+  ASSERT_TRUE(start->final_height);
+  // As before, and between every two cursor reads a quote reads the same account from the final block up, after
+  // three Follow calls of its own (each quote checks the account).
+  const uint64_t from = paid.front();
+  std::optional<ledger::ChainTransfersPage> page;
+  int calls = 0;
+  for (; calls < 200 && !page; ++calls) {
+    Pay(1, "meanwhile");
+    auto followed = ledger_->Follow();
+    ASSERT_TRUE(followed || FaultOf(followed.error()) == CheckFault::kCatchingUp) << followed.error().message;
+    auto read = ledger_->TransfersTo(pay_to_, from, "", false);
+    if (read) {
+      page = std::move(read.value());
+    } else {
+      ASSERT_EQ(FaultOf(read.error()), CheckFault::kCatchingUp) << read.error().message;
+    }
+    for (int q = 0; q < 3; ++q) {
+      auto quote_follow = ledger_->Follow();
+      ASSERT_TRUE(quote_follow || FaultOf(quote_follow.error()) == CheckFault::kCatchingUp)
+          << quote_follow.error().message;
+    }
+    const auto final_now = ledger_->LastStatus();
+    ASSERT_TRUE(final_now && final_now->final_height);
+    auto quote = ledger_->TransfersTo(pay_to_, *final_now->final_height + 1, "", false);
+    ASSERT_TRUE(quote || FaultOf(quote.error()) == CheckFault::kCatchingUp) << quote.error().message;
+  }
+  ASSERT_TRUE(page) << "never reached the cursor in " << calls << " calls";
+  std::vector<std::string> metas = Metas(*page);
+  ASSERT_GE(metas.size(), 12u);
+  EXPECT_EQ(metas.front(), "ref-0");
+}
+
 TEST_F(CheckedLedgerTest, AProofAtABlockFarUnderTheTipIsRefusedAndTheNextNodeAsked) {
   Open(2);
   a_->HoldProof(pay_to_ + 1000); // "absent", proven at today's tip

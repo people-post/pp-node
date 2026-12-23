@@ -520,13 +520,15 @@ public:
 #if defined(PP_NODE_HAS_MAILBOX)
     mailbox_.Stop();
 #endif
+#if defined(PP_NODE_HAS_RELAY) && defined(PP_NODE_HAS_LEDGER)
+    // Before the relay: a ledger read under way stops at its next block and later ones fail at once, so the relay's
+    // watcher ends its pass without running out its budgets. Its ledger reads use the mesh.
+    if (payment_ledgers_) {
+      payment_ledgers_->Close();
+    }
+#endif
 #if defined(PP_NODE_HAS_RELAY)
     relay_.Stop();
-#endif
-#if defined(PP_NODE_HAS_RELAY) && defined(PP_NODE_HAS_LEDGER)
-    if (payment_ledgers_) {
-      payment_ledgers_->Close(); // its ledger reads use the mesh
-    }
 #endif
   }
 

@@ -92,6 +92,11 @@ public:
   static constexpr int64_t kAdmissionMarginS = 3600;
   /** Blocks in one page of transfers. */
   static constexpr uint64_t kPageBlocks = 1000;
+  /**
+   * Seconds a block asked for (a read's `from` - 1) stays held under the final block after the last time any read
+   * asked for it: several of a watcher's passes, so a cursor further down keeps what is read for it.
+   */
+  static constexpr int64_t kAskedKeepS = 300;
   /** Calls in a row a catch-up may make no progress before it counts as the nodes not answering. */
   static constexpr int kStallsBeforeFailure = 5;
 
@@ -118,8 +123,8 @@ public:
    * block, or with `through_tip` up to the tip, each then with its block's `final_at`. `after` (raw) is block
    * from-1's hash, empty on a first read; a different one gives `rewound` and nothing else. A block below what is
    * held is fetched and checked by its link down from the held ones. An account asked for the first time is
-   * scanned in the held blocks: kCatchingUp while that is under way. What a reader asked for in its last two passes
-   * (Follow calls) is held until it has read past it.
+   * scanned in the held blocks: kCatchingUp while that is under way. Each block a read asks from stays held while
+   * any read asked for it within kAskedKeepS: one caller's read never shortens another's.
    */
   Roe<ChainTransfersPage> TransfersTo(uint64_t account, uint64_t from, const std::string& after, bool through_tip);
 
