@@ -230,6 +230,16 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
             r.Gauge("pp_relay_pay_network_available", "1 when the relay can read this ledger network to count payments",
                     {{"network", network}})
                 .Set(watcher->Available(network).available ? 1.0 : 0.0);
+            if (const auto held = watcher->Held(network)) {
+              r.Gauge("pp_relay_pay_tip_age_seconds",
+                      "Seconds since the slot of the newest ledger tip this relay verified started",
+                      {{"network", network}})
+                  .Set(static_cast<double>(held->tip_age_s.value_or(0)));
+              r.Counter("pp_relay_pay_ledger_behind_total",
+                        "Reads that skipped a ledger node 30 slots or more behind the newest verified tip",
+                        {{"network", network}})
+                  .Mirror(held->behind_total);
+            }
           }
         });
   }

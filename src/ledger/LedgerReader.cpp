@@ -35,16 +35,6 @@ int HexDigit(const char c) {
   return -1;
 }
 
-std::string Doubt(const Client::BeaconState& s) {
-  if (s.equivocation) {
-    return "the beacon signed two blocks at height " + std::to_string(s.equivocation->height());
-  }
-  if (s.recovery) {
-    return "a recovery of the beacon is pending";
-  }
-  return {};
-}
-
 } // namespace
 
 std::optional<std::string> GenesisFromHex(const std::string& hex) {
@@ -175,63 +165,6 @@ void ChainReader::Close() {
   impl_->closed = true;
   impl_->runtime->closeHosted();
   impl_->clients.clear();
-}
-
-Roe<ChainStatus> ChainReader::Status() {
-  const std::lock_guard<std::mutex> lock(impl_->mu);
-  auto client = impl_->Current();
-  if (!client) {
-    return client.error();
-  }
-  auto state = (*client)->fetchBeaconState();
-  if (!state) {
-    impl_->Next();
-    return Error(state.error().message);
-  }
-  ChainStatus out{.network_id = state->networkId, .finalized_height = state->finalizedHeight};
-  if (auto doubt = Doubt(*state); !doubt.empty()) {
-    out.doubt = std::move(doubt);
-  }
-  return out;
-}
-
-Roe<ChainTransfersPage> ChainReader::TransfersTo(const uint64_t account, const uint64_t from, const std::string& after,
-                                                 const bool through_tip) {
-  const std::lock_guard<std::mutex> lock(impl_->mu);
-  auto client = impl_->Current();
-  if (!client) {
-    return client.error();
-  }
-  Client::TransfersToRequest request;
-  request.accountId = account;
-  request.fromHeight = from;
-  request.afterHash = after;
-  request.throughTip = through_tip;
-  auto page = (*client)->fetchTransfersTo(request);
-  if (!page) {
-    impl_->Next();
-    return Error(page.error().message);
-  }
-  ChainTransfersPage out{.network_id = page->networkId,
-                         .genesis_hash = page->genesisHash,
-                         .finalized_height = std::nullopt,
-                         .rewound = page->rewound,
-                         .transfers = {},
-                         .next_height = page->nextHeight,
-                         .last_hash = page->lastHash};
-  if (page->hasFinalized) {
-    out.finalized_height = page->finalizedHeight;
-  }
-  for (const auto& t : page->transfers) {
-    out.transfers.push_back(ChainTransfer{.height = t.height,
-                                          .index = t.index,
-                                          .is_transfer = t.type == ::pp::ledger::Ledger::T_DEFAULT,
-                                          .token_id = t.tokenId,
-                                          .amount = t.amount,
-                                          .meta = t.meta,
-                                          .final_at = t.finalAt});
-  }
-  return out;
 }
 
 Roe<bool> ChainReader::AccountExists(const uint64_t account) {

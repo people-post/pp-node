@@ -4,6 +4,7 @@
 // RP003): the relay reads through its PaymentLedger, the ledger capability reads pp-ledger's networks, and this joins
 // them. Header-only: main.cpp includes it when both services are built (PP_NODE_HAS_RELAY, PP_NODE_HAS_LEDGER).
 
+#include "node/ledger/CheckedLedger.h"
 #include "node/ledger/LedgerReader.h"
 #include "node/relay/PaymentLedger.h"
 #include "node/relay/RelaySettings.h"
@@ -14,6 +15,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -21,7 +23,10 @@
 namespace pp::node::app {
 using namespace ::pp::core;
 
-/** One network, as its card names it, read through the ledger capability's ChainReader (opened on first read). */
+/**
+ * One network, as its card names it, read through the ledger capability's CheckedLedger (opened on first read): every
+ * answer checked by this node (projects/relay-payment RP012).
+ */
 class CardPaymentLedger : public relay::PaymentLedger {
 public:
   CardPaymentLedger(mesh::MeshHost& mesh, ledger::NetworkCardInfo card) : mesh_(mesh), card_(std::move(card)) {}
@@ -30,16 +35,24 @@ public:
   const std::string& GenesisHash() const override { return card_.genesis_hash; }
 
   Roe<relay::LedgerStatus> Status() override {
-    auto reader = Reader();
-    if (!reader) {
-      return reader.error();
+    auto checked = Checked();
+    if (!checked) {
+      return checked.error();
     }
-    auto status = (*reader)->Status();
+    auto status = (*checked)->Follow();
     if (!status) {
-      return status.error();
+      return Relayed(status.error());
     }
-    return relay::LedgerStatus{
-        .network_id = status->network_id, .finalized_height = status->finalized_height, .doubt = status->doubt};
+    return ToRelay(*status);
+  }
+
+  std::optional<relay::LedgerStatus> Held() const override {
+    const std::lock_guard<std::mutex> lock(mu_);
+    if (!checked_) {
+      return std::nullopt;
+    }
+    auto status = checked_->LastStatus();
+    return status ? std::optional<relay::LedgerStatus>(ToRelay(*status)) : std::nullopt;
   }
 
   Roe<relay::LedgerTransfersPage> TransfersTo(const uint64_t account, const uint64_t from,
@@ -63,21 +76,58 @@ public:
   void Close() {
     const std::lock_guard<std::mutex> lock(mu_);
     closed_ = true;
+    if (checked_) {
+      checked_->Close();
+    }
     if (reader_) {
       reader_->Close();
     }
   }
 
 private:
+  relay::LedgerStatus ToRelay(const ledger::CheckedStatus& status) const {
+    return relay::LedgerStatus{.network_id = card_.network_id,
+                               .finalized_height = status.final_height,
+                               .tip_age_s = status.tip_age_s,
+                               .behind_total = status.behind_total};
+  }
+
+  /** The ledger capability's fault as the relay's (the same meanings, named on each side). */
+  static Error Relayed(const Error& error) {
+    const auto fault = ledger::FaultOf(error);
+    if (!fault) {
+      return error;
+    }
+    relay::LedgerFault out = relay::LedgerFault::kUnreachable;
+    switch (*fault) {
+      case ledger::CheckFault::kUnreachable:
+        out = relay::LedgerFault::kUnreachable;
+        break;
+      case ledger::CheckFault::kWrongNetwork:
+        out = relay::LedgerFault::kWrongNetwork;
+        break;
+      case ledger::CheckFault::kInDoubt:
+        out = relay::LedgerFault::kInDoubt;
+        break;
+      case ledger::CheckFault::kStale:
+        out = relay::LedgerFault::kStale;
+        break;
+      case ledger::CheckFault::kCatchingUp:
+        out = relay::LedgerFault::kCatchingUp;
+        break;
+    }
+    return Error(static_cast<int32_t>(out), error.message);
+  }
+
   Roe<relay::LedgerTransfersPage> Read(const uint64_t account, const uint64_t from, const std::string& after,
                                        const bool through_tip) {
-    auto reader = Reader();
-    if (!reader) {
-      return reader.error();
+    auto checked = Checked();
+    if (!checked) {
+      return checked.error();
     }
-    auto page = (*reader)->TransfersTo(account, from, after, through_tip);
+    auto page = (*checked)->TransfersTo(account, from, after, through_tip);
     if (!page) {
-      return page.error();
+      return Relayed(page.error());
     }
     relay::LedgerTransfersPage out{.network_id = page->network_id,
                                    .genesis_hash = page->genesis_hash,
@@ -98,6 +148,21 @@ private:
     return out;
   }
 
+  Roe<ledger::CheckedLedger*> Checked() {
+    const std::lock_guard<std::mutex> lock(mu_);
+    if (closed_) {
+      return Error("the node is stopping");
+    }
+    if (!checked_) {
+      auto opened = ledger::CheckedLedger::Open(mesh_, card_);
+      if (!opened) {
+        return opened.error();
+      }
+      checked_ = std::move(*opened);
+    }
+    return checked_.get();
+  }
+
   Roe<ledger::ChainReader*> Reader() {
     const std::lock_guard<std::mutex> lock(mu_);
     if (closed_) {
@@ -115,8 +180,9 @@ private:
 
   mesh::MeshHost& mesh_;
   const ledger::NetworkCardInfo card_;
-  std::mutex mu_;
+  mutable std::mutex mu_;
   bool closed_ = false;
+  std::unique_ptr<ledger::CheckedLedger> checked_;
   std::unique_ptr<ledger::ChainReader> reader_;
 };
 

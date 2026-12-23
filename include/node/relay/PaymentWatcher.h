@@ -25,15 +25,20 @@ using namespace ::pp::core;
  * open; idle, it reads nothing. Each (network, `pay_to`) is read from its cursor over final blocks, and what counts is
  * counted in the store (PaymentStore::Count).
  *
+ * What it reads is what this node checked, as a wallet does (projects/relay-payment RP012): blocks under a verified
+ * tip, never a ledger node's word.
+ *
  * The relay can't take payment on a network (no quote, nothing credited) while: it has no network card or setting for
- * it; its ledger node doesn't answer (3 failed reads in a row); the node serves another network or genesis than the
- * card's; or the history is in doubt (a rewind below a read cursor, or the node says so). Each has a reason, logged
- * when it starts. Reading again re-checks it: nothing is pinned from what a node says.
+ * it; no ledger node gives an answer that checks (3 failed reads in a row); the nodes serve another network or genesis
+ * than the card's; no node shows a tip newer than the heartbeat plus 10 minutes; or the history is in doubt (a rewind
+ * below a read cursor, or evidence this node holds). Each has a reason, logged when it starts. Reading again re-checks
+ * it, except a doubt this node holds: that waits for a person. A long run of blocks (a first start, a stop of days) is
+ * read a part each pass, and counts once it is all read.
  *
  * After the final read, each pass reads the tail too: the blocks past the final cursor up to the tip (PAYMENT.md
  * § Admitted before it is final), into PaymentStore::PutSeen. The tail is read afresh from the final cursor every
- * pass, so a block the ledger dropped is simply no longer seen. A ledger that can't read ahead (a node before
- * pp-ledger lib-v4.5.0) admits nobody early; it is logged once and takes nothing else away.
+ * pass, so a block the ledger dropped is simply no longer seen. A ledger that can't read ahead (a heartbeat longer than
+ * admission's hour) admits nobody early; it is logged once and takes nothing else away.
  */
 class PaymentWatcher {
 public:
@@ -90,6 +95,8 @@ public:
 
   /** Whether the relay can take payment on `network` now. */
   Availability Available(const std::string& network) const;
+  /** Where `network`'s ledger stood at its last read (for the metrics); none before a tip verified. */
+  std::optional<LedgerStatus> Held(const std::string& network) const;
 
 private:
   struct NetworkState {
