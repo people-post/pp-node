@@ -46,6 +46,18 @@ public:
     return ToRelay(*status);
   }
 
+  Roe<relay::LedgerStatus> Glance() override {
+    auto checked = Checked();
+    if (!checked) {
+      return checked.error();
+    }
+    auto status = (*checked)->Glance();
+    if (!status) {
+      return Relayed(status.error());
+    }
+    return ToRelay(*status);
+  }
+
   std::optional<relay::LedgerStatus> Held() const override {
     const std::lock_guard<std::mutex> lock(mu_);
     if (!checked_) {

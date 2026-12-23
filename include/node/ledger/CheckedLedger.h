@@ -77,6 +77,8 @@ public:
     /** Blocks fetched in one call at most, and the time it may take; a longer run goes on next call (kCatchingUp). */
     size_t blocks_per_call = 2000;
     std::chrono::milliseconds time_per_call{15000};
+    /** What a Glance may wait for the reader and then read, and what AccountExists may read. */
+    std::chrono::milliseconds glance_time{1000};
     /**
      * A transfer's meta longer than this is held empty: what a reader counts by is short (a payment reference is 31
      * bytes), and a payer must not fill the relay's memory with long ones.
@@ -115,6 +117,11 @@ public:
    * brings nothing newer moves on by one node.
    */
   Roe<CheckedStatus> Follow();
+  /**
+   * Follow for a call a person waits on: it waits at most glance_time for a read under way (else kCatchingUp) and
+   * reads for at most glance_time, so a short run since the last read is read here and a long one goes on in Follow.
+   */
+  Roe<CheckedStatus> Glance();
   /** Where it stood at the last Follow, the tip's age as of now; none before a tip verified. Never waits on a read. */
   std::optional<CheckedStatus> LastStatus() const;
 

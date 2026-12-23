@@ -51,6 +51,11 @@ public:
     return LedgerStatus{.network_id = network, .finalized_height = finalized, .tip_age_s = 0, .behind_total = 0};
   }
 
+  Roe<LedgerStatus> Glance() override {
+    ++glances;
+    return Status();
+  }
+
   Roe<LedgerTransfersPage> TransfersTo(const uint64_t account, const uint64_t from, const std::string& after) override {
     ++reads;
     if (fail) {
@@ -169,6 +174,7 @@ public:
   uint64_t missing_account = 0;
   uint64_t page_blocks = 1000;
   int reads = 0;
+  int glances = 0;
   std::vector<Block> blocks;
 };
 

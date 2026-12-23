@@ -6,6 +6,8 @@ account proof); `ChainReader`, the reading of a node's answers, is removed. Test
 with nodes that lie, fall behind or go away for days. FN010's statement is used once pp-ledger serves it.
 After review: a cursor far under the final block is reached while the chain moves, a stalled catch-up fails and says
 so, every tip is bounded by the highest certificate read, and a third node is reached when two stop advancing.
+Merged (#140). Then: a quote or offer only glances at the ledger (a second at most), and a network it was refused on
+while catching up is read on by the watcher's passes; an account's blocks are fetched once.
 
 **2026-12-17:** steps 1 to 6 are merged (#97); admission before finality is built on its own branch.
 

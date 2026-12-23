@@ -14,11 +14,13 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <chrono>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -62,6 +64,9 @@ public:
     return out;
   }
   Roe<LLedger::ChainNode> Block(const uint64_t id) override {
+    if (on_block) {
+      on_block();
+    }
     if (down) {
       return Error("connection refused");
     }
@@ -116,6 +121,8 @@ public:
   std::function<void(LLedger::ChainNode&)> alter_block;
   std::function<void(LClient::AccountProof&)> alter_account;
   int blocks_read = 0;
+  /** Runs before each block is served: a test holds a read here. */
+  std::function<void()> on_block;
 
 private:
   std::string name_;
@@ -156,6 +163,7 @@ protected:
                                                            .genesis_hash = chain_->genesisHash(),
                                                            .clock_s = [this] { return chain_->now() + skew_s_; },
                                                            .blocks_per_call = blocks_per_call,
+                                                           .glance_time = glance_time_,
                                                            .max_meta = max_meta});
   }
 
@@ -224,6 +232,7 @@ protected:
   Node* a_ = nullptr;
   Node* b_ = nullptr;
   Node* c_ = nullptr;
+  std::chrono::milliseconds glance_time_{1000};
   std::unique_ptr<CheckedLedger> ledger_;
 };
 
@@ -616,6 +625,72 @@ TEST_F(CheckedLedgerTest, TheFinalBlockIsTheOnePpLedgersFinalUnderTipGives) {
   check("some blocks final, some not");
   SettleAll();
   check("all final");
+}
+
+TEST_F(CheckedLedgerTest, AGlanceWaitsAtMostItsTimeBehindARead) {
+  glance_time_ = std::chrono::milliseconds(200);
+  Open();
+  std::atomic<bool> held{false};
+  std::atomic<bool> release{false};
+  a_->on_block = [&] {
+    held = true;
+    while (!release) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+  };
+  std::thread read([&] { (void)ledger_->Follow(); });
+  while (!held) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  const auto t0 = std::chrono::steady_clock::now();
+  auto glance = ledger_->Glance();
+  const auto waited = std::chrono::steady_clock::now() - t0;
+  release = true;
+  read.join();
+  ASSERT_FALSE(glance);
+  EXPECT_EQ(FaultOf(glance.error()), CheckFault::kCatchingUp) << glance.error().message;
+  EXPECT_LT(waited, std::chrono::seconds(2)) << "it doesn't wait out the read";
+}
+
+TEST_F(CheckedLedgerTest, AShortRunIsReadByAGlanceAndALongOneIsLeftToFollow) {
+  Open(1, /*blocks_per_call=*/4);
+  ASSERT_TRUE(FollowUntilDone());
+  const uint64_t paid = Pay(1, "one");
+  auto glance = ledger_->Glance();
+  ASSERT_TRUE(glance) << glance.error().message;
+  EXPECT_EQ(glance->tip_height, paid);
+
+  uint64_t last = 0;
+  for (int i = 0; i < 12; ++i) {
+    last = Pay(1, "many");
+  }
+  auto part = ledger_->Glance();
+  ASSERT_FALSE(part);
+  EXPECT_EQ(FaultOf(part.error()), CheckFault::kCatchingUp);
+  const int read = a_->blocks_read;
+  auto exists = ledger_->AccountExists(pay_to_);
+  ASSERT_FALSE(exists) << "an account isn't read while a walk is under way";
+  EXPECT_EQ(FaultOf(exists.error()), CheckFault::kCatchingUp);
+  EXPECT_EQ(a_->blocks_read, read);
+  auto done = FollowUntilDone();
+  ASSERT_TRUE(done) << done.error().message;
+  EXPECT_EQ(done->tip_height, last);
+}
+
+TEST_F(CheckedLedgerTest, AnAccountAskedForTheFirstTimeHasEachBlockFetchedOnce) {
+  for (int i = 0; i < 20; ++i) {
+    Pay(100 + i, "ref-" + std::to_string(i));
+  }
+  SettleAll();
+  Open();
+  auto start = FollowUntilDone();
+  ASSERT_TRUE(start) << start.error().message;
+  const int before = a_->blocks_read;
+  auto page = ReadUntilDone(1, "", false);
+  ASSERT_TRUE(page) << page.error().message;
+  EXPECT_EQ(Metas(*page).size(), 20u);
+  EXPECT_LE(a_->blocks_read - before, static_cast<int>(start->tip_height) + 1)
+      << "the held blocks and those below, each once";
 }
 
 } // namespace

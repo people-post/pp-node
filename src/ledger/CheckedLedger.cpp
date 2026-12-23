@@ -135,7 +135,7 @@ struct CheckedLedger::Impl {
   std::vector<std::unique_ptr<LedgerSource>> nodes;
   std::function<void()> on_close;
 
-  mutable std::mutex mu;
+  mutable std::timed_mutex mu;
   bool closed = false;
   /** Set by Close before it waits: a read under way stops at its next block. */
   std::atomic<bool> stopping{false};
@@ -183,9 +183,9 @@ struct CheckedLedger::Impl {
     size_t blocks = 0;
     std::chrono::steady_clock::time_point until;
   };
-  Budget NewBudget() const {
-    return Budget{options.blocks_per_call, std::chrono::steady_clock::now() + options.time_per_call};
-  }
+  /** The time the call under way may take: a watcher's read, or a quote's glance. Set by each public call. */
+  std::chrono::milliseconds call_time{0};
+  Budget NewBudget() const { return Budget{options.blocks_per_call, std::chrono::steady_clock::now() + call_time}; }
   /** Whether a call that has fetched `fetched` blocks must stop here: at least one is fetched, unless stopping. */
   bool Spent(const Budget& budget, const size_t fetched) const {
     return stopping || (fetched > 0 && (fetched >= budget.blocks || std::chrono::steady_clock::now() >= budget.until));
@@ -713,7 +713,11 @@ struct CheckedLedger::Impl {
     if (doubt) {
       return Fault(CheckFault::kInDoubt, *doubt);
     }
-    if (!tip || walk) {
+    if (walk) {
+      // The walk is the watcher's to read (or a glance's, in its short part): a caller here doesn't wait for it.
+      return Fault(CheckFault::kCatchingUp, "reading the blocks under a new tip first");
+    }
+    if (!tip) {
       if (auto followed = Follow(); !followed && FaultOf(followed.error()) != CheckFault::kStale) {
         return followed.error();
       }
@@ -730,7 +734,7 @@ struct CheckedLedger::Impl {
       const uint64_t at = proof.value().blockId;
       if (!At(at) && !run.empty() && at > run.back().height) {
         // A proof of a block newer than the tip held: follow the chain to it first.
-        if (auto followed = Follow(); !followed && FaultOf(followed.error()) == CheckFault::kCatchingUp) {
+        if (auto followed = Follow(); !followed && FaultOf(followed.error()) != CheckFault::kStale) {
           return followed.error();
         }
       }
@@ -808,6 +812,16 @@ struct CheckedLedger::Impl {
     }
     const uint64_t lowest = from > 0 ? from - 1 : 0;
     if (lowest < run.front().height) {
+      // The held blocks first, so the account's scan is contiguous down to the front and the extension carries it on:
+      // no block is fetched twice for an account asked for the first time.
+      auto held_scanned = ScanAccount(account, from);
+      if (!held_scanned) {
+        return held_scanned.error();
+      }
+      if (!held_scanned.value()) {
+        return Fault(CheckFault::kCatchingUp,
+                     "reading account " + std::to_string(account) + "'s transfers in the blocks held");
+      }
       auto extended = ExtendDown(lowest, account);
       if (!extended) {
         return extended.error();
@@ -898,7 +912,7 @@ Roe<std::unique_ptr<CheckedLedger>> CheckedLedger::Open(mesh::MeshHost& mesh, co
 
 void CheckedLedger::Close() {
   impl_->stopping = true; // a read under way stops at its next block, so the lock comes soon
-  const std::lock_guard<std::mutex> lock(impl_->mu);
+  const std::lock_guard<std::timed_mutex> lock(impl_->mu);
   if (impl_->closed) {
     return;
   }
@@ -910,10 +924,23 @@ void CheckedLedger::Close() {
 }
 
 Roe<CheckedStatus> CheckedLedger::Follow() {
-  const std::lock_guard<std::mutex> lock(impl_->mu);
+  const std::lock_guard<std::timed_mutex> lock(impl_->mu);
   if (impl_->closed) {
     return Fault(CheckFault::kUnreachable, "the ledger reader is closed");
   }
+  impl_->call_time = impl_->options.time_per_call;
+  return impl_->Follow();
+}
+
+Roe<CheckedStatus> CheckedLedger::Glance() {
+  std::unique_lock<std::timed_mutex> lock(impl_->mu, std::defer_lock);
+  if (!lock.try_lock_for(impl_->options.glance_time)) {
+    return Fault(CheckFault::kCatchingUp, "a read of the ledger is under way");
+  }
+  if (impl_->closed) {
+    return Fault(CheckFault::kUnreachable, "the ledger reader is closed");
+  }
+  impl_->call_time = impl_->options.glance_time;
   return impl_->Follow();
 }
 
@@ -929,19 +956,21 @@ std::optional<CheckedStatus> CheckedLedger::LastStatus() const {
 }
 
 Roe<bool> CheckedLedger::AccountExists(const uint64_t account) {
-  const std::lock_guard<std::mutex> lock(impl_->mu);
+  const std::lock_guard<std::timed_mutex> lock(impl_->mu);
   if (impl_->closed) {
     return Fault(CheckFault::kUnreachable, "the ledger reader is closed");
   }
+  impl_->call_time = impl_->options.glance_time;
   return impl_->AccountExists(account);
 }
 
 Roe<ChainTransfersPage> CheckedLedger::TransfersTo(const uint64_t account, const uint64_t from,
                                                    const std::string& after, const bool through_tip) {
-  const std::lock_guard<std::mutex> lock(impl_->mu);
+  const std::lock_guard<std::timed_mutex> lock(impl_->mu);
   if (impl_->closed) {
     return Fault(CheckFault::kUnreachable, "the ledger reader is closed");
   }
+  impl_->call_time = impl_->options.time_per_call;
   return impl_->TransfersTo(account, from, after, through_tip);
 }
 

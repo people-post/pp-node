@@ -94,6 +94,11 @@ public:
 
   /** Brings the ledger up to the newest tip that verifies, and its status then. */
   virtual Roe<LedgerStatus> Status() = 0;
+  /**
+   * Status for a call a person waits on (a quote, an offer): it reads only briefly and never waits long behind a
+   * watcher's read; a long run under way answers kCatchingUp. By default, Status().
+   */
+  virtual Roe<LedgerStatus> Glance() { return Status(); }
   /** The status at the last read, the tip's age as of now; none before a tip verified. */
   virtual std::optional<LedgerStatus> Held() const { return std::nullopt; }
   /** Transfers to `account` in final blocks from `from` on; `after` (raw, empty on a first read) is block from-1's. */

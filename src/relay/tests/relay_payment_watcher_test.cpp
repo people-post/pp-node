@@ -335,6 +335,36 @@ TEST_F(PaymentWatcherTest, ReadingALongRunNeitherFailsNorStopsAndCountsOnceDone)
   EXPECT_TRUE(Kept(kRefA).credited_ms);
 }
 
+TEST_F(PaymentWatcherTest, AQuoteRefusedWhileTheLedgerCatchesUpHasThePassesReadIt) {
+  ledger_->fault = relay::LedgerFault::kCatchingUp;
+  // Nobody asks again for five minutes: the passes don't read it.
+  WhyNot(watcher_->StartCursor({kNetwork, kPayTo}));
+  now_ += relay::PaymentWatcher::kWantedMs + 1;
+  int reads = ledger_->reads;
+  watcher_->ReadOnce();
+  EXPECT_EQ(ledger_->reads, reads);
+
+  const int glances = ledger_->glances;
+  const auto refused = WhyNot(watcher_->StartCursor({kNetwork, kPayTo}));
+  EXPECT_EQ(refused.code, Reason::kLedgerUnreachable);
+  EXPECT_NE(refused.reason.find("try again shortly"), std::string::npos) << refused.reason;
+  EXPECT_EQ(ledger_->glances, glances + 1) << "a quote glances; it doesn't read a long run";
+
+  // Nothing is open, yet the passes read the network on while it catches up, and stop once it is read.
+  reads = ledger_->reads;
+  watcher_->ReadOnce();
+  EXPECT_GT(ledger_->reads, reads);
+  reads = ledger_->reads;
+  watcher_->ReadOnce();
+  EXPECT_GT(ledger_->reads, reads);
+  ledger_->fault.reset();
+  watcher_->ReadOnce();
+  reads = ledger_->reads;
+  watcher_->ReadOnce();
+  EXPECT_EQ(ledger_->reads, reads) << "read up: nothing open, nothing read";
+  Quote(kRefA, "alice", 100); // the payer's next try
+}
+
 TEST_F(PaymentWatcherTest, ARefusalThatRepeatsKeepsItUnavailableAndSaysWhy) {
   Quote(kRefA, "alice", 100);
   ledger_->fail = true;

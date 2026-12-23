@@ -101,6 +101,30 @@ void PaymentWatcher::ReadOnce() {
   for (const auto& [network, pay_tos] : by_network) {
     ReadNetwork(network, pay_tos, now);
   }
+  // A network a quote or offer was refused on while its ledger caught up: followed here, on this thread with a
+  // pass's budget, so the payer's next try finds it read. Nothing is open there, so nothing is counted or kept.
+  std::vector<std::string> wanted;
+  {
+    const std::lock_guard<std::mutex> lock(mu_);
+    std::erase_if(wanted_, [&](const auto& w) { return w.second <= now || by_network.contains(w.first); });
+    for (const auto& [network, _] : wanted_) {
+      wanted.push_back(network);
+    }
+  }
+  for (const auto& network : wanted) {
+    auto ledger = options_.ledger ? options_.ledger(network) : nullptr;
+    auto status = ledger ? ledger->Status() : Roe<LedgerStatus>(Error("no ledger"));
+    if (!status && CatchingUp(status.error())) {
+      continue; // read on next pass
+    }
+    const std::lock_guard<std::mutex> lock(mu_);
+    wanted_.erase(network); // read up, or failing: the next call says so itself
+  }
+}
+
+void PaymentWatcher::Want(const std::string& network) {
+  const std::lock_guard<std::mutex> lock(mu_);
+  wanted_[network] = Now() + kWantedMs;
 }
 
 void PaymentWatcher::ReadNetwork(const std::string& network, const std::vector<uint64_t>& pay_tos, const int64_t now) {
@@ -251,6 +275,7 @@ PaymentWatcher::CursorStart PaymentWatcher::StartFrom(PaymentLedger& ledger, con
       return std::move(*why);
     }
     if (CatchingUp(page.error())) {
+      Want(ledger.NetworkId());
       return Unavailable(Reason::kLedgerUnreachable,
                          "the relay is reading the ledger (" + page.error().message + "); try again shortly");
     }
@@ -268,12 +293,14 @@ PaymentWatcher::Checked PaymentWatcher::CheckAccount(const PaymentTarget& target
     return Checked{
         .why = Unavailable(Reason::kNoNetwork, "no network card or setting for ledger network " + target.network)};
   }
-  auto status = ledger->Status();
+  // A glance: a short read, never a wait behind a pass; a long run is the passes' to read (Want).
+  auto status = ledger->Glance();
   if (!status) {
     if (auto why = StopFor(status.error())) {
       return Checked{.why = std::move(*why)};
     }
     if (CatchingUp(status.error())) {
+      Want(target.network);
       return Checked{.why =
                          Unavailable(Reason::kLedgerUnreachable, "the relay is reading the ledger (" +
                                                                      status.error().message + "); try again shortly")};
@@ -290,6 +317,12 @@ PaymentWatcher::Checked PaymentWatcher::CheckAccount(const PaymentTarget& target
   if (!exists) {
     if (auto why = StopFor(exists.error())) {
       return Checked{.why = std::move(*why)};
+    }
+    if (CatchingUp(exists.error())) {
+      Want(target.network);
+      return Checked{.why =
+                         Unavailable(Reason::kLedgerUnreachable, "the relay is reading the ledger (" +
+                                                                     exists.error().message + "); try again shortly")};
     }
     return Checked{.why = Unavailable(Reason::kLedgerUnreachable, "the ledger node can't say whether account " +
                                                                       std::to_string(target.pay_to) +
