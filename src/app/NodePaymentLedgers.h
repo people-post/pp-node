@@ -29,7 +29,9 @@ using namespace ::pp::core;
  */
 class CardPaymentLedger : public relay::PaymentLedger {
 public:
-  CardPaymentLedger(mesh::MeshHost& mesh, ledger::NetworkCardInfo card) : mesh_(mesh), card_(std::move(card)) {}
+  /** `kept`: the file that keeps the network's highest beacon certificate across starts; empty: none kept. */
+  CardPaymentLedger(mesh::MeshHost& mesh, ledger::NetworkCardInfo card, std::string kept)
+      : mesh_(mesh), card_(std::move(card)), kept_(std::move(kept)) {}
 
   const std::string& NetworkId() const override { return card_.network_id; }
   const std::string& GenesisHash() const override { return card_.genesis_hash; }
@@ -186,7 +188,9 @@ private:
       return Error("the node is stopping");
     }
     if (!checked_) {
-      auto opened = ledger::CheckedLedger::Open(mesh_, card_);
+      ledger::CheckedLedger::Options options{.network_id = card_.network_id};
+      auto opened = ledger::CheckedLedger::Open(
+          mesh_, card_, kept_.empty() ? options : ledger::CheckedLedger::KeepingAt(kept_, std::move(options)));
       if (!opened) {
         return opened.error();
       }
@@ -197,6 +201,7 @@ private:
 
   mesh::MeshHost& mesh_;
   const ledger::NetworkCardInfo card_;
+  const std::string kept_;
   mutable std::mutex mu_;
   bool closed_ = false;
   std::unique_ptr<ledger::CheckedLedger> checked_;
@@ -208,7 +213,12 @@ private:
  */
 class NodePaymentLedgers {
 public:
-  NodePaymentLedgers(mesh::MeshHost& mesh, const relay::RelaySettings& settings, const std::string& folder) {
+  /**
+   * `relay_dir`: the relay role's folder; each network's highest beacon certificate is kept in its
+   * `ledger-certificates` folder, one file a network (named by the network id in hex), across starts (RP012).
+   */
+  NodePaymentLedgers(mesh::MeshHost& mesh, const relay::RelaySettings& settings, const std::string& folder,
+                     const std::string& relay_dir) {
     auto log = logging::getLogger("pp-node");
     std::vector<std::string> problems;
     auto cards = ledger::ReadNetworkCards(folder, &problems);
@@ -227,7 +237,8 @@ public:
         log.warning << "relay payments: the card for " << network << " names no node to read; not used";
         continue;
       }
-      ledgers_.emplace(network, std::make_shared<CardPaymentLedger>(mesh, std::move(card)));
+      const std::string kept = relay_dir + "/ledger-certificates/" + HexOf(network) + ".record";
+      ledgers_.emplace(network, std::make_shared<CardPaymentLedger>(mesh, std::move(card), kept));
     }
     for (const auto& [network, _] : ledgers_) {
       log.info << "relay payments: can read ledger network " << network;
@@ -254,6 +265,16 @@ public:
   }
 
 private:
+  static std::string HexOf(const std::string& text) {
+    static constexpr char kDigits[] = "0123456789abcdef";
+    std::string out;
+    for (const unsigned char c : text) {
+      out.push_back(kDigits[c >> 4]);
+      out.push_back(kDigits[c & 0x0f]);
+    }
+    return out;
+  }
+
   std::map<std::string, std::shared_ptr<CardPaymentLedger>> ledgers_; // fixed after construction: read without a lock
 };
 

@@ -159,8 +159,15 @@ answers is left.
     even on the first read after a key change.
   - The highest certificate a read shows is held whether or not that read takes a tip: a certificate checks on its
     own, so one a node showed beside tips that were all refused still bounds the reads that don't ask that node.
-  - The highest certificate is held in memory only. After a restart the relay relies on the nodes' proofs again, as
-    a fresh wallet does, until a read shows it again.
+  - The highest certificate is kept across starts, in the relay folder's `ledger-certificates/`, one file a network
+    (its signed record, written whole). The file is input like any other: after a start, the first authority a node
+    shows checks it as one that node held out of band (`acceptOutOfBand`), or finds it again in its proof. One that
+    doesn't check is dropped and said, never a stop: a bad file can't keep the relay from its ledger.
+  - What stays open: a rotation's certificate (no cutover) bounds nothing held out of band, by pp-ledger's rule: the
+    old key signs until the certificate commits. So a relay started afresh, every node it asks leaving the
+    certificate out of its proof, and the retired key signing a higher tip, takes that tip, as a fresh wallet would.
+    A takeover's certificate (with a cutover) is closed by the kept file. What a fresh client relies on after a
+    rotation is pp-ledger's and the card's question, not the relay's.
 - **Each read:**
   - The beacon state from the current node and, when the card names more than one, from the next in turn. Each
     signed tip is verified (`AuthorityTrail::verifyTip`), and the higher verified tip is taken.

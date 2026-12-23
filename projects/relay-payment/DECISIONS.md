@@ -169,6 +169,10 @@ not once: each tip's own authority proof is replayed from block 0, and the trail
 certificate the relay holds or any node in the same read shows. A tip of a lower generation than the highest verified
 in that read is refused. The highest certificate is held in memory only: after a restart the relay relies on the
 node's proof again, as a fresh wallet does. [DESIGN.md](DESIGN.md) § What the relay checks itself.  
+**Note (2026-12-23, kept across starts):** the highest certificate is no longer held in memory only. It is kept in a
+file per network and, after a start, taken only as one a node shows out of band would be; one that doesn't check is
+dropped, never a stop. A rotation's certificate still bounds nothing out of band (pp-ledger's rule), so a fresh start
+against nodes that all leave it out stays open. [DESIGN.md](DESIGN.md) § What the relay checks itself.  
 **Amended 2026-12-23 (proposed, awaiting Hongwei), the statement is a check:** with pp-ledger lib-v7.4.0, the Decision
 first said the relay takes FN010's statement when served, else FN009 over the held headers. It now always takes FN009's
 block and checks the statement against it. A statement that names the same block makes the final block stated. One that
