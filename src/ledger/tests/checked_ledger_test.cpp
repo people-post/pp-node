@@ -1,0 +1,416 @@
+// The checked ledger on pp-ledger's in-process test chain (projects/relay-payment RP012): it reads a network as a
+// wallet does, so a node that serves an invented, altered or missing record, a block that isn't under the tip, a tip
+// that doesn't verify, or an old tip gets nothing through; a slow node is skipped, and a stale tip is said.
+
+#include "node/ledger/CheckedLedger.h"
+
+#include "../LedgerSource.h"
+
+#include "ledger/client/Client.h"
+#include "ledger/operation/Operation.h"
+#include "ledger/test_chain/TestChain.h"
+
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "node/Names.h"
+
+using namespace ::pp::core;
+using namespace pp::node;
+
+namespace {
+
+using LClient = ::pp::ledger::Client;
+using LLedger = ::pp::ledger::Ledger;
+using ledger::CheckedLedger;
+using ledger::CheckFault;
+using ledger::FaultOf;
+using ::pp::ledger::TestChain;
+namespace op = ::pp::ledger::operation;
+
+/** A node that answers as the chain does, except where a test makes it lie. */
+class Node : public ledger::LedgerSource {
+public:
+  Node(std::string name, TestChain& chain) : name_(std::move(name)) { client_.setTransport(chain.transport()); }
+
+  const std::string& Name() const override { return name_; }
+
+  Roe<LClient::BeaconState> BeaconState() override {
+    if (down) {
+      return Error("connection refused");
+    }
+    auto state = client_.fetchBeaconState();
+    if (!state) {
+      return Error(state.error().message);
+    }
+    if (held_state) {
+      return *held_state;
+    }
+    LClient::BeaconState out = state.value();
+    if (alter_state) {
+      alter_state(out);
+    }
+    return out;
+  }
+  Roe<LLedger::ChainNode> Block(const uint64_t id) override {
+    if (down) {
+      return Error("connection refused");
+    }
+    ++blocks_read;
+    auto block = client_.fetchBlock(id);
+    if (!block) {
+      return Error(block.error().message);
+    }
+    LLedger::ChainNode out = block.value();
+    if (alter_block) {
+      alter_block(out);
+    }
+    return out;
+  }
+  Roe<LClient::AuthorityProof> AuthorityProof(const uint64_t up_to) override {
+    if (down) {
+      return Error("connection refused");
+    }
+    auto proof = client_.fetchAuthorityProof(up_to);
+    if (!proof) {
+      return Error(proof.error().message);
+    }
+    return proof.value();
+  }
+  Roe<LClient::AccountProof> AccountProof(const uint64_t account) override {
+    if (down) {
+      return Error("connection refused");
+    }
+    auto proof = client_.fetchAccountProof(account);
+    if (!proof) {
+      return Error(proof.error().message);
+    }
+    LClient::AccountProof out = proof.value();
+    if (alter_account) {
+      alter_account(out);
+    }
+    return out;
+  }
+
+  /** Shows this state (an old tip) instead of the chain's. */
+  void HoldState() { held_state = client_.fetchBeaconState().value(); }
+
+  bool down = false;
+  std::optional<LClient::BeaconState> held_state;
+  std::function<void(LClient::BeaconState&)> alter_state;
+  std::function<void(LLedger::ChainNode&)> alter_block;
+  std::function<void(LClient::AccountProof&)> alter_account;
+  int blocks_read = 0;
+
+private:
+  std::string name_;
+  LClient client_;
+};
+
+class CheckedLedgerTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    TestChain::Options options;
+    options.programsOn = false;
+    options.slotsPerEpoch = 40; // a heartbeat about every 5 minutes (pp-ledger FN011)
+    auto made = TestChain::create(options);
+    ASSERT_TRUE(made) << made.error().message;
+    chain_ = std::move(made.value());
+    payer_ = chain_->accounts().at(0);
+    pay_to_ = chain_->accounts().at(1).id;
+  }
+
+  /** A ledger over `count` nodes, the first `a`, the second `b`. */
+  void Open(const size_t count = 1, const size_t blocks_per_call = 2000) {
+    std::vector<std::unique_ptr<ledger::LedgerSource>> nodes;
+    auto first = std::make_unique<Node>("node-a", *chain_);
+    a_ = first.get();
+    nodes.push_back(std::move(first));
+    if (count > 1) {
+      auto second = std::make_unique<Node>("node-b", *chain_);
+      b_ = second.get();
+      nodes.push_back(std::move(second));
+    }
+    ledger_ = CheckedLedger::OpenOn(std::move(nodes),
+                                    CheckedLedger::Options{.network_id = chain_->networkId(),
+                                                           .genesis_hash = chain_->genesisHash(),
+                                                           .clock_s = [this] { return chain_->now() + skew_s_; },
+                                                           .blocks_per_call = blocks_per_call});
+  }
+
+  /** A payment to pay_to with `meta`, sealed in the next block; its height. */
+  uint64_t Pay(const uint64_t amount, const std::string& meta) {
+    op::Common common;
+    common.networkId = chain_->networkId();
+    common.genesisHash = chain_->genesisHash();
+    common.signers.account = payer_.id;
+    common.signers.publicKeys = {payer_.publicKey};
+    common.window = op::windowFrom(chain_->now(), 600);
+    common.createdAt = chain_->now();
+    auto built = op::transfer(common, pay_to_, amount, 10'000, 0, meta);
+    EXPECT_TRUE(built && op::sign(built.value(), payer_.privateKey));
+    auto record = op::signedRecord(built.value());
+    EXPECT_TRUE(record);
+    LClient client;
+    client.setTransport(chain_->transport());
+    EXPECT_TRUE(client.submitTransaction(record.value(), std::chrono::seconds(5)));
+    auto block = chain_->step();
+    EXPECT_TRUE(block) << (block ? "" : block.error().message);
+    return block ? block.value().block.index : 0;
+  }
+
+  /** Every block so far final, and a block sealed past that, so a tip shows it. */
+  void SettleAll() {
+    ASSERT_TRUE(chain_->finalize());
+    ASSERT_TRUE(chain_->advance(7));
+    Pay(1, "later");
+  }
+
+  Roe<ledger::CheckedStatus> FollowUntilDone() {
+    for (int i = 0; i < 1000; ++i) {
+      auto status = ledger_->Follow();
+      if (status || FaultOf(status.error()) != CheckFault::kCatchingUp) {
+        return status;
+      }
+    }
+    return Error("never caught up");
+  }
+
+  Roe<ledger::ChainTransfersPage> ReadUntilDone(const uint64_t from, const std::string& after, const bool tip) {
+    for (int i = 0; i < 1000; ++i) {
+      auto page = ledger_->TransfersTo(pay_to_, from, after, tip);
+      if (page || FaultOf(page.error()) != CheckFault::kCatchingUp) {
+        return page;
+      }
+    }
+    return Error("never caught up");
+  }
+
+  static std::vector<std::string> Metas(const ledger::ChainTransfersPage& page) {
+    std::vector<std::string> out;
+    for (const auto& t : page.transfers) {
+      if (t.is_transfer) {
+        out.push_back(t.meta);
+      }
+    }
+    return out;
+  }
+
+  std::unique_ptr<TestChain> chain_;
+  TestChain::Account payer_;
+  uint64_t pay_to_ = 0;
+  int64_t skew_s_ = 0;
+  Node* a_ = nullptr;
+  Node* b_ = nullptr;
+  std::unique_ptr<CheckedLedger> ledger_;
+};
+
+TEST_F(CheckedLedgerTest, ATransferIsSeenUnderTheTipThenCountedOnceATipShowsItFinal) {
+  Open();
+  auto start = FollowUntilDone();
+  ASSERT_TRUE(start) << start.error().message;
+  EXPECT_FALSE(start->final_height) << "a new chain: nothing final for an hour";
+  const uint64_t from = 1; // a reference's cursor: past block 0
+  auto first = ledger_->TransfersTo(pay_to_, from, "", false);
+  ASSERT_TRUE(first) << first.error().message;
+  const std::string after = first->last_hash;
+  EXPECT_EQ(after, chain_->genesisHash());
+
+  const uint64_t paid = Pay(500, "ref-1");
+  ASSERT_TRUE(FollowUntilDone());
+  auto final_only = ledger_->TransfersTo(pay_to_, from, after, false);
+  ASSERT_TRUE(final_only) << final_only.error().message;
+  EXPECT_TRUE(Metas(*final_only).empty()) << "not final yet";
+  auto tail = ledger_->TransfersTo(pay_to_, from, after, true);
+  ASSERT_TRUE(tail) << tail.error().message;
+  ASSERT_EQ(Metas(*tail), std::vector<std::string>{"ref-1"});
+  EXPECT_EQ(tail->transfers.back().height, paid);
+  EXPECT_GT(tail->transfers.back().final_at, 0);
+  EXPECT_EQ(tail->transfers.back().amount, 500u);
+
+  SettleAll();
+  auto settled = FollowUntilDone();
+  ASSERT_TRUE(settled) << settled.error().message;
+  ASSERT_TRUE(settled->final_height);
+  EXPECT_GE(*settled->final_height, paid);
+  auto counted = ledger_->TransfersTo(pay_to_, from, after, false);
+  ASSERT_TRUE(counted) << counted.error().message;
+  EXPECT_EQ(Metas(*counted), std::vector<std::string>{"ref-1"});
+  EXPECT_EQ(counted->next_height, *settled->final_height + 1);
+  EXPECT_EQ(counted->network_id, chain_->networkId());
+  EXPECT_EQ(counted->genesis_hash, chain_->genesisHash());
+}
+
+TEST_F(CheckedLedgerTest, ABlockWithAnInventedAlteredOrMissingRecordGetsNothingThrough) {
+  const uint64_t paid = Pay(500, "ref-1");
+  SettleAll();
+  for (const auto& [what, lie] : std::vector<std::pair<std::string, std::function<void(LLedger::ChainNode&)>>>{
+           {"altered", [](LLedger::ChainNode& b) { b.block.records.back().data.back() ^= 1; }},
+           {"missing", [](LLedger::ChainNode& b) { b.block.records.pop_back(); }},
+           {"invented", [](LLedger::ChainNode& b) { b.block.records.push_back(b.block.records.back()); }},
+           {"rehashed", [](LLedger::ChainNode& b) { b.block.txRoot = std::string(32, 'x'); }}}) {
+    Open();
+    a_->alter_block = [paid, lie](LLedger::ChainNode& b) {
+      if (b.block.index == paid) {
+        lie(b);
+      }
+    };
+    auto read = FollowUntilDone();
+    ASSERT_FALSE(read) << what;
+    EXPECT_EQ(FaultOf(read.error()), CheckFault::kUnreachable) << what << ": " << read.error().message;
+    EXPECT_FALSE(ledger_->LastStatus()) << what << ": nothing held from that node";
+  }
+}
+
+TEST_F(CheckedLedgerTest, ALyingNodeGivesWayToTheNextAndTheTrueRecordsCount) {
+  const uint64_t paid = Pay(500, "ref-1");
+  SettleAll();
+  Open(2);
+  a_->alter_block = [paid](LLedger::ChainNode& b) {
+    if (b.block.index == paid) {
+      b.block.records.pop_back();
+    }
+  };
+  auto lied = FollowUntilDone();
+  ASSERT_FALSE(lied);
+  auto read = FollowUntilDone();
+  ASSERT_TRUE(read) << read.error().message;
+  auto page = ReadUntilDone(paid, "", false);
+  ASSERT_TRUE(page) << page.error().message;
+  EXPECT_EQ(Metas(*page), std::vector<std::string>{"ref-1"});
+}
+
+TEST_F(CheckedLedgerTest, ATipThatDoesNotVerifyOrAnotherNetworkIsRefused) {
+  Pay(500, "ref-1");
+  Open();
+  a_->alter_state = [](LClient::BeaconState& s) { s.signedTip->signature.back() ^= 1; };
+  auto forged = FollowUntilDone();
+  ASSERT_FALSE(forged);
+  EXPECT_EQ(FaultOf(forged.error()), CheckFault::kUnreachable) << forged.error().message;
+
+  a_->alter_state = [](LClient::BeaconState& s) { s.signedTip->blockHash = std::string(32, 'z'); };
+  auto moved = FollowUntilDone();
+  ASSERT_FALSE(moved);
+  EXPECT_EQ(FaultOf(moved.error()), CheckFault::kUnreachable) << moved.error().message;
+
+  a_->alter_state = [](LClient::BeaconState& s) { s.networkId = "another"; };
+  auto other = FollowUntilDone();
+  ASSERT_FALSE(other);
+  EXPECT_EQ(FaultOf(other.error()), CheckFault::kWrongNetwork) << other.error().message;
+}
+
+TEST_F(CheckedLedgerTest, AnotherBlockZeroThanTheCardsIsTheWrongNetwork) {
+  std::vector<std::unique_ptr<ledger::LedgerSource>> nodes;
+  nodes.push_back(std::make_unique<Node>("node-a", *chain_));
+  ledger_ = CheckedLedger::OpenOn(std::move(nodes), CheckedLedger::Options{.network_id = chain_->networkId(),
+                                                                           .genesis_hash = std::string(32, 'g')});
+  auto read = ledger_->Follow();
+  ASSERT_FALSE(read);
+  EXPECT_EQ(FaultOf(read.error()), CheckFault::kWrongNetwork) << read.error().message;
+}
+
+TEST_F(CheckedLedgerTest, AHiddenNewerTipShowsAsStaleAndAFreshOneEndsIt) {
+  Open();
+  ASSERT_TRUE(FollowUntilDone());
+  a_->HoldState(); // the node keeps showing this tip
+  const auto heartbeat = ledger_->LastStatus()->heartbeat_s;
+  ASSERT_GT(heartbeat, 0u);
+  ASSERT_LE(heartbeat, 3600u);
+  ASSERT_TRUE(chain_->advance(heartbeat + CheckedLedger::kStaleMarginS + 60));
+  Pay(500, "ref-1");
+  auto stale = FollowUntilDone();
+  ASSERT_FALSE(stale);
+  EXPECT_EQ(FaultOf(stale.error()), CheckFault::kStale) << stale.error().message;
+  EXPECT_GT(ledger_->LastStatus()->tip_age_s, static_cast<int64_t>(heartbeat));
+
+  a_->held_state.reset();
+  auto fresh = FollowUntilDone();
+  ASSERT_TRUE(fresh) << fresh.error().message;
+  EXPECT_LT(fresh->tip_age_s, static_cast<int64_t>(heartbeat));
+}
+
+TEST_F(CheckedLedgerTest, ANodeFarBehindIsSkippedAndCounted) {
+  Open(2);
+  a_->HoldState();
+  ASSERT_TRUE(chain_->advance(7 * (CheckedLedger::kBehindSlots + 5)));
+  Pay(500, "ref-1");
+  auto read = FollowUntilDone();
+  ASSERT_TRUE(read) << read.error().message;
+  EXPECT_EQ(read->behind_total, 1u);
+  auto tail = ReadUntilDone(1, "", true);
+  ASSERT_TRUE(tail) << tail.error().message;
+  EXPECT_EQ(Metas(*tail), std::vector<std::string>{"ref-1"}) << "read from the node that is not behind";
+}
+
+TEST_F(CheckedLedgerTest, ALongRunIsReadInPartsAndARewoundCursorIsSaid) {
+  std::vector<uint64_t> paid;
+  for (int i = 0; i < 6; ++i) {
+    paid.push_back(Pay(100 + i, "ref-" + std::to_string(i)));
+    ASSERT_TRUE(chain_->advance(7));
+  }
+  SettleAll();
+  Open(1, /*blocks_per_call=*/2);
+  auto first = ledger_->Follow();
+  ASSERT_FALSE(first);
+  EXPECT_EQ(FaultOf(first.error()), CheckFault::kCatchingUp) << first.error().message;
+  auto read = FollowUntilDone();
+  ASSERT_TRUE(read) << read.error().message;
+  auto page = ReadUntilDone(paid.front(), "", false);
+  ASSERT_TRUE(page) << page.error().message;
+  EXPECT_EQ(Metas(*page).size(), 6u);
+
+  auto rewound = ReadUntilDone(paid.front(), std::string(32, 'r'), false);
+  ASSERT_TRUE(rewound) << rewound.error().message;
+  EXPECT_TRUE(rewound->rewound);
+  EXPECT_TRUE(rewound->transfers.empty());
+}
+
+TEST_F(CheckedLedgerTest, AfterAStopOfDaysItCatchesUpAndCountsWhatWasPaidMeanwhile) {
+  Open(1, /*blocks_per_call=*/200);
+  auto start = FollowUntilDone();
+  ASSERT_TRUE(start) << start.error().message;
+  const uint64_t from = 1;
+  auto first = ledger_->TransfersTo(pay_to_, from, "", false);
+  ASSERT_TRUE(first) << first.error().message;
+
+  a_->down = true; // the node, or the relay's reach to it, is gone for three days
+  const uint64_t paid = Pay(500, "ref-1");
+  ASSERT_TRUE(chain_->advance(3 * 24 * 3600));
+  auto gone = ledger_->Follow();
+  ASSERT_FALSE(gone);
+  EXPECT_EQ(FaultOf(gone.error()), CheckFault::kUnreachable);
+
+  a_->down = false;
+  Pay(1, "after");
+  auto back = FollowUntilDone();
+  ASSERT_TRUE(back) << back.error().message;
+  ASSERT_TRUE(back->final_height);
+  EXPECT_GT(*back->final_height, paid);
+  auto page = ReadUntilDone(from, first->last_hash, false);
+  ASSERT_TRUE(page) << page.error().message;
+  EXPECT_FALSE(page->rewound);
+  EXPECT_EQ(Metas(*page), std::vector<std::string>{"ref-1"});
+}
+
+TEST_F(CheckedLedgerTest, AnAccountFirstAskedForIsScannedInTheHeldBlocks) {
+  Open();
+  auto start = FollowUntilDone();
+  ASSERT_TRUE(start);
+  const uint64_t paid = Pay(500, "ref-1");
+  ASSERT_TRUE(FollowUntilDone());
+  // pay_to was never asked for before the block arrived: its transfers are read from the held block on first ask.
+  auto tail = ReadUntilDone(1, "", true);
+  ASSERT_TRUE(tail) << tail.error().message;
+  ASSERT_EQ(Metas(*tail), std::vector<std::string>{"ref-1"});
+  EXPECT_EQ(tail->transfers.back().height, paid);
+  EXPECT_FALSE(tail->transfers.front().is_transfer) << "the record that opened the account comes first";
+}
+
+} // namespace

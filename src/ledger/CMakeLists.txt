@@ -6,6 +6,7 @@ set(PP_CAPABILITY ledger)
 # node build links it starts it (src/app/main.cpp, PP_NODE_HAS_LEDGER).
 pp_node_add_library(pp_node_ledger
   SOURCES
+    CheckedLedger.cpp
     LedgerReader.cpp
     LedgerRole.cpp
   PUBLIC_LIBS
