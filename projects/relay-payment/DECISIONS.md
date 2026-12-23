@@ -156,8 +156,10 @@ none. That is bounded and reported (DESIGN), not silent. The checks are pp-ledge
 `checkBlocksUnderTip`, account proofs, FN009/FN010), as a wallet runs them, so the relay and a wallet agree.  
 **Cost:** one beacon-state read and one signature check per read, plus each new block once, which is at most one per
 7 s slot. Blocks not yet final are held as hashes until final, and not fetched again. The cost follows the network's
-blocks, not this relay's payments. A busy network will later want a proven list of an account's transfers (pp-ledger
-FN011, a format change). It is not needed now.  
+blocks, not this relay's payments: an idle chain with pp-ledger's default heartbeat (FN011, about 5 minutes) is
+about 1 MB a day of empty blocks. A busy network will later want a proven list of an account's transfers (a later
+pp-ledger decision, a format change). It is not needed now.  
 **Alternatives rejected:** a switch between checked and unchecked reading (two paths to keep, and the weaker one
 stays reachable); trusting a majority of the card's nodes (a card may name one node, and agreement is not proof);
-waiting for FN011's per-account proofs (a format change, not needed at today's block rates).
+waiting for a proven list of an account's transfers (a later pp-ledger format change, not needed at today's block
+rates).

@@ -200,23 +200,23 @@ Not built yet: the watcher above takes a ledger node's answers.
   - At start: block 0, an authority proof, and the run from the tip down to the final block. With a statement, it is
     only from the cursor up to the final block.
   - Held: a hash, a `finalAt` and the seen rows per block above the final one, some 12,300 at a day's finality bound.
-  - A busy network will later want a proven list of an account's transfers (pp-ledger FN011, a format change), not
-    needed now.
+  - Idle: an empty block measured 3,647 bytes on pp-ledger's test chain, so an idle chain with the default heartbeat
+    (FN011, about 5 minutes) is about 1 MB a day.
+  - A busy network will later want a proven list of an account's transfers (a later pp-ledger decision, a format
+    change), not needed now.
 - **Needs from pp-ledger:**
   - a public check of a block's records against its `txRoot`;
   - FN009 in a library tag;
   - the filter `TX_TO_ACCOUNT` uses, as a library function, so the relay counts what a node would;
   - later, a read of several blocks in one request.
-- **Open: a quiet network.** A block turns final only when a later tip lands past its `finalAt`: the next heartbeat,
-  or the next transaction. With a heartbeat of days, the credit waits days, and so does the stale bound above.
-  Admission keeps its rule (until `finalAt` + 1 h, RP008), so it doesn't come to depend on how quiet a network is.
-  The cause is the network's heartbeat. pp-ledger chooses between two answers:
-  - pp-ledger FN010 states the heartbeat a network that takes payments sets: some minutes;
-  - the beacon signs a statement as of a slot, without a block, so finality moves on with no new block.
-
-  Once pp-ledger chooses, this section says which. It also says what the relay does on a network whose heartbeat is
-  longer than admission's margin. The proposed default is `payment_unavailable` for early admission only, with the
-  reason, while counting goes on.
+- **A quiet network.** A block turns final only when a later tip lands past its `finalAt`: the next heartbeat, or
+  the next transaction. Admission keeps its rule (until `finalAt` + 1 h, RP008), so it doesn't come to depend on how
+  quiet a network is.
+  - The heartbeat is the answer: pp-ledger FN011 (proposed) starts new networks with one of about 5 minutes. The
+    credit then waits at most a heartbeat past finality, and the stale bound above is some 15 minutes.
+  - On a network whose heartbeat is longer than an hour (admission's margin), the relay admits nobody early:
+    `payment_unavailable` for early admission only, with the reason. Counting goes on.
+  - The other answer, the beacon signing a statement as of a slot without a block, is not pp-ledger's proposal.
 
 ## 3. Settings and operators
 
