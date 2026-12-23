@@ -30,6 +30,24 @@ namespace pp::node::app {
 using namespace ::pp::core;
 
 /**
+ * The networks a relay reads payments on: the cards in `folder`, and the settings' network over a card of the same id.
+ * Each problem with a card goes in `problems`.
+ */
+inline std::map<std::string, ledger::NetworkCardInfo> PaymentNetworkCards(const relay::RelaySettings& settings,
+                                                                          const std::string& folder,
+                                                                          std::vector<std::string>* problems) {
+  auto cards = ledger::ReadNetworkCards(folder, problems);
+  if (!settings.payment_network.empty()) {
+    // Settings win over a card for the same network (RelaySettings checked the genesis is 64 hex digits).
+    cards[settings.payment_network] =
+        ledger::NetworkCardInfo{.network_id = settings.payment_network,
+                                .genesis_hash = ledger::GenesisFromHex(settings.payment_genesis).value_or(""),
+                                .nodes = {settings.payment_ledger}};
+  }
+  return cards;
+}
+
+/**
  * Where a relay keeps a network's highest beacon certificate and the lowest tip of its generation
  * (CheckedLedger::KeepingAt): one file a network in `<relay dir>/ledger-certificates/`, named by the network id in hex.
  */
@@ -40,7 +58,7 @@ inline std::string KeptLedgerFile(const std::string& relay_dir, const std::strin
     hex.push_back(kDigits[c >> 4]);
     hex.push_back(kDigits[c & 0x0f]);
   }
-  return relay_dir + "/ledger-certificates/" + hex + ".kept";
+  return relay_dir + "/ledger-certificates/" + hex + ".kept"; // hex only: the id names no other path
 }
 
 /** `pp-node operator ledger-certificate`'s usage lines. */
@@ -72,10 +90,12 @@ inline Roe<std::string> ReadSmallFile(const std::string& file, const size_t max_
 /**
  * `ledger-certificate <file>` (projects/relay-payment RP012): a beacon certificate an operator hands to the relay's
  * reader, as pp-ledger's operators publish each one beside the network card, kept in the network's file as a read
- * that held it would keep it (CheckedLedger::KeptWith). Input, never trusted: the next read checks it. Run with the
- * node stopped (the data folder's lock): a running relay writes the file from what it holds.
+ * that held it would keep it (CheckedLedger::KeptWith). Only for a network in `networks` (PaymentNetworkCards'): one
+ * the relay reads. Input, never trusted: the next read checks it. Run with the node stopped (the data folder's lock):
+ * a running relay writes the file from what it holds.
  */
 inline int RunLedgerCertificateCommand(const std::vector<std::string>& args, const std::string& relay_dir,
+                                       const std::map<std::string, ledger::NetworkCardInfo>& networks,
                                        std::ostream& out, std::ostream& err) {
   if (args.size() != 1) {
     err << "usage: pp-node operator ledger-certificate <file>\n";
@@ -104,6 +124,11 @@ inline int RunLedgerCertificateCommand(const std::vector<std::string>& args, con
   auto claim = ledger::CheckedLedger::ClaimOf(record);
   if (!claim) {
     err << args[0] << ": " << claim.error().message << "\n";
+    return 1;
+  }
+  if (!networks.contains(claim->network_id)) {
+    err << args[0] << " is a certificate for network " << claim->network_id
+        << ", which this relay reads no card for; not kept\n";
     return 1;
   }
   const std::string path = KeptLedgerFile(relay_dir, claim->network_id);
@@ -341,16 +366,9 @@ public:
                      const std::string& relay_dir) {
     auto log = logging::getLogger("pp-node");
     std::vector<std::string> problems;
-    auto cards = ledger::ReadNetworkCards(folder, &problems);
+    auto cards = PaymentNetworkCards(settings, folder, &problems);
     for (const auto& problem : problems) {
       log.warning << "relay payments: " << problem;
-    }
-    if (!settings.payment_network.empty()) {
-      // Settings win over a card for the same network (RelaySettings checked the genesis is 64 hex digits).
-      cards[settings.payment_network] =
-          ledger::NetworkCardInfo{.network_id = settings.payment_network,
-                                  .genesis_hash = ledger::GenesisFromHex(settings.payment_genesis).value_or(""),
-                                  .nodes = {settings.payment_ledger}};
     }
     for (auto& [network, card] : cards) {
       if (card.nodes.empty()) {

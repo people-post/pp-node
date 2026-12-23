@@ -916,8 +916,22 @@ int RunOperatorOnProfile(const pp::node::NodeBootstrapResult& profile, const std
   node.advertise_addrs = profile.config.mesh.advertise_multiaddrs;
 #if defined(PP_NODE_HAS_LEDGER)
   if (args[0] == "ledger-certificate") {
+    // The networks the relay reads, found as a start finds them (its settings, then its cards).
+    std::vector<std::string> unknown;
+    auto settings = pp::node::relay::RelaySettings::Read(
+        profile.config.node.getObject("relay"), [](const char* name) -> const char* { return std::getenv(name); },
+        &unknown);
+    if (!settings) {
+      std::cerr << "pp-node operator: " << settings.error().message << "\n";
+      return 1;
+    }
+    std::vector<std::string> problems;
+    const auto networks = pp::node::app::PaymentNetworkCards(
+        *settings,
+        settings->payment_networks.empty() ? profile.profile_data_dir + "/networks" : settings->payment_networks,
+        &problems);
     return pp::node::app::RunLedgerCertificateCommand(std::vector<std::string>(args.begin() + 1, args.end()),
-                                                      node.relay_dir, std::cout, std::cerr);
+                                                      node.relay_dir, networks, std::cout, std::cerr);
   }
 #endif
 #if defined(PP_NODE_HAS_STORE)

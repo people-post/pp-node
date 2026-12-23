@@ -186,7 +186,9 @@ answers is left.
     it.
   - An operator hands a certificate to a relay that never met it: pp-ledger's operators publish each one (`.ppcert`)
     beside the network card, and `pp-node operator ledger-certificate <file>` (a `.ppcert` or the packed record)
-    puts it in the network's kept file as a read that held it would (`CheckedLedger::KeptWith`). It is input like
+    puts it in the network's kept file as a read that held it would (`CheckedLedger::KeptWith`). Only for a network
+    the relay reads (a card, or its settings, found as a start finds them); the file is named by the network id in
+    hex, so the id a certificate claims names no other path. It is input like
     the kept file: the next read checks it, and it bounds nothing until one takes it. It follows the file's rule: never
     over a certificate it doesn't supersede, the same one leaves the file and its tip as they are, and another drops
     the tip that went with the one it replaces. It runs with the node stopped (the data folder's lock refuses it
