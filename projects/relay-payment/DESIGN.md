@@ -187,9 +187,12 @@ answers is left.
     the held blocks; nothing counts from it until it all links. Meanwhile the network stays available (it is no
     failure), a new quote is refused `payment_unavailable` (`ledger_unreachable`, "try again shortly"), and what was
     seen stands.
-  - A quote or `offer-set` (a person waits) only glances: it waits at most a second for a read under way, reads at
-    most a second (a short run since the last read is read there), and reads the `pay_to` proof only while no long
-    run is under way. A longer run is the watcher's, on its own thread (above); the call says "try again shortly".
+  - A quote or `offer-set` (a person waits) only glances, and each of its ledger calls waits at most a second for a
+    read under way: the status, read for at most a second (a short run since the last read is read there); the
+    `pay_to` proof, only while no long run is under way; and the new cursor, the final block's height + 1 and its
+    held hash, with no block fetched and no transfer read. The account's transfers are first read by the watcher's
+    next pass, which reads down to the cursor's block again if it was dropped meanwhile. A longer run is the
+    watcher's, on its own thread (above); the call says "try again shortly".
   - Reading the blocks below the held ones for an account asked for the first time, the held blocks are scanned for
     it first, so each block is fetched once.
   - A cursor further down than the held run (a relay restarted after a stop) is read down to in the same parts. The

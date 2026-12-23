@@ -77,6 +77,19 @@ public:
     return Read(account, from, after, true);
   }
 
+  Roe<relay::LedgerTransfersPage> CursorAt(const uint64_t account, const uint64_t from) override {
+    (void)account; // a cursor's start is the same for every account
+    auto checked = Checked();
+    if (!checked) {
+      return checked.error();
+    }
+    auto page = (*checked)->CursorAt(from);
+    if (!page) {
+      return Relayed(page.error());
+    }
+    return ToRelay(*page);
+  }
+
   Roe<bool> AccountExists(const uint64_t account) override {
     auto checked = Checked();
     if (!checked) {
@@ -142,6 +155,11 @@ private:
     if (!page) {
       return Relayed(page.error());
     }
+    return ToRelay(*page);
+  }
+
+  static relay::LedgerTransfersPage ToRelay(const ledger::ChainTransfersPage& page_in) {
+    const ledger::ChainTransfersPage* page = &page_in;
     relay::LedgerTransfersPage out{.network_id = page->network_id,
                                    .genesis_hash = page->genesis_hash,
                                    .finalized_height = page->finalized_height,

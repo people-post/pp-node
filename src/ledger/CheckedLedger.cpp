@@ -777,6 +777,34 @@ struct CheckedLedger::Impl {
     return Fault(CheckFault::kUnreachable, text);
   }
 
+  Roe<ChainTransfersPage> CursorAt(const uint64_t from) {
+    if (doubt) {
+      return Fault(CheckFault::kInDoubt, *doubt);
+    }
+    if (!tip || run.empty()) {
+      return Fault(CheckFault::kUnreachable, "no ledger node has shown a tip that verifies");
+    }
+    const uint64_t up_to = final_height ? *final_height + 1 : 0;
+    if (from > up_to) {
+      return Error("block " + std::to_string(from) + " is above the final block's next");
+    }
+    ChainTransfersPage page{.network_id = options.network_id,
+                            .genesis_hash = options.genesis_hash,
+                            .finalized_height = final_height,
+                            .rewound = false,
+                            .transfers = {},
+                            .next_height = from,
+                            .last_hash = ""};
+    if (from > 0) {
+      const Held* below = At(from - 1);
+      if (!below) {
+        return Fault(CheckFault::kCatchingUp, "block " + std::to_string(from - 1) + " is not held");
+      }
+      page.last_hash = below->hash;
+    }
+    return page;
+  }
+
   Roe<ChainTransfersPage> TransfersTo(const uint64_t account, const uint64_t from, const std::string& after,
                                       const bool through_tip) {
     if (doubt) {
@@ -956,7 +984,10 @@ std::optional<CheckedStatus> CheckedLedger::LastStatus() const {
 }
 
 Roe<bool> CheckedLedger::AccountExists(const uint64_t account) {
-  const std::lock_guard<std::timed_mutex> lock(impl_->mu);
+  std::unique_lock<std::timed_mutex> lock(impl_->mu, std::defer_lock);
+  if (!lock.try_lock_for(impl_->options.glance_time)) {
+    return Fault(CheckFault::kCatchingUp, "a read of the ledger is under way");
+  }
   if (impl_->closed) {
     return Fault(CheckFault::kUnreachable, "the ledger reader is closed");
   }
@@ -972,6 +1003,17 @@ Roe<ChainTransfersPage> CheckedLedger::TransfersTo(const uint64_t account, const
   }
   impl_->call_time = impl_->options.time_per_call;
   return impl_->TransfersTo(account, from, after, through_tip);
+}
+
+Roe<ChainTransfersPage> CheckedLedger::CursorAt(const uint64_t from) {
+  std::unique_lock<std::timed_mutex> lock(impl_->mu, std::defer_lock);
+  if (!lock.try_lock_for(impl_->options.glance_time)) {
+    return Fault(CheckFault::kCatchingUp, "a read of the ledger is under way");
+  }
+  if (impl_->closed) {
+    return Fault(CheckFault::kUnreachable, "the ledger reader is closed");
+  }
+  return impl_->CursorAt(from);
 }
 
 namespace {

@@ -134,12 +134,19 @@ public:
    * any read asked for it within kAskedKeepS: one caller's read never shortens another's.
    */
   Roe<ChainTransfersPage> TransfersTo(uint64_t account, uint64_t from, const std::string& after, bool through_tip);
+  /**
+   * Where a read from `from` (at most the final height + 1) starts, from what is held, without fetching: a page with
+   * no transfers, `next_height` = `from` and `last_hash` block from-1's. For a call a person waits on: it waits at
+   * most glance_time for a read under way (else kCatchingUp). A block under the held ones is kCatchingUp too.
+   */
+  Roe<ChainTransfersPage> CursorAt(uint64_t from);
 
   /**
    * Whether `account` exists, by a node's proof against the state root of a block checked under a verified tip
    * (pp-ledger verify::checkAccountProof). A node's proof is of its newest block: one that doesn't check, is of a
    * block not checked here, or is kBehindSlots or more under the verified tip counts as not answering, and the next
-   * node is asked. An error when none gives one that checks.
+   * node is asked. An error when none gives one that checks. For a call a person waits on: it waits at most
+   * glance_time for a read under way and reads for at most that long; kCatchingUp while a long run is read.
    */
   Roe<bool> AccountExists(uint64_t account);
 

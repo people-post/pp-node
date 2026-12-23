@@ -335,6 +335,18 @@ TEST_F(PaymentWatcherTest, ReadingALongRunNeitherFailsNorStopsAndCountsOnceDone)
   EXPECT_TRUE(Kept(kRefA).credited_ms);
 }
 
+TEST_F(PaymentWatcherTest, AQuoteReadsNoTransfers) {
+  ledger_->AddBlock({Pay(kRefA, 100)});
+  ledger_->FinalizeAll();
+  const int pages = ledger_->pages;
+  const int glances = ledger_->glances;
+  Quote(kRefA, "alice", 100);
+  EXPECT_EQ(ledger_->pages, pages) << "its cursor is the final block's, from what is held";
+  EXPECT_EQ(ledger_->glances, glances + 1);
+  EXPECT_EQ(store_->Cursor({kNetwork, kPayTo}).value()->next_height, 2u);
+  EXPECT_EQ(store_->Cursor({kNetwork, kPayTo}).value()->last_hash, ledger_->blocks[1].hash);
+}
+
 TEST_F(PaymentWatcherTest, AQuoteRefusedWhileTheLedgerCatchesUpHasThePassesReadIt) {
   ledger_->fault = relay::LedgerFault::kCatchingUp;
   // Nobody asks again for five minutes: the passes don't read it.

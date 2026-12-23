@@ -269,7 +269,7 @@ PaymentWatcher::CursorStart PaymentWatcher::StartFrom(PaymentLedger& ledger, con
                                                       const LedgerStatus& status) {
   // An empty page from past the final height: its next height and last hash are the cursor (RP006).
   const uint64_t from = status.finalized_height ? *status.finalized_height + 1 : 0;
-  auto page = ledger.TransfersTo(pay_to, from, "");
+  auto page = ledger.CursorAt(pay_to, from);
   if (!page) {
     if (auto why = StopFor(page.error())) {
       return std::move(*why);

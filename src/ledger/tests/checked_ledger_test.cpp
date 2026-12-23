@@ -14,6 +14,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <functional>
@@ -644,12 +645,51 @@ TEST_F(CheckedLedgerTest, AGlanceWaitsAtMostItsTimeBehindARead) {
   }
   const auto t0 = std::chrono::steady_clock::now();
   auto glance = ledger_->Glance();
+  auto exists = ledger_->AccountExists(pay_to_);
+  auto cursor = ledger_->CursorAt(1);
   const auto waited = std::chrono::steady_clock::now() - t0;
   release = true;
   read.join();
   ASSERT_FALSE(glance);
+  ASSERT_FALSE(exists);
+  ASSERT_FALSE(cursor);
   EXPECT_EQ(FaultOf(glance.error()), CheckFault::kCatchingUp) << glance.error().message;
-  EXPECT_LT(waited, std::chrono::seconds(2)) << "it doesn't wait out the read";
+  EXPECT_EQ(FaultOf(exists.error()), CheckFault::kCatchingUp) << exists.error().message;
+  EXPECT_EQ(FaultOf(cursor.error()), CheckFault::kCatchingUp) << cursor.error().message;
+  EXPECT_LT(waited, std::chrono::seconds(3)) << "none waits out the read";
+}
+
+TEST_F(CheckedLedgerTest, AQuotesCursorIsTheFinalBlocksFromWhatIsHeldAndAPassReadsOnFromIt) {
+  Pay(100, "before");
+  SettleAll();
+  Open();
+  auto start = FollowUntilDone();
+  ASSERT_TRUE(start) << start.error().message;
+  ASSERT_TRUE(start->final_height);
+  const uint64_t final_height = *start->final_height;
+  const int read = a_->blocks_read;
+  auto cursor = ledger_->CursorAt(final_height + 1);
+  ASSERT_TRUE(cursor) << cursor.error().message;
+  EXPECT_EQ(a_->blocks_read, read) << "no block fetched";
+  EXPECT_TRUE(cursor->transfers.empty());
+  EXPECT_EQ(cursor->next_height, final_height + 1);
+  LClient client;
+  client.setTransport(chain_->transport());
+  EXPECT_EQ(cursor->last_hash, client.fetchBlock(final_height).value().hash);
+
+  // Two settlements later the cursor's block is under what the reader keeps: the pass reads down to it again.
+  Pay(200, "after");
+  SettleAll();
+  ASSERT_TRUE(FollowUntilDone());
+  Pay(300, "later still");
+  SettleAll();
+  ASSERT_TRUE(FollowUntilDone());
+  auto page = ReadUntilDone(cursor->next_height, cursor->last_hash, false);
+  ASSERT_TRUE(page) << page.error().message;
+  EXPECT_FALSE(page->rewound);
+  std::vector<std::string> metas = Metas(*page);
+  EXPECT_NE(std::find(metas.begin(), metas.end(), "after"), metas.end());
+  EXPECT_EQ(std::find(metas.begin(), metas.end(), "before"), metas.end());
 }
 
 TEST_F(CheckedLedgerTest, AShortRunIsReadByAGlanceAndALongOneIsLeftToFollow) {

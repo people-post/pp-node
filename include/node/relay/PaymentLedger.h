@@ -103,6 +103,12 @@ public:
   virtual std::optional<LedgerStatus> Held() const { return std::nullopt; }
   /** Transfers to `account` in final blocks from `from` on; `after` (raw, empty on a first read) is block from-1's. */
   virtual Roe<LedgerTransfersPage> TransfersTo(uint64_t account, uint64_t from, const std::string& after) = 0;
+  /**
+   * Where a read of transfers to `account` from `from` starts (`next_height` and `last_hash`, no transfers), for a
+   * new cursor at the final height + 1: a ledger that holds the final block's hash answers without reading. By
+   * default, TransfersTo(account, from, "").
+   */
+  virtual Roe<LedgerTransfersPage> CursorAt(uint64_t account, uint64_t from) { return TransfersTo(account, from, ""); }
   /** Whether the account exists, by a proof against a checked block; an error when no node gives one that checks. */
   virtual Roe<bool> AccountExists(uint64_t account) = 0;
   /**
