@@ -157,6 +157,8 @@ answers is left.
     and those every node in that read showed, and a tip of a lower generation than the highest verified in the read
     is refused. So a node can't leave a newer certificate out of its proof to have a superseded key's tip taken,
     even on the first read after a key change.
+  - The highest certificate a read shows is held whether or not that read takes a tip: a certificate checks on its
+    own, so one a node showed beside tips that were all refused still bounds the reads that don't ask that node.
   - The highest certificate is held in memory only. After a restart the relay relies on the nodes' proofs again, as
     a fresh wallet does, until a read shows it again.
 - **Each read:**
@@ -252,7 +254,7 @@ answers is left.
     (FN011, about 5 minutes) is about 1 MB a day.
   - A busy network will later want a proven list of an account's transfers (a later pp-ledger decision, a format
     change), not needed now.
-- **From pp-ledger:** lib-v7.4.0 (pinned) has the public check of a block's records against its `txRoot`, FN009,
+- **From pp-ledger:** lib-v7.5.0 (pinned) has the public check of a block's records against its `txRoot`, FN009,
   FN010's statement (`finalOfTip`), and the filter `TX_TO_ACCOUNT` uses as a library function (`ClientVerify.h`), so
   the relay counts what a node would. Still to come: a read of several blocks in one request.
 - **A quiet network.** A block turns final only when a later tip lands past its `finalAt`: the next heartbeat, or
@@ -299,12 +301,12 @@ account's paid time, its quotes and what was counted); changing the offer stays 
 - `CheckedLedger` on pp-ledger's in-process test chain (RP012): nodes that lie in each field, fall behind, stop
   advancing or go away for days; a cursor far under the final block reached while the chain moves and quotes read the
   same account; old or false account proofs; and its final block equal to `verify::finalUnderTip`'s.
-- Open:
-  - The certificate bound (a node leaving a newer certificate out of its proof) needs a test chain that can change
-    the beacon key: to ask of pp-ledger.
-  - Equivocation (two signed tips at one height), a final block a new tip's chain doesn't hold, and a statement the
-    beacon's key signed naming another block: all need the beacon to sign wrongly, which the test chain can't; read
-    in the code only.
+- On pp-ledger lib-v7.5.0's test chain, which changes the beacon key and signs with any key it held: a key change in
+  a block, with a node serving a proof without the certificate and the old key's higher tip; a takeover's
+  certificate one node shows, bounding the later reads without it; and a statement the key signed naming a block the
+  headers don't show final.
+- Open: equivocation (two signed tips at one height) and a final block a new tip's chain doesn't hold. The test chain
+  can now sign them; they are read in the code only so far.
 
 ## 6. What the relay says, and what an offer may promise
 

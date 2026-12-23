@@ -9,7 +9,9 @@ so, every tip is bounded by the highest certificate read, and a third node is re
 Merged (#140). Then: a quote or offer only glances at the ledger (a second at most), and a network it was refused on
 while catching up is read on by the watcher's passes; an account's blocks are fetched once (#141). On pp-ledger
 lib-v7.4.0: the beacon's statement of the final block is checked against the headers, and one the key signed that
-names another block is refused and counted; a network with no heartbeat is tested.
+names another block is refused and counted; a network with no heartbeat is tested. On lib-v7.5.0's test chain, a
+beacon key change and a wrongly signed statement are tested, and a certificate a read shows is held even when that
+read takes no tip.
 
 **2026-12-17:** steps 1 to 6 are merged (#97); admission before finality is built on its own branch.
 

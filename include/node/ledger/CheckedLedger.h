@@ -120,8 +120,8 @@ public:
   /**
    * Brings the chain up to the newest tip a node shows that verifies: the current node's and, when the card names
    * more than one, the next one's. Then where it stands; else why not (FaultOf). A stale tip still moves the chain.
-   * Every tip is bounded by the highest beacon certificate held or shown in the read (memory only). A read that
-   * brings nothing newer moves on by one node.
+   * Every tip is bounded by the highest beacon certificate any read showed, held even when no tip was taken (memory
+   * only). A read that brings nothing newer moves on by one node.
    */
   Roe<CheckedStatus> Follow();
   /**

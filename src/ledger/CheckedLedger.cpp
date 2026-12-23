@@ -150,8 +150,9 @@ struct CheckedLedger::Impl {
   uint64_t tip_slot = 0;
   uint64_t generation = 0; // the highest generation a verified tip had
   /**
-   * The highest beacon certificate seen in a trail that verified a tip. Every later trail is bounded by it, so a node
-   * can't leave a newer certificate out of its authority proof to have a superseded key's tips taken.
+   * The highest beacon certificate any read showed, whether or not a tip was taken in that read. Every later trail is
+   * bounded by it, so a node can't leave a newer certificate out of its authority proof to have a superseded key's tips
+   * taken.
    */
   std::optional<::pp::ledger::BeaconCertificate> certificate;
   int64_t genesis_time = 0;
@@ -588,6 +589,11 @@ struct CheckedLedger::Impl {
       if (!highest || c.certificate.generation > highest->generation) {
         highest = c.certificate;
       }
+    }
+    // Held whether or not a tip is taken below: a certificate checks on its own (from block 0, or admin-signed out of
+    // band), so one shown beside tips that are all refused still bounds the reads after, when that node isn't asked.
+    if (highest && (!certificate || highest->generation > certificate->generation)) {
+      certificate = highest;
     }
     uint64_t top_generation = generation;
     std::erase_if(found, [&](Candidate& c) {
