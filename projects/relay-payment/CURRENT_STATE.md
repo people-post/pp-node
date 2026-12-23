@@ -13,7 +13,9 @@ names another block is refused and counted; a network with no heartbeat is teste
 beacon key change and a wrongly signed statement are tested, and a certificate a read shows is held even when that
 read takes no tip.
 The highest certificate is kept across starts, in a file per network, checked again after a start like one a node
-shows; a takeover is bounded after a start, and a rotation's fresh start stays open (DESIGN).
+shows; a takeover is bounded after a start (#145). On lib-v7.8.0: a rotation's certificate held out of band is
+bounded by the lowest tip of its generation, kept with it, so a rotation's fresh start is closed when the relay has
+the certificate and such a tip; at one generation a takeover's certificate replaces a rotation's (DESIGN).
 
 **2026-12-17:** steps 1 to 6 are merged (#97); admission before finality is built on its own branch.
 

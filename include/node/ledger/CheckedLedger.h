@@ -92,20 +92,25 @@ public:
      */
     size_t max_meta = 64;
     /**
-     * The highest beacon certificate this relay held before it started (a packed `T_BEACON_CERT` record, as
-     * on_certificate gave it); empty: none. Not trusted as it stands: the first authority a node shows after the start
-     * checks it as one that node held out of band. One that doesn't check is dropped and said, never a stop.
+     * What this relay kept from before it started, as `keep` gave it; empty: nothing. The highest beacon certificate
+     * it held and the lowest tip of that certificate's generation it verified (pp-ledger B038), versioned: a format
+     * of this reader's own, not read by anything else. Not trusted as it stands: the first authority a node shows
+     * after the start checks the certificate as one that node held out of band, and the tip as one of its
+     * generation. One that doesn't read or check is dropped and said, never a stop.
      */
-    std::string held_certificate;
+    std::string kept;
     /**
-     * Called with the packed record when the highest certificate held rises (once per beacon generation at most),
-     * to keep for the next start. Called while a read holds the reader: keep it short.
+     * Called with the bytes to keep for the next start when the highest certificate held changes (once per beacon
+     * generation, or a replacement at one, at most) or a lower tip of its generation is taken. Called while a read
+     * holds the reader: keep it short.
      */
-    std::function<void(const std::string&)> on_certificate;
+    std::function<void(const std::string&)> keep;
   };
 
   /** A node this many slots behind the highest verified tip is skipped for that read. */
   static constexpr uint64_t kBehindSlots = 30;
+  /** A kept file larger than this is not read: a certificate and a tip take a few tens of KiB. */
+  static constexpr size_t kKeptMaxBytes = 256 * 1024;
   /** A tip older than the heartbeat by this much is stale. */
   static constexpr int64_t kStaleMarginS = 600;
   /** Admission before finality holds until an hour past `finalAt` (RP008): a longer heartbeat admits nobody early. */
@@ -127,9 +132,9 @@ public:
   /** Over the given nodes, read in turn (tests). */
   static std::unique_ptr<CheckedLedger> OpenOn(std::vector<std::unique_ptr<LedgerSource>> nodes, Options options);
   /**
-   * `options` keeping the highest certificate in the file at `path`: held_certificate read from it (none when it is
-   * absent; one that can't be read is said and not used) and on_certificate writing it there whole (AtomicFileWrite,
-   * synced). A failed write is said; the reader goes on.
+   * `options` keeping the highest certificate and the lowest tip of its generation in the file at `path`: `kept` read
+   * from it (nothing when it is absent; one that can't be read, or is larger than kKeptMaxBytes, is said and not
+   * used) and `keep` writing it there whole (AtomicFileWrite, synced). A failed write is said; the reader goes on.
    */
   static Options KeepingAt(const std::string& path, Options options);
   ~CheckedLedger();
@@ -140,7 +145,8 @@ public:
    * Brings the chain up to the newest tip a node shows that verifies: the current node's and, when the card names
    * more than one, the next one's. Then where it stands; else why not (FaultOf). A stale tip still moves the chain.
    * Every tip is bounded by the highest beacon certificate any read showed, held even when no tip was taken (and
-   * across starts with KeepingAt). A read that brings nothing newer moves on by one node.
+   * across starts with KeepingAt); a certificate with no cutover, held before a block commits it, by the lowest tip
+   * of its generation any read showed (pp-ledger B038). A read that brings nothing newer moves on by one node.
    */
   Roe<CheckedStatus> Follow();
   /**

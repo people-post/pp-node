@@ -159,17 +159,25 @@ answers is left.
     even on the first read after a key change.
   - The highest certificate a read shows is held whether or not that read takes a tip: a certificate checks on its
     own, so one a node showed beside tips that were all refused still bounds the reads that don't ask that node.
-  - The highest certificate is kept across starts, in the relay folder's `ledger-certificates/`, one file a network
-    (its signed record, written whole). The file is input like any other: after a start, the first authority a node
-    shows checks it as one that node held out of band (`acceptOutOfBand`), or finds it again in its proof. One that
-    doesn't check is dropped and said, never a stop: a bad file can't keep the relay from its ledger.
-  - What stays open: a rotation's certificate (no cutover) bounds nothing held out of band, by pp-ledger's rule: the
-    old key signs until the certificate commits. So a relay started afresh, every node it asks leaving the
-    certificate out of its proof, and the retired key signing a higher tip, takes that tip, as a fresh wallet would.
-    A takeover's certificate (with a cutover) is closed by the kept file, tried under each node's authority in every
-    read until one takes it. It checks only under an authority that reaches the admin set that signed it: with every
-    asked node's proof capped below that, it is the rotation case again. What a fresh client relies on after a
-    rotation is pp-ledger's and the card's question, not the relay's.
+  - A rotation's certificate (no cutover), held before a block commits it, is bounded by the lowest tip of its own
+    generation any read showed (pp-ledger B038): a node's `STATUS.generationTip` and the tips themselves all count,
+    each taken once it is of that generation and signed by the certificate's key (the block it names is not checked).
+    The lowest is handed to every trail that holds the certificate out of band (`acceptGenerationTip`), which then
+    refuses an older generation's tip at its height and above; one a trail refuses is simply not taken. It goes with
+    its certificate. At one generation, a takeover's certificate (with a cutover) replaces a rotation's held out of
+    band (B039, `AuthorityTrail::replaces`); once a verified tip has that generation, the chain's stands.
+  - The highest certificate and the lowest tip of its generation are kept across starts, in the relay folder's
+    `ledger-certificates/`, one file a network (`<network id in hex>.kept`, a versioned format of the reader's own,
+    written whole, read only up to 256 KiB). The file is input like any other: after a start, the first authority a
+    node shows checks the certificate as one that node held out of band (`acceptOutOfBand`), or finds it again in its
+    proof, and the tip is taken as one a node shows once its certificate is held. One that doesn't read or check is
+    dropped and said, never a stop: a bad file can't keep the relay from its ledger.
+  - The rotation's fresh start is closed for a relay given the certificate (kept from an earlier run, or shown by an
+    upstream) and a tip of its generation; open otherwise, see pp-ledger's BEACON_AUTHORITY § Certificates out of
+    band. A relay started with nothing kept, every node it asks leaving the certificate out of its proof and the
+    retired key signing a higher tip, takes that tip, as a fresh wallet would. A kept certificate checks only under an
+    authority that reaches the admin set that signed it; it is tried under each node's in every read until one takes
+    it.
 - **Each read:**
   - The beacon state from the current node and, when the card names more than one, from the next in turn. Each
     signed tip is verified (`AuthorityTrail::verifyTip`), and the higher verified tip is taken.
@@ -314,11 +322,15 @@ account's paid time, its quotes and what was counted); changing the offer stays 
   a block, with a node serving a proof without the certificate and the old key's higher tip; a takeover's
   certificate one node shows, bounding the later reads without it; and a statement the key signed naming a block the
   headers don't show final.
+- On lib-v7.8.0: a rotation's certificate held out of band, bounding nothing alone and the old key from the first tip
+  of its generation with it (the lowest tip kept, a higher one not); the same kept across a start, with and without the
+  file; a takeover's certificate replacing a rotation's at one generation; a STATUS certificate the chain committed,
+  skipped with no fault; and a kept file too large to read.
 - Open: equivocation (two signed tips at one height naming different blocks) and a final block a new tip's chain
   doesn't hold. The test chain signs only the block at a height, so equivocation needs a helper that signs a tip
   naming a given hash (asked of pp-ledger); both are read in the code only so far. And a kept certificate one node's
   authority can't take (an admin set changed along the chain) while another's can: it needs an admin set change on
-  the test chain (asked of pp-ledger).
+  the test chain (asked of pp-ledger; a config update doesn't change the admin set).
 
 ## 6. What the relay says, and what an offer may promise
 

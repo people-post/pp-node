@@ -32,6 +32,7 @@ namespace {
 using LClient = ::pp::ledger::Client;
 using LLedger = ::pp::ledger::Ledger;
 using ::pp::ledger::AuthorityTrail;
+using Certificate = ::pp::ledger::BeaconCertificate;
 namespace verify = ::pp::ledger::verify;
 
 constexpr std::chrono::milliseconds kRequestTimeout{5000};
@@ -55,12 +56,34 @@ std::string Hex(const std::string& raw) {
   return out;
 }
 
-bool SameRecord(const std::optional<LLedger::Record>& a, const std::optional<LLedger::Record>& b) {
-  if (!a || !b) {
-    return !a && !b;
+/** The certificate a `T_BEACON_CERT` record carries, read unchecked: to tell which record carries which. */
+std::optional<Certificate> Claimed(const LLedger::Record& record) {
+  if (record.type != LLedger::T_BEACON_CERT) {
+    return std::nullopt;
   }
-  return a->type == b->type && a->data == b->data && a->signatures == b->signatures;
+  auto tx = ::pp::ledger::utl::binaryUnpack<LLedger::TxBeaconCert>(record.data);
+  Certificate claimed;
+  if (!tx || !claimed.ltsFromString(tx.value().meta)) {
+    return std::nullopt;
+  }
+  return claimed;
 }
+
+/**
+ * What the reader keeps across starts (Options::kept, KeepingAt's file): the highest certificate's record and the
+ * lowest tip of its generation, as `SignedTip` versioned bytes (empty: none).
+ */
+struct Kept {
+  static constexpr uint32_t kVersion = 1;
+  uint32_t version = kVersion;
+  LLedger::Record certificate;
+  std::string generation_tip;
+
+  template <typename Archive>
+  void serialize(Archive& ar) {
+    ar & version & certificate & generation_tip;
+  }
+};
 
 /** One checked block, kept small: what counting, admission and the links need. */
 struct Held {
@@ -122,9 +145,11 @@ struct Candidate {
   LLedger::ChainNode block;
   std::optional<AuthorityTrail> trail;
   /** The highest beacon certificate it showed: in force at its tip, or held out of band. */
-  ::pp::ledger::BeaconCertificate certificate;
+  Certificate certificate;
   /** The signed record that carries it (`T_BEACON_CERT`); none at generation 1, which genesis carries. */
   std::optional<LLedger::Record> certificate_record;
+  /** The lowest tip of the highest generation the node knows (`STATUS.generationTip`, B038), unchecked. */
+  std::optional<LClient::SignedTip> generation_tip;
   /** The statement of the final block the node served beside its tip (FN010), unchecked; none when none was. */
   std::optional<LClient::SignedFinal> statement;
   /** The beacon's statement of the final block served beside the tip (FN010), once it verified: none if none was. */
@@ -168,18 +193,28 @@ struct CheckedLedger::Impl {
    * bounded by it, so a node can't leave a newer certificate out of its authority proof to have a superseded key's tips
    * taken.
    */
-  std::optional<::pp::ledger::BeaconCertificate> certificate;
-  /** The record that carries `certificate`, and the one last handed to on_certificate. */
+  std::optional<Certificate> certificate;
+  /** The record that carries `certificate`. */
   std::optional<LLedger::Record> certificate_record;
-  std::optional<LLedger::Record> saved_record;
   /**
-   * The certificate held before the start (Options::held_certificate), not trusted as it stands: each read tries it
-   * under every trail shown until one takes it, or a certificate of its generation or higher is held or shown (it is
-   * old then, and goes). Its generation is read from the record unchecked, only to tell when it is old.
+   * The lowest tip of `certificate`'s generation any read showed, signed by its key (B038): handed to every trail
+   * that holds the certificate before a block commits it, which then refuses an older generation's tip at its height
+   * and above. Dropped with the certificate.
+   */
+  std::optional<LClient::SignedTip> generation_tip;
+  /** The bytes last handed to `keep`, or read from `kept`. */
+  std::string saved;
+  /**
+   * The certificate held before the start (Options::kept), not trusted as it stands: each read tries it under every
+   * trail shown until one takes it, or a certificate that supersedes it is held or shown (it is old then, and goes).
+   * `loaded_claimed` is read from the record unchecked, only to tell when it is old and which certificate the kept
+   * tip goes with.
    */
   std::optional<LLedger::Record> loaded;
-  uint64_t loaded_generation = 0;
+  Certificate loaded_claimed;
   bool loaded_said = false;
+  /** The generation tip kept before the start, unchecked: taken once its certificate is held (TakeGenerationTip). */
+  std::optional<LClient::SignedTip> loaded_tip;
   int64_t genesis_time = 0;
   uint64_t slot_s = 0;
   uint64_t heartbeat_s = 0;
@@ -316,6 +351,7 @@ struct CheckedLedger::Impl {
     c.node = i;
     c.tip = *state.value().signedTip;
     c.statement = state.value().signedFinal;
+    c.generation_tip = state.value().generationTip;
     if (c.tip.networkId != options.network_id) {
       return Fault(CheckFault::kWrongNetwork, node.Name() + " shows a tip of network " + c.tip.networkId);
     }
@@ -345,9 +381,10 @@ struct CheckedLedger::Impl {
     }
     c.certificate = trail.value().beacon();
     if (c.certificate.generation > 1) {
-      // The certificate in force came in the proof: the last certificate record in it.
+      // The certificate in force came in the proof: the record in it of that generation.
       for (auto it = proof.value().steps.rbegin(); it != proof.value().steps.rend(); ++it) {
-        if (it->record.type == LLedger::T_BEACON_CERT) {
+        const auto claimed = Claimed(it->record);
+        if (claimed && claimed->generation == c.certificate.generation) {
           c.certificate_record = it->record;
           break;
         }
@@ -369,10 +406,19 @@ struct CheckedLedger::Impl {
    * `c`'s tip verified against its trail bounded by `highest`, the highest certificate this relay holds or any node in
    * this read showed: a node can't leave a newer certificate out of its proof to have a superseded key's tip taken.
    */
-  Roe<void> Bounded(Candidate& c, const std::optional<::pp::ledger::BeaconCertificate>& highest) {
-    if (highest && highest->generation > c.certificate.generation) {
+  Roe<void> Bounded(Candidate& c, const std::optional<Certificate>& highest) {
+    const bool out_of_band = c.certificate.generation > c.trail->beacon().generation;
+    if (highest && (highest->generation > c.certificate.generation ||
+                    (out_of_band && AuthorityTrail::replaces(c.certificate, *highest)))) {
       c.trail->setSeenCertificate(highest);
       c.certificate = *highest;
+    }
+    // B038: a certificate held before a block commits it bounds the generation before it from the lowest tip of its
+    // own. A tip the trail refuses (signed for another certificate of the generation) is simply not taken.
+    const auto& seen = c.trail->seenCertificate();
+    if (generation_tip && seen && seen->generation > c.trail->beacon().generation &&
+        seen->generation == generation_tip->generation) {
+      static_cast<void>(c.trail->acceptGenerationTip(*generation_tip));
     }
     if (auto ok = c.trail->verifyTip(c.tip); !ok) {
       return Fault(CheckFault::kUnreachable,
@@ -606,11 +652,12 @@ struct CheckedLedger::Impl {
    * old. One that never checks bounds nothing and costs a check per node per read; it is said once. Never a stop.
    */
   void TryLoaded(std::vector<Candidate>& found) {
-    uint64_t known = std::max(generation, certificate ? certificate->generation : 0);
+    // Old once a tip of its generation verified (on chain then), or a certificate it would not raise is in hand.
+    bool old = generation >= loaded_claimed.generation || (certificate && !Raises(*certificate, loaded_claimed));
     for (const auto& c : found) {
-      known = std::max(known, c.certificate.generation);
+      old = old || !Raises(c.certificate, loaded_claimed);
     }
-    if (known >= loaded_generation) {
+    if (old) {
       loaded.reset(); // found again, or a later one is in hand
       return;
     }
@@ -627,23 +674,71 @@ struct CheckedLedger::Impl {
     }
     if (!loaded_said) {
       loaded_said = true;
-      Log().warning << "ledger " << options.network_id << ": the beacon certificate (generation " << loaded_generation
+      Log().warning << "ledger " << options.network_id << ": the beacon certificate (generation "
+                    << loaded_claimed.generation
                     << ") kept from before the start is not taken under the authority read so "
                     << "far (" << why << "); tried again on later reads";
     }
   }
 
-  /** `seen` held when higher than the held certificate; its record handed to on_certificate to keep for a start. */
-  void Hold(const ::pp::ledger::BeaconCertificate& seen, const std::optional<LLedger::Record>& record) {
-    if (certificate && seen.generation <= certificate->generation) {
+  /**
+   * Whether `offered` is held over `held`: of a higher generation, or at one generation a cutover certificate over
+   * one without (B039) while no verified tip has that generation (a block committed it then: the chain's stands).
+   */
+  bool Raises(const Certificate& held, const Certificate& offered) const {
+    return offered.generation > held.generation ||
+           (held.generation > generation && AuthorityTrail::replaces(held, offered));
+  }
+
+  /** `seen` held when it raises the held certificate; the generation tip goes with the one it replaces. */
+  void Hold(const Certificate& seen, const std::optional<LLedger::Record>& record) {
+    if (certificate && !Raises(*certificate, seen)) {
       return;
     }
     certificate = seen;
     certificate_record = record;
-    if (record && !SameRecord(record, saved_record) && options.on_certificate) {
-      saved_record = record;
-      options.on_certificate(::pp::ledger::utl::binaryPack(*record));
+    generation_tip.reset();
+    if (loaded_tip) {
+      if (seen.ltsToString() == loaded_claimed.ltsToString()) {
+        const LClient::SignedTip kept = *loaded_tip;
+        loaded_tip.reset();
+        TakeGenerationTip(kept);
+      } else if (seen.generation > loaded_tip->generation) {
+        loaded_tip.reset();
+      }
     }
+    Save();
+  }
+
+  /**
+   * `t` taken as the generation tip (B038) when it is of the held certificate's generation, this network's, lower than
+   * the one held, and signed by the certificate's key. The block it names is not checked: the signature is the
+   * bound. A tip that isn't is simply not taken.
+   */
+  void TakeGenerationTip(const LClient::SignedTip& t) {
+    if (!certificate || certificate->generation < 2 || t.generation != certificate->generation ||
+        t.networkId != options.network_id || (generation_tip && generation_tip->height <= t.height) ||
+        !t.verify(certificate->publicKey)) {
+      return;
+    }
+    generation_tip = t;
+    Save();
+  }
+
+  /** The certificate's record and the generation tip handed to `keep` when they changed since last kept. */
+  void Save() {
+    if (!certificate_record || !options.keep) {
+      return;
+    }
+    Kept kept;
+    kept.certificate = *certificate_record;
+    kept.generation_tip = generation_tip ? generation_tip->ltsToString() : std::string();
+    std::string bytes = ::pp::ledger::utl::binaryPack(kept);
+    if (bytes == saved) {
+      return;
+    }
+    saved = std::move(bytes);
+    options.keep(saved);
   }
 
   /** The tips the current node and the next show, verified; a walk starts from the highest that is news. */
@@ -671,10 +766,10 @@ struct CheckedLedger::Impl {
     }
     // Every tip is bounded by the highest certificate among the held one and all those read, and none of a lower
     // generation than the highest verified in this read is taken.
-    std::optional<::pp::ledger::BeaconCertificate> highest = certificate;
+    std::optional<Certificate> highest = certificate;
     const Candidate* shown = nullptr;
     for (const auto& c : found) {
-      if (!highest || c.certificate.generation > highest->generation) {
+      if (!highest || Raises(*highest, c.certificate)) {
         highest = c.certificate;
         shown = &c;
       }
@@ -683,6 +778,14 @@ struct CheckedLedger::Impl {
     // band), so one shown beside tips that are all refused still bounds the reads after, when that node isn't asked.
     if (shown) {
       Hold(shown->certificate, shown->certificate_record);
+    }
+    // B038: every tip read counts toward the lowest of the held certificate's generation, the ones served as such
+    // (`STATUS.generationTip`) and the tips themselves.
+    for (const auto& c : found) {
+      if (c.generation_tip) {
+        TakeGenerationTip(*c.generation_tip);
+      }
+      TakeGenerationTip(c.tip);
     }
     uint64_t top_generation = generation;
     std::erase_if(found, [&](Candidate& c) {
@@ -1052,19 +1155,26 @@ std::unique_ptr<CheckedLedger> CheckedLedger::OpenOn(std::vector<std::unique_ptr
   auto impl = std::make_unique<Impl>();
   impl->options = std::move(options);
   impl->nodes = std::move(nodes);
-  if (!impl->options.held_certificate.empty()) {
-    auto record = ::pp::ledger::utl::binaryUnpack<LLedger::Record>(impl->options.held_certificate);
-    auto tx = record && record.value().type == LLedger::T_BEACON_CERT
-                  ? ::pp::ledger::utl::binaryUnpack<LLedger::TxBeaconCert>(record.value().data)
-                  : Roe<LLedger::TxBeaconCert>(Error("not a certificate record"));
-    ::pp::ledger::BeaconCertificate claimed;
-    if (tx && claimed.ltsFromString(tx.value().meta) && claimed.generation > 1) {
-      impl->loaded = record.value();
-      impl->loaded_generation = claimed.generation;
-      impl->saved_record = std::move(record.value());
+  if (!impl->options.kept.empty()) {
+    auto kept = ::pp::ledger::utl::binaryUnpack<Kept>(impl->options.kept);
+    const auto claimed =
+        kept && kept.value().version == Kept::kVersion ? Claimed(kept.value().certificate) : std::nullopt;
+    if (claimed && claimed->generation > 1) {
+      impl->loaded = std::move(kept.value().certificate);
+      impl->loaded_claimed = *claimed;
+      impl->saved = impl->options.kept;
+      if (!kept.value().generation_tip.empty()) {
+        LClient::SignedTip tip;
+        if (tip.ltsFromString(kept.value().generation_tip)) {
+          impl->loaded_tip = std::move(tip);
+        } else {
+          Log().warning << "ledger " << impl->options.network_id
+                        << ": the generation tip kept from before the start can't be read; dropped";
+        }
+      }
     } else {
       Log().warning << "ledger " << impl->options.network_id
-                    << ": the beacon certificate kept from before the start is not a certificate record; dropped";
+                    << ": what was kept from before the start is not a beacon certificate this reader kept; dropped";
     }
   }
   return std::unique_ptr<CheckedLedger>(new CheckedLedger(std::move(impl)));
@@ -1072,17 +1182,20 @@ std::unique_ptr<CheckedLedger> CheckedLedger::OpenOn(std::vector<std::unique_ptr
 
 CheckedLedger::Options CheckedLedger::KeepingAt(const std::string& path, Options options) {
   std::error_code ec;
-  if (std::filesystem::exists(path, ec)) {
+  if (const auto size = std::filesystem::file_size(path, ec); !ec && size > kKeptMaxBytes) {
+    Log().warning << "ledger " << options.network_id << ": " << path << " is " << size << " bytes, more than "
+                  << kKeptMaxBytes << " a kept certificate takes; not read";
+  } else if (std::filesystem::exists(path, ec)) {
     std::ifstream in(path, std::ios::binary);
     std::string kept((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     if (in.bad()) {
       Log().warning << "ledger " << options.network_id << ": cannot read " << path
                     << "; no certificate kept from before";
     } else {
-      options.held_certificate = std::move(kept);
+      options.kept = std::move(kept);
     }
   }
-  options.on_certificate = [path, network = options.network_id](const std::string& packed) {
+  options.keep = [path, network = options.network_id](const std::string& packed) {
     if (auto ok = ::pp::AtomicFileWrite::Write(path, packed); !ok) {
       Log().warning << "ledger " << network << ": cannot keep the beacon certificate in " << path << ": "
                     << ok.error().message;

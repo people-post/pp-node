@@ -45,6 +45,18 @@ using ledger::FaultOf;
 using ::pp::ledger::TestChain;
 namespace op = ::pp::ledger::operation;
 
+/** What CheckedLedger keeps across starts, version 1 (its own format): a test writes one by hand. */
+struct KeptFile {
+  uint32_t version = 1;
+  LLedger::Record certificate;
+  std::string generation_tip;
+
+  template <typename Archive>
+  void serialize(Archive& ar) {
+    ar & version & certificate & generation_tip;
+  }
+};
+
 /** A node that answers as the chain does, except where a test makes it lie. */
 class Node : public ledger::LedgerSource {
 public:
@@ -158,14 +170,17 @@ protected:
     }
   }
 
-  /** From here on, ledgers keep the highest certificate in a file of their own (CheckedLedger::KeepingAt). */
+  /**
+   * From here on, ledgers keep the highest certificate and the lowest tip of its generation in a file of their own
+   * (CheckedLedger::KeepingAt).
+   */
   void Keep() {
     kept_dir_ = (std::filesystem::temp_directory_path() /
                  ("pp-node-kept-" + std::to_string(::testing::UnitTest::GetInstance()->random_seed()) + "-" +
                   ::testing::UnitTest::GetInstance()->current_test_info()->name()))
                     .string();
     std::filesystem::create_directories(kept_dir_);
-    kept_ = kept_dir_ + "/certificate.record";
+    kept_ = kept_dir_ + "/certificate.kept";
   }
 
   std::string KeptBytes() const {
@@ -869,7 +884,7 @@ TEST_F(CheckedLedgerTest, AKeyChangeInABlockRefusesTheOldKeysHigherTip) {
   a_->alter_state = lie;
   a_->proof_cap = certified - 1;
   auto fresh = FollowUntilDone();
-  ASSERT_TRUE(fresh) << "a fresh start after a rotation (DESIGN, open): " << fresh.error().message;
+  ASSERT_TRUE(fresh) << "a fresh start after a rotation, nothing kept (DESIGN, open): " << fresh.error().message;
   EXPECT_EQ(fresh->tip_height, forged_at);
 }
 
@@ -1004,7 +1019,7 @@ TEST_F(CheckedLedgerTest, AKeptFileThatDoesNotCheckIsDroppedAndTheReadsGoOn) {
   LLedger::Record forged = next.value().certificate;
   ASSERT_FALSE(forged.signatures.empty());
   forged.signatures.front().back() ^= 1;
-  ASSERT_TRUE(::pp::AtomicFileWrite::Write(kept_, ::pp::ledger::utl::binaryPack(forged)));
+  ASSERT_TRUE(::pp::AtomicFileWrite::Write(kept_, ::pp::ledger::utl::binaryPack(KeptFile{.certificate = forged})));
   Open();
   auto unsigned_kept = FollowUntilDone();
   ASSERT_TRUE(unsigned_kept) << "a certificate whose signatures don't check bounds nothing: "
@@ -1012,6 +1027,14 @@ TEST_F(CheckedLedgerTest, AKeptFileThatDoesNotCheckIsDroppedAndTheReadsGoOn) {
   auto page = ReadUntilDone(1, "", false);
   ASSERT_TRUE(page) << page.error().message;
   EXPECT_EQ(Metas(*page), std::vector<std::string>{"ref-1"});
+
+  {
+    std::ofstream out(kept_, std::ios::binary);
+    out << std::string(CheckedLedger::kKeptMaxBytes + 1, '\0');
+  }
+  Open();
+  auto too_large = FollowUntilDone();
+  ASSERT_TRUE(too_large) << "a file larger than a certificate takes isn't read: " << too_large.error().message;
 }
 
 // A kept takeover certificate after a rotation (generation 3's): after a start, node-a serves a proof capped below the
@@ -1057,6 +1080,170 @@ TEST_F(CheckedLedgerTest, AKeptTakeoverAfterARotationRefusesTheRetiredAndTheSupe
   auto alone = FollowUntilDone();
   ASSERT_FALSE(alone) << "tip " << alone->tip_height;
   EXPECT_EQ(KeptBytes(), kept);
+}
+
+// After a rotation commits, a node's STATUS still carries that certificate (the latest on chain). A reader holding the
+// chain's authority skips it (acceptOutOfBand refuses one at or below the generation in force): no fault, and nothing
+// kept again.
+TEST_F(CheckedLedgerTest, AStatusCertificateTheChainCommittedIsNoFault) {
+  Keep();
+  Open(2);
+  Pay(500, "ref-1");
+  ASSERT_TRUE(FollowUntilDone());
+  ASSERT_TRUE(chain_->rotateBeacon());
+  Pay(1, "after");
+  LClient client;
+  client.setTransport(chain_->transport());
+  auto state = client.fetchBeaconState();
+  ASSERT_TRUE(state) << state.error().message;
+  ASSERT_TRUE(state.value().certificate) << "STATUS carries the committed certificate";
+  ASSERT_TRUE(state.value().signedTip);
+  ASSERT_EQ(state.value().signedTip->generation, 2u);
+
+  auto read = FollowUntilDone();
+  ASSERT_TRUE(read) << read.error().message;
+  const std::string kept = KeptBytes();
+  ASSERT_FALSE(kept.empty());
+  Pay(2, "next");
+  auto again = FollowUntilDone();
+  ASSERT_TRUE(again) << again.error().message;
+  EXPECT_EQ(KeptBytes(), kept) << "a higher tip of the generation changes nothing kept";
+}
+
+// A rotation's certificate (no cutover) held out of band bounds nothing alone. With a tip of its generation, signed by
+// its key, it bounds the generation before from that tip's height (pp-ledger B038): the beacon still signing with the
+// old key above it is refused, in that read and the later ones. The lowest tip read is the one kept.
+TEST_F(CheckedLedgerTest, ARotationCertificateHeldOutOfBandBoundsTheOldKeyFromTheFirstTipOfItsGeneration) {
+  Keep();
+  Open(2);
+  Pay(500, "ref-1");
+  ASSERT_TRUE(FollowUntilDone());
+  auto next = chain_->certifyNextBeacon(); // a rotation's: no cutover
+  ASSERT_TRUE(next) << next.error().message;
+  const LLedger::Record certificate = next.value().certificate;
+  const uint64_t at = Pay(1, "first of generation 2");
+  b_->alter_state = [certificate](LClient::BeaconState& s) { s.certificate = certificate; };
+  Pay(2, "above");
+  auto alone = FollowUntilDone();
+  ASSERT_TRUE(alone) << "a rotation's certificate alone bounds nothing: " << alone.error().message;
+
+  auto first = chain_->signTip(next.value().key, at);
+  ASSERT_TRUE(first) << first.error().message;
+  b_->alter_state = [certificate, tip = first.value()](LClient::BeaconState& s) {
+    s.certificate = certificate;
+    s.generationTip = tip;
+  };
+  Pay(3, "further above");
+  auto bounded = FollowUntilDone();
+  ASSERT_FALSE(bounded) << "tip " << bounded->tip_height;
+  EXPECT_EQ(FaultOf(bounded.error()), CheckFault::kUnreachable) << bounded.error().message;
+  const std::string kept = KeptBytes();
+  ASSERT_FALSE(kept.empty());
+
+  auto higher = chain_->signTip(next.value().key, at + 1);
+  ASSERT_TRUE(higher) << higher.error().message;
+  b_->alter_state = [certificate, tip = higher.value()](LClient::BeaconState& s) {
+    s.certificate = certificate;
+    s.generationTip = tip;
+  };
+  ASSERT_FALSE(FollowUntilDone());
+  EXPECT_EQ(KeptBytes(), kept) << "the bound only goes down";
+
+  auto lower = chain_->signTip(next.value().key, at - 1);
+  ASSERT_TRUE(lower) << lower.error().message;
+  b_->alter_state = [certificate, tip = lower.value()](LClient::BeaconState& s) {
+    s.certificate = certificate;
+    s.generationTip = tip;
+  };
+  ASSERT_FALSE(FollowUntilDone());
+  EXPECT_NE(KeptBytes(), kept) << "a lower tip is kept";
+
+  b_->down = true;
+  Pay(4, "with node-a alone");
+  auto later = FollowUntilDone();
+  ASSERT_FALSE(later) << "the held certificate and tip still bound node-a's tip " << later->tip_height;
+  EXPECT_EQ(FaultOf(later.error()), CheckFault::kUnreachable) << later.error().message;
+}
+
+// The rotation's fresh start (DESIGN, open without a kept file): a relay that read past a rotation keeps its
+// certificate and the lowest tip of its generation, so after a start, with only a node that leaves the certificate out
+// of its proof and serves the retired key's higher tip, that tip is refused. Without the file it is taken, as a fresh
+// wallet takes it.
+TEST_F(CheckedLedgerTest, AKeptRotationCertificateAndItsFirstTipRefuseTheRetiredKeyAfterAStart) {
+  Keep();
+  Open(2);
+  Pay(500, "ref-1");
+  ASSERT_TRUE(FollowUntilDone());
+  const TestChain::BeaconKey retired = chain_->beaconKeys().front();
+  auto rotated = chain_->rotateBeacon();
+  ASSERT_TRUE(rotated) << rotated.error().message;
+  const uint64_t certified = rotated.value().block.index;
+  Pay(1, "after");
+  ASSERT_TRUE(FollowUntilDone());
+  const std::string kept = KeptBytes();
+  ASSERT_FALSE(kept.empty());
+
+  const uint64_t forged_at = Pay(2, "above");
+  auto forged = chain_->signTip(retired, forged_at);
+  ASSERT_TRUE(forged) << forged.error().message;
+  const auto lie = [tip = forged.value()](LClient::BeaconState& s) {
+    s.signedTip = tip;
+    s.signedFinal.reset();
+    s.certificate.reset();
+    s.generationTip.reset();
+  };
+  Open(1); // started again: node-a only, its proof capped below the rotation
+  a_->alter_state = lie;
+  a_->proof_cap = certified - 1;
+  auto kept_start = FollowUntilDone();
+  ASSERT_FALSE(kept_start) << "tip " << kept_start->tip_height;
+  EXPECT_EQ(FaultOf(kept_start.error()), CheckFault::kUnreachable) << kept_start.error().message;
+  EXPECT_EQ(KeptBytes(), kept);
+
+  std::filesystem::remove(kept_);
+  Open(1);
+  a_->alter_state = lie;
+  a_->proof_cap = certified - 1;
+  auto without = FollowUntilDone();
+  ASSERT_TRUE(without) << "without the file, as a fresh wallet: " << without.error().message;
+  EXPECT_EQ(without->tip_height, forged_at);
+}
+
+// At one generation, a takeover's certificate (with a cutover) replaces a rotation's held out of band (pp-ledger B039):
+// the beacon's tips above the cutover are refused, and stay refused while a node still shows the rotation's.
+TEST_F(CheckedLedgerTest, AtOneGenerationATakeoverCertificateReplacesARotationOne) {
+  Keep();
+  Open(2);
+  const uint64_t cutover = Pay(500, "ref-1");
+  ASSERT_TRUE(FollowUntilDone());
+  auto rotation = chain_->certifyNextBeacon();
+  ASSERT_TRUE(rotation) << rotation.error().message;
+  auto takeover = chain_->certifyNextBeacon(cutover);
+  ASSERT_TRUE(takeover) << takeover.error().message;
+  ASSERT_EQ(rotation.value().key.generation, takeover.value().key.generation);
+  b_->alter_state = [certificate = rotation.value().certificate](LClient::BeaconState& s) {
+    s.certificate = certificate;
+  };
+  Pay(1, "above the cutover");
+  auto rotation_only = FollowUntilDone();
+  ASSERT_TRUE(rotation_only) << "a rotation's certificate alone bounds nothing: " << rotation_only.error().message;
+  const std::string kept_rotation = KeptBytes();
+  ASSERT_FALSE(kept_rotation.empty());
+
+  a_->alter_state = [certificate = takeover.value().certificate](LClient::BeaconState& s) {
+    s.certificate = certificate;
+  };
+  Pay(2, "further above");
+  auto replaced = FollowUntilDone();
+  ASSERT_FALSE(replaced) << "tip " << replaced->tip_height;
+  EXPECT_EQ(FaultOf(replaced.error()), CheckFault::kUnreachable) << replaced.error().message;
+  EXPECT_NE(KeptBytes(), kept_rotation) << "the replacement is kept";
+
+  a_->alter_state = nullptr; // node-a shows none now; node-b still the rotation's
+  Pay(3, "higher still");
+  auto later = FollowUntilDone();
+  ASSERT_FALSE(later) << "the takeover's is held over the rotation's node-b shows: tip " << later->tip_height;
+  EXPECT_EQ(FaultOf(later.error()), CheckFault::kUnreachable) << later.error().message;
 }
 
 } // namespace
