@@ -1,5 +1,10 @@
 # Paying a relay — current state
 
+**2026-12-23:** RP012 accepted (Hongwei, with pp-ledger FN010 and FN011): the watcher is to check the chain itself
+(verified tips, blocks under them, account proofs) instead of taking a ledger node's answers. pp-ledger lib-v7.2.0,
+pinned on main, has the checks it needs (FN009 stands in until FN010's statement is built). The build is next
+(phase 7), with the old reading removed in the same change.
+
 **2026-12-17:** steps 1 to 6 are merged (#97); admission before finality is built on its own branch.
 
 - Step 1: `PaymentStore` (`<profile dir>/relay/payments.db`), `RelayOffers` with `offers` and `offer-set` in the

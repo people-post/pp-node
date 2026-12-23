@@ -140,6 +140,83 @@ pp-node-plus, the edition we ship with the relay, has the ledger too.
 - `periods` 0 (the status) answers `free` on a free relay and for the owner; `none` with no kept quote; else the newest
   kept quote's state.
 
+### What the relay checks itself (RP012)
+
+Not built yet: the watcher above takes a ledger node's answers.
+[RP012](DECISIONS.md#rp012--a-transfer-counts-only-if-this-node-checked-it) replaces that reading in one change. It uses pp-ledger's client checks, as a wallet runs them.
+
+- **The authority.** Once per network and process:
+  - block 0 from a card node, checked (`checkGenesis`) against the card's genesis hash;
+  - the authority proof, replayed from it (`authorityAt`).
+
+  Held in memory. A newer beacon certificate moves it once its admin signatures check.
+- **Each read:**
+  - The beacon state from the current node and, when the card names more than one, from the next in turn. Each
+    signed tip is verified (`AuthorityTrail::verifyTip`), and the higher verified tip is taken.
+  - Two verified tips at one height with different hashes are equivocation evidence the relay holds itself: the
+    history is in doubt, and the relay stops.
+  - The blocks from the cursor up to that tip, each fetched once. `checkBlocksUnderTip` checks them, the lowest must
+    link to the cursor's hash, and each body is checked against its `txRoot`. A block that fails is that node's fault:
+    the relay goes to the next node and counts nothing from it.
+- **Final:**
+  - The final block is the one the tip's signed statement names, when the network serves one (pp-ledger FN010,
+    `finalOfTip`). Otherwise it is the same rule over the held headers (FN009, `finalUnderTip`).
+  - The cursor moves to the final block. For each block above it, the relay holds only its hash, its `finalAt` and its
+    seen rows.
+  - The relay never uses a node's `finalizedHeight`, `rewound` or doubt flags.
+- **Counting and admission** read the checked records: final blocks count (§ What the relay counts), and blocks above
+  them under the verified tip are seen (RP008).
+  - Without a statement, the relay must hold the run between the cursor and the tip to find the final block. Past
+    20,000 blocks it counts nothing and admits nobody early: `payment_unavailable` (`ledger_unreachable`) with that
+    reason.
+- **The `pay_to` account** (RP011, and each quote): the relay reads its proof (`fetchAccountProof`, `checkAccountProof`)
+  against the state root of a block checked under the verified tip.
+  - A node that answers without a proof that checks counts as not answering, and the next node is asked.
+  - With none left, `offer-set` is refused `payment_unavailable` (`ledger_unreachable`) as today, and the owner tries
+    again.
+- **A slow node.** The relay can't make a node serve a new tip, but it notices one that doesn't:
+  - *Behind:* a node whose verified tip is 30 slots or more below the highest the relay verified from the card is
+    skipped for that read and logged once. `pp_relay_pay_ledger_behind_total{network}` counts it.
+  - *Stale:* the newest verified tip's slot started longer ago than the network's heartbeat interval plus 10 minutes.
+    The interval is `heartbeatSlots`, from block 0's config and any later `T_CONFIG` the relay reads.
+    - The network is then unavailable (`ledger_unreachable`, "no ledger node shows a signed tip newer than …").
+    - A payer's `pay-quote` and the owner's status page say so.
+    - `pp_relay_pay_network_available{network}` is 0, and `pp_relay_pay_tip_age_seconds{network}` shows the age.
+    - A network with no heartbeat has only the comparison between nodes.
+  - With one node on the card, or with every node behind together, a hold-back shows only as the stale bound. The
+    card is the operator's, and a second node is the remedy.
+- **Still on a node's word, and why:**
+  - *That no newer tip exists:* covered by the comparison and the stale bound above.
+  - *That there is no equivocation evidence:* a node can keep it back. Three things limit that:
+    - the relay links every block to the cursor it holds, so a branch below the cursor is refused;
+    - tips from two card nodes are compared;
+    - a fork needs the beacon's key to sign twice, a fault across the whole network, and the relay stops as soon as it
+      holds the evidence.
+  - *A newer beacon certificate:* a node that keeps one back makes newer tips fail `verifyTip`, which shows as stale.
+- **Cost.** These are estimates; the build measures them on pp-ledger's test chain.
+  - Each read (every 20 s while a reference is open): one or two beacon-state reads and their signature checks, plus
+    the blocks new since the last read. That is at most one per 7 s slot, each a header hash, a `txRoot` hash and a
+    scan of its records. One pass serves every `pay_to` on the network.
+  - At start: block 0, an authority proof, and the run from the tip down to the final block. With a statement, it is
+    only from the cursor up to the final block.
+  - Held: a hash, a `finalAt` and the seen rows per block above the final one, some 12,300 at a day's finality bound.
+  - Idle: an empty block measured 3,647 bytes on pp-ledger's test chain, so an idle chain with the default heartbeat
+    (FN011, about 5 minutes) is about 1 MB a day.
+  - A busy network will later want a proven list of an account's transfers (a later pp-ledger decision, a format
+    change), not needed now.
+- **From pp-ledger:** lib-v7.2.0 (pinned) has the public check of a block's records against its `txRoot`, FN009, and
+  the filter `TX_TO_ACCOUNT` uses as a library function (`ClientVerify.h`), so the relay counts what a node would.
+  Still to come: FN010's signed statement (until then, FN009 within the 20,000-block limit), and later a read of
+  several blocks in one request.
+- **A quiet network.** A block turns final only when a later tip lands past its `finalAt`: the next heartbeat, or
+  the next transaction. Admission keeps its rule (until `finalAt` + 1 h, RP008), so it doesn't come to depend on how
+  quiet a network is.
+  - The heartbeat is the answer: pp-ledger FN011 starts new networks with one of about 5 minutes. The
+    credit then waits at most a heartbeat past finality, and the stale bound above is some 15 minutes.
+  - On a network whose heartbeat is longer than an hour (admission's margin), the relay admits nobody early:
+    `payment_unavailable` for early admission only, with the reason. Counting goes on.
+  - The other answer, the beacon signing a statement as of a slot without a block, is not pp-ledger's proposal.
+
 ## 3. Settings and operators
 
 | Setting | Default | What |
