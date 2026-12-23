@@ -350,11 +350,11 @@ account's paid time, its quotes and what was counted); changing the offer stays 
   file; a takeover's certificate replacing a rotation's at one generation; a STATUS certificate the chain committed,
   skipped with no fault; a kept file too large to read; and a kept certificate no node takes yet, not written over by
   the lower one held until it is old.
-- Open: equivocation (two signed tips at one height naming different blocks) and a final block a new tip's chain
-  doesn't hold. The test chain signs only the block at a height, so equivocation needs a helper that signs a tip
-  naming a given hash (asked of pp-ledger); both are read in the code only so far. And a kept certificate one node's
-  authority can't take (an admin set changed along the chain) while another's can: it needs an admin set change on
-  the test chain (asked of pp-ledger; a config update doesn't change the admin set).
+- On lib-v7.9.0's test chain, which changes the admin set and signs a tip naming any hash: a kept certificate one
+  node's authority can't take (its proof stops before the admin set changed) while another's can, pending and not
+  written over with the first alone, taken with both, and the file written again after; and two tips the key signed
+  at one height (a second block served under the second tip), holding the chain in doubt.
+- Open: a final block a new tip's chain doesn't hold; it is read in the code only so far.
 
 ## 6. What the relay says, and what an offer may promise
 

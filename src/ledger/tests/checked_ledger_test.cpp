@@ -11,6 +11,7 @@
 #include "ledger/client/Client.h"
 #include "ledger/operation/Operation.h"
 #include "ledger/common/BinaryPack.hpp"
+#include "ledger/common/Utilities.h"
 #include "ledger/test_chain/TestChain.h"
 
 #include "common/AtomicFileWrite.h"
@@ -1369,6 +1370,91 @@ TEST_F(CheckedLedgerTest, AKeptCertificateTheChainsCommitSupersedesLeavesTheFile
   auto next = FollowUntilDone();
   ASSERT_TRUE(next) << next.error().message;
   EXPECT_TRUE(KeptBytes() != kept) << "the kept one is superseded: the file holds the chain's";
+}
+
+// The admin set changed along the chain, then a takeover's certificate of generation 3 the new set signed, kept: a node
+// whose proof stops before the change can't take it (its authority holds the old set), and another node's can. Started
+// with the first node only, the kept certificate stays pending: the read goes on bounded as a fresh start, and the
+// generation 2 certificate it holds is not written over the kept one. Started with both, the second node takes it, so
+// both tips above the cutover are refused; and from there the file is written again, a tip of generation 3 with it.
+TEST_F(CheckedLedgerTest, AKeptCertificateOneNodesAuthorityCantTakeIsTakenUnderAnothers) {
+  Keep();
+  Open(2);
+  Pay(500, "ref-1");
+  ASSERT_TRUE(FollowUntilDone());
+  ASSERT_TRUE(chain_->rotateBeacon());
+  Pay(1, "generation 2");
+  ASSERT_TRUE(FollowUntilDone());
+  auto changed = chain_->changeAdminSet();
+  ASSERT_TRUE(changed) << changed.error().message;
+  const uint64_t admin_change = changed.value().block.index;
+  Pay(2, "new admin set");
+  const uint64_t cutover = Pay(3, "cutover");
+  ASSERT_TRUE(FollowUntilDone());
+  auto takeover = chain_->certifyNextBeacon(cutover);
+  ASSERT_TRUE(takeover) << takeover.error().message;
+  ASSERT_EQ(takeover.value().key.generation, 3u);
+  auto kept = CheckedLedger::KeptWith(KeptBytes(), ::pp::ledger::utl::binaryPack(takeover.value().certificate));
+  ASSERT_TRUE(kept) << kept.error().message;
+  ASSERT_TRUE(::pp::AtomicFileWrite::Write(kept_, *kept));
+  const uint64_t above = Pay(4, "above the cutover");
+
+  Open(1); // node-a only, its proof before the admin set changed
+  a_->proof_cap = admin_change - 1;
+  auto alone = FollowUntilDone();
+  ASSERT_TRUE(alone) << "a kept certificate no node takes bounds nothing: " << alone.error().message;
+  EXPECT_TRUE(KeptBytes() == *kept) << "the generation 2 certificate held is not written over the pending one";
+
+  Open(2); // node-a as before, node-b with the whole proof
+  a_->proof_cap = admin_change - 1;
+  auto both = FollowUntilDone();
+  ASSERT_FALSE(both) << "tip " << both->tip_height;
+  EXPECT_EQ(FaultOf(both.error()), CheckFault::kUnreachable) << both.error().message;
+
+  auto first_of_3 = chain_->signTip(takeover.value().key, above);
+  ASSERT_TRUE(first_of_3) << first_of_3.error().message;
+  b_->alter_state = [tip = first_of_3.value()](LClient::BeaconState& s) { s.generationTip = tip; };
+  ASSERT_FALSE(FollowUntilDone());
+  EXPECT_TRUE(KeptBytes() != *kept) << "taken: the file is written again, the generation 3 tip with it";
+}
+
+// The beacon's key signs two blocks at one height (an equivocation): node-a serves the second block and its tip,
+// node-b the chain's. Both verify, so the relay holds the chain in doubt and stops (kInDoubt), and says so after.
+TEST_F(CheckedLedgerTest, TwoTipsTheKeySignedAtOneHeightPutTheChainInDoubt) {
+  Open(2);
+  Pay(500, "ref-1");
+  ASSERT_TRUE(FollowUntilDone());
+  const uint64_t height = Pay(1, "signed twice");
+  LClient client;
+  client.setTransport(chain_->transport());
+  auto block = client.fetchBlock(height);
+  ASSERT_TRUE(block) << block.error().message;
+  LLedger::ChainNode other = block.value();
+  other.block.timestamp += 1;
+  other.hash = ::pp::ledger::utl::sha256Raw(other.block.headerToString());
+  ASSERT_NE(other.hash, block.value().hash);
+  auto second = chain_->signTip(chain_->beaconKeys().back(), height, other.hash);
+  ASSERT_TRUE(second) << second.error().message;
+  a_->alter_state = [tip = second.value()](LClient::BeaconState& s) {
+    s.signedTip = tip;
+    s.signedFinal.reset();
+  };
+  a_->alter_block = [other](LLedger::ChainNode& b) {
+    if (b.block.index == other.block.index) {
+      b = other;
+    }
+  };
+
+  auto read = FollowUntilDone();
+  ASSERT_FALSE(read) << "tip " << read->tip_height;
+  EXPECT_EQ(FaultOf(read.error()), CheckFault::kInDoubt) << read.error().message;
+  EXPECT_NE(read.error().message.find("signed two blocks at height " + std::to_string(height)), std::string::npos)
+      << read.error().message;
+  a_->alter_state = nullptr;
+  a_->alter_block = nullptr;
+  auto after = ledger_->Follow();
+  ASSERT_FALSE(after);
+  EXPECT_EQ(FaultOf(after.error()), CheckFault::kInDoubt) << "held in doubt: " << after.error().message;
 }
 
 } // namespace
