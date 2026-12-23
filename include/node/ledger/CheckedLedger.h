@@ -137,6 +137,32 @@ public:
    * used) and `keep` writing it there whole (AtomicFileWrite, synced). A failed write is said; the reader goes on.
    */
   static Options KeepingAt(const std::string& path, Options options);
+
+  /** What a beacon certificate record says of itself, read unchecked (its signatures are the next read's to check). */
+  struct CertificateClaim {
+    std::string network_id;
+    uint64_t generation = 0;
+    /** The block it vouches for, a takeover's; none: a rotation's. */
+    std::optional<uint64_t> cutover_height;
+  };
+  /** `record`, a packed `T_BEACON_CERT` record of generation 2 or above, read unchecked; else why not. */
+  static Roe<CertificateClaim> ClaimOf(const std::string& record);
+  /** What `kept` (KeepingAt's file) holds, read unchecked: its certificate's claim, and whether a tip goes with it. */
+  struct KeptClaim {
+    CertificateClaim certificate;
+    bool generation_tip = false;
+  };
+  /** None when `kept` doesn't read as a kept file. */
+  static std::optional<KeptClaim> ClaimOfKept(const std::string& kept);
+  /**
+   * `kept` (KeepingAt's file, or empty) with `record` (ClaimOf's) put in as the certificate to keep, as a read that
+   * held it would: an operator hands one to a relay that never met it. Input like any kept certificate: the next read
+   * checks it, and it bounds nothing until one does. The file never goes down: refused when it doesn't supersede the
+   * one kept (a higher generation, or at one generation a takeover's over a rotation's); the same certificate leaves
+   * `kept` as it is, its tip with it; another drops the kept tip with the certificate it went with. A `kept` that
+   * doesn't read is replaced, as a read would drop it.
+   */
+  static Roe<std::string> KeptWith(const std::string& kept, const std::string& record);
   ~CheckedLedger();
   CheckedLedger(const CheckedLedger&) = delete;
   CheckedLedger& operator=(const CheckedLedger&) = delete;

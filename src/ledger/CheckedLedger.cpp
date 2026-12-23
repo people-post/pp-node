@@ -658,7 +658,10 @@ struct CheckedLedger::Impl {
       old = old || !Raises(c.certificate, loaded_claimed);
     }
     if (old) {
-      loaded.reset(); // found again, or a later one is in hand
+      // Found again, or a later one is in hand. The file moves on in this read's Hold: what makes the kept one old is
+      // a certificate a node shows here, and a committed one carries its cutover (the block before its commit), so it
+      // supersedes a pending one of its generation, kept or held.
+      loaded.reset();
       return;
     }
     std::string why;
@@ -1207,6 +1210,58 @@ CheckedLedger::Options CheckedLedger::KeepingAt(const std::string& path, Options
     }
   };
   return options;
+}
+
+Roe<CheckedLedger::CertificateClaim> CheckedLedger::ClaimOf(const std::string& record) {
+  auto unpacked = ::pp::ledger::utl::binaryUnpack<LLedger::Record>(record);
+  const auto claimed = unpacked ? Claimed(unpacked.value()) : std::nullopt;
+  if (!claimed) {
+    return Error("not a beacon certificate record");
+  }
+  if (claimed->generation < 2) {
+    return Error("a certificate of generation " + std::to_string(claimed->generation) +
+                 ": block 0 carries the first, nothing to keep");
+  }
+  return CertificateClaim{
+      .network_id = claimed->networkId,
+      .generation = claimed->generation,
+      .cutover_height = claimed->hasCutover() ? std::optional<uint64_t>(claimed->cutoverHeight) : std::nullopt};
+}
+
+std::optional<CheckedLedger::KeptClaim> CheckedLedger::ClaimOfKept(const std::string& kept) {
+  auto unpacked = ::pp::ledger::utl::binaryUnpack<Kept>(kept);
+  if (!unpacked || unpacked.value().version != Kept::kVersion) {
+    return std::nullopt;
+  }
+  auto claim = ClaimOf(::pp::ledger::utl::binaryPack(unpacked.value().certificate));
+  if (!claim) {
+    return std::nullopt;
+  }
+  return KeptClaim{.certificate = std::move(claim.value()), .generation_tip = !unpacked.value().generation_tip.empty()};
+}
+
+Roe<std::string> CheckedLedger::KeptWith(const std::string& kept, const std::string& record) {
+  if (auto claim = ClaimOf(record); !claim) {
+    return claim.error();
+  }
+  auto offered_record = ::pp::ledger::utl::binaryUnpack<LLedger::Record>(record);
+  const Certificate offered = *Claimed(offered_record.value());
+  auto held = kept.empty() ? Roe<Kept>(Error("none")) : ::pp::ledger::utl::binaryUnpack<Kept>(kept);
+  const auto held_claim =
+      held && held.value().version == Kept::kVersion ? Claimed(held.value().certificate) : std::nullopt;
+  if (held_claim && held_claim->networkId == offered.networkId) {
+    if (held_claim->ltsToString() == offered.ltsToString()) {
+      return kept; // the same certificate: its tip stays
+    }
+    if (offered.generation <= held_claim->generation && !AuthorityTrail::replaces(*held_claim, offered)) {
+      return Error("the certificate kept is generation " + std::to_string(held_claim->generation) +
+                   (held_claim->hasCutover() ? ", a takeover's" : ", a rotation's") +
+                   ": one that doesn't supersede it is not written over it");
+    }
+  }
+  Kept out;
+  out.certificate = std::move(offered_record.value());
+  return ::pp::ledger::utl::binaryPack(out);
 }
 
 Roe<std::unique_ptr<CheckedLedger>> CheckedLedger::Open(mesh::MeshHost& mesh, const NetworkCardInfo& card) {

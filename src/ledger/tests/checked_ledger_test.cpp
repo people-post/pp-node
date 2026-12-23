@@ -1277,4 +1277,98 @@ TEST_F(CheckedLedgerTest, AKeptCertificateNoNodeTakesYetIsNotWrittenOver) {
   EXPECT_TRUE(KeptBytes() != kept) << "generation 3 committed: the kept one is old, and the file moves on";
 }
 
+// A certificate an operator hands over (`pp-node operator ledger-certificate`, CheckedLedger::KeptWith) is kept as a
+// read that held it would keep it: a relay that never met the takeover, started with only a node that leaves it out,
+// refuses the superseded key above the cutover once the next read takes it.
+TEST_F(CheckedLedgerTest, ACertificateAnOperatorHandsOverBoundsTheReadsLikeAKeptOne) {
+  Keep();
+  const uint64_t cutover = Pay(500, "ref-1");
+  auto takeover = chain_->certifyNextBeacon(cutover);
+  ASSERT_TRUE(takeover) << takeover.error().message;
+  const std::string packed = ::pp::ledger::utl::binaryPack(takeover.value().certificate);
+  auto claim = CheckedLedger::ClaimOf(packed);
+  ASSERT_TRUE(claim) << claim.error().message;
+  EXPECT_EQ(claim->network_id, chain_->networkId());
+  EXPECT_EQ(claim->generation, 2u);
+  EXPECT_EQ(claim->cutover_height, std::optional<uint64_t>(cutover));
+  auto kept = CheckedLedger::KeptWith("", packed);
+  ASSERT_TRUE(kept) << kept.error().message;
+  ASSERT_TRUE(::pp::AtomicFileWrite::Write(kept_, *kept));
+  Pay(1, "above the cutover");
+
+  Open(1);
+  auto read = FollowUntilDone();
+  ASSERT_FALSE(read) << "tip " << read->tip_height;
+  EXPECT_EQ(FaultOf(read.error()), CheckFault::kUnreachable) << read.error().message;
+  EXPECT_TRUE(KeptBytes() == *kept) << "taken as it was handed over";
+}
+
+// What an operator hands over never takes the kept file down: the same certificate leaves it, its tip with it; a
+// takeover's replaces a rotation's at one generation, dropping the rotation's tip; a later generation replaces an
+// earlier; and anything else is refused. A kept file that doesn't read is replaced, as a read would drop it.
+TEST_F(CheckedLedgerTest, AHandedCertificateNeverTakesTheKeptFileDown) {
+  const uint64_t cutover = Pay(500, "ref-1");
+  auto rotation = chain_->certifyNextBeacon();
+  auto takeover = chain_->certifyNextBeacon(cutover);
+  auto other_takeover = chain_->certifyNextBeacon(cutover);
+  ASSERT_TRUE(rotation && takeover && other_takeover);
+  const auto pack = [](const LLedger::Record& r) { return ::pp::ledger::utl::binaryPack(r); };
+  EXPECT_FALSE(CheckedLedger::ClaimOf("not a record"));
+  EXPECT_FALSE(CheckedLedger::KeptWith("", "not a record"));
+
+  auto tip = chain_->signTip(rotation.value().key, cutover);
+  ASSERT_TRUE(tip) << tip.error().message;
+  const std::string with_tip = ::pp::ledger::utl::binaryPack(
+      KeptFile{.certificate = rotation.value().certificate, .generation_tip = tip.value().ltsToString()});
+  auto same = CheckedLedger::KeptWith(with_tip, pack(rotation.value().certificate));
+  ASSERT_TRUE(same) << same.error().message;
+  EXPECT_TRUE(*same == with_tip) << "the same certificate: the file as it is, its tip with it";
+
+  auto replaced = CheckedLedger::KeptWith(with_tip, pack(takeover.value().certificate));
+  ASSERT_TRUE(replaced) << replaced.error().message;
+  auto replaced_file = ::pp::ledger::utl::binaryUnpack<KeptFile>(*replaced);
+  ASSERT_TRUE(replaced_file);
+  EXPECT_TRUE(replaced_file.value().generation_tip.empty()) << "the rotation's tip goes with the rotation's";
+  EXPECT_FALSE(CheckedLedger::KeptWith(*replaced, pack(rotation.value().certificate)))
+      << "a rotation's over a takeover's at one generation";
+  EXPECT_FALSE(CheckedLedger::KeptWith(*replaced, pack(other_takeover.value().certificate)))
+      << "a second takeover's at one generation: the first stays";
+
+  ASSERT_TRUE(chain_->rotateBeacon());
+  auto third = chain_->certifyNextBeacon();
+  ASSERT_TRUE(third) << third.error().message;
+  ASSERT_EQ(third.value().key.generation, 3u);
+  auto later = CheckedLedger::KeptWith(*replaced, pack(third.value().certificate));
+  ASSERT_TRUE(later) << later.error().message;
+  EXPECT_FALSE(CheckedLedger::KeptWith(*later, pack(takeover.value().certificate))) << "an earlier generation";
+
+  auto over_garbage = CheckedLedger::KeptWith("not a kept file", pack(rotation.value().certificate));
+  ASSERT_TRUE(over_garbage) << over_garbage.error().message;
+  EXPECT_TRUE(*over_garbage == *CheckedLedger::KeptWith("", pack(rotation.value().certificate)));
+}
+
+// A kept takeover's certificate of generation 2 no node takes, and the chain committing a rotation's of generation 2:
+// the committed one carries its cutover (the block before its commit), so it supersedes the kept one, and the file
+// holds the chain's.
+TEST_F(CheckedLedgerTest, AKeptCertificateTheChainsCommitSupersedesLeavesTheFile) {
+  Keep();
+  const uint64_t cutover = Pay(500, "ref-1");
+  auto takeover = chain_->certifyNextBeacon(cutover);
+  ASSERT_TRUE(takeover) << takeover.error().message;
+  LLedger::Record untaken = takeover.value().certificate;
+  ASSERT_FALSE(untaken.signatures.empty());
+  untaken.signatures.front().back() ^= 1;
+  ASSERT_TRUE(::pp::AtomicFileWrite::Write(kept_, ::pp::ledger::utl::binaryPack(KeptFile{.certificate = untaken})));
+  const std::string kept = KeptBytes();
+  ASSERT_TRUE(chain_->rotateBeacon());
+  Pay(1, "generation 2");
+
+  Open(2);
+  ASSERT_TRUE(FollowUntilDone());
+  Pay(2, "next");
+  auto next = FollowUntilDone();
+  ASSERT_TRUE(next) << next.error().message;
+  EXPECT_TRUE(KeptBytes() != kept) << "the kept one is superseded: the file holds the chain's";
+}
+
 } // namespace

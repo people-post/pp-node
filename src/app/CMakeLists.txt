@@ -145,6 +145,26 @@ NodeBootstrap.cpp
   set_tests_properties(pp_node_third_party_notices_flag PROPERTIES
     PASS_REGULAR_EXPRESSION "# Third-party notices: pp-node\n.*# Third-party notices: pp-cpp-crypto\n")
 
+  # The relay's payment ledgers (NodePaymentLedgers.h) and its operator command: where the relay and the ledger
+  # capability are both built, on pp-ledger's in-process test chain.
+  if(TARGET pp_node_relay AND TARGET pp_node_ledger AND TARGET pp_ledger_test_chain)
+    add_executable(pp_node_payment_ledgers_test tests/node_payment_ledgers_test.cpp)
+    target_include_directories(pp_node_payment_ledgers_test PRIVATE
+      ${CMAKE_CURRENT_SOURCE_DIR}/..
+      ${PP_NODE_ROOT}/include)
+    target_link_libraries(pp_node_payment_ledgers_test PRIVATE
+      pp_node_relay
+      pp_node_ledger
+      pp_ledger_test_chain
+      pp_mesh
+      pp_core_people
+      pp_core_base
+      GTest::gtest
+      GTest::gtest_main)
+    pp_core_apply_warnings(pp_node_payment_ledgers_test)
+    pp_core_add_gtest(pp_node_payment_ledgers_test)
+  endif()
+
   # The node's loader against the app's (node_config_app_test): only where the app's config is built.
   if(TARGET pp_foundation_data)
     add_executable(pp_node_config_app_test
