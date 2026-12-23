@@ -1,15 +1,10 @@
 #include "node/ledger/LedgerReader.h"
 
-#include "ledger/client/Client.h"
 #include "ledger/client/NetworkCard.h"
-#include "ledger/ledger/Ledger.h"
-#include "ledger/network/HostedAmpRuntime.h"
 
 #include <algorithm>
-#include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <mutex>
 #include <sstream>
 #include <utility>
 
@@ -18,9 +13,6 @@ using namespace ::pp::core;
 namespace {
 
 namespace fs = std::filesystem;
-using Client = ::pp::ledger::Client;
-
-constexpr std::chrono::milliseconds kRequestTimeout{5000};
 
 int HexDigit(const char c) {
   if (c >= '0' && c <= '9') {
@@ -103,85 +95,6 @@ std::map<std::string, NetworkCardInfo> ReadNetworkCards(const std::string& folde
     }
   }
   return cards;
-}
-
-struct ChainReader::Impl {
-  std::mutex mu;
-  std::unique_ptr<::pp::ledger::network::HostedAmpRuntime> runtime;
-  std::vector<std::string> nodes;
-  std::vector<std::unique_ptr<Client>> clients; // one per node, made on first use
-  size_t current = 0;
-  bool closed = false;
-
-  // The client for the current node; an error when it can't be made.
-  Roe<Client*> Current() {
-    if (closed) {
-      return Error("the ledger reader is closed");
-    }
-    auto& client = clients[current];
-    if (!client) {
-      auto made = std::make_unique<Client>();
-      made->attachAmpTransport(*runtime, "node");
-      made->setRequestTimeout(kRequestTimeout);
-      if (auto dial = made->setAmpPeer("node", nodes[current]); !dial) {
-        Next();
-        return Error("ledger node " + nodes[current] + ": " + dial.error().message);
-      }
-      client = std::move(made);
-    }
-    return client.get();
-  }
-
-  void Next() { current = (current + 1) % nodes.size(); }
-};
-
-ChainReader::ChainReader(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
-
-ChainReader::~ChainReader() {
-  Close();
-}
-
-Roe<std::unique_ptr<ChainReader>> ChainReader::Open(mesh::MeshHost& mesh, std::vector<std::string> nodes) {
-  if (nodes.empty()) {
-    return Error("no ledger node to read");
-  }
-  auto guest = mesh.AmpGuest();
-  if (!guest) {
-    return Error("the mesh is not started");
-  }
-  auto impl = std::make_unique<Impl>();
-  impl->runtime = std::make_unique<::pp::ledger::network::HostedAmpRuntime>(
-      ::pp::ledger::network::HostedAmpRuntime::Host{*guest, [&mesh]() { return mesh.AmpListenMultiaddr(); }});
-  impl->clients.resize(nodes.size());
-  impl->nodes = std::move(nodes);
-  return std::unique_ptr<ChainReader>(new ChainReader(std::move(impl)));
-}
-
-void ChainReader::Close() {
-  const std::lock_guard<std::mutex> lock(impl_->mu);
-  if (impl_->closed) {
-    return;
-  }
-  impl_->closed = true;
-  impl_->runtime->closeHosted();
-  impl_->clients.clear();
-}
-
-Roe<bool> ChainReader::AccountExists(const uint64_t account) {
-  const std::lock_guard<std::mutex> lock(impl_->mu);
-  auto client = impl_->Current();
-  if (!client) {
-    return client.error();
-  }
-  auto found = (*client)->fetchUserAccount(account);
-  if (found) {
-    return true;
-  }
-  if (found.error().code == Client::E_ACCOUNT_NOT_FOUND) {
-    return false;
-  }
-  impl_->Next();
-  return Error(found.error().message);
 }
 
 } // namespace pp::node::ledger

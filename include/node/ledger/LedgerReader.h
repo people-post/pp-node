@@ -1,11 +1,9 @@
 #pragma once
 
-#include "mesh/host/MeshHost.h"
 #include "common/Error.h"
 
 #include <cstdint>
 #include <map>
-#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -56,31 +54,6 @@ struct ChainTransfersPage {
   std::vector<ChainTransfer> transfers;
   uint64_t next_height = 0;
   std::string last_hash;
-};
-
-/**
- * Reads one ledger network through its nodes, in turn: a node that fails a read gives way to the next for the
- * following read. Runs pp-ledger's client on the mesh's Amp (its guest view, as the ledger role does). Thread-safe;
- * calls block, so never on the mesh's io lane. Close (or destroy) it before the mesh stops.
- */
-class ChainReader {
-public:
-  /** Fails when the mesh isn't started or no node is given. */
-  static Roe<std::unique_ptr<ChainReader>> Open(mesh::MeshHost& mesh, std::vector<std::string> nodes);
-  ~ChainReader();
-  ChainReader(const ChainReader&) = delete;
-  ChainReader& operator=(const ChainReader&) = delete;
-
-  /** Whether the account exists; an error when the node can't say (a node before pp-ledger lib-v4.4.0 can't). */
-  Roe<bool> AccountExists(uint64_t account);
-
-  /** Stops using the mesh: reads fail from here on. Idempotent. */
-  void Close();
-
-private:
-  struct Impl;
-  explicit ChainReader(std::unique_ptr<Impl> impl);
-  std::unique_ptr<Impl> impl_;
 };
 
 } // namespace pp::node::ledger

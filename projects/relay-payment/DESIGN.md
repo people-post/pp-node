@@ -45,8 +45,8 @@ Each part holds one state and is tested alone ([RP001](DECISIONS.md#rp001--four-
 watcher before the mesh.
 
 **Where the ledger is read.** pp-ledger's types stay in the ledger capability, which the relay doesn't build on: it
-reads the network cards (`ReadNetworkCards`) and a network's final transfers through pp-ledger's client on the node's
-Amp (`ChainReader`), in plain types. The relay reads through its own `PaymentLedger`, and the node app joins the two.
+reads the network cards (`ReadNetworkCards`) and follows a network through pp-ledger's client on the node's Amp,
+checking every answer (`CheckedLedger`, RP012), in plain types. The relay reads through its own `PaymentLedger`, and the node app joins the two.
 So a node built with the relay but without the ledger capability takes no priced offer (`payment_unavailable`);
 pp-node-plus, the edition we ship with the relay, has the ledger too.
 
@@ -99,7 +99,7 @@ pp-node-plus, the edition we ship with the relay, has the ledger too.
   payment on that network.
 - **No pin of its own:** the network's id and genesis are the card's. A page with another network or genesis stops
   the watcher until a person looks.
-- **The cursor** is per (network, `pay_to`). The quote call reads the ledger's `finalizedHeight + 1` before it makes
+- **The cursor** is per (network, `pay_to`). The quote call reads the checked final height + 1 (RP012) before it makes
   a quote (an empty page whose `nextHeight` and `lastHash` are the cursor) and keeps it with the quote in one
   transaction, unless that account has a cursor already; a ledger it can't read then means no quote. So no transfer
   to a new reference can be final before the cursor. The cursor is dropped when no reference to that account is open ([RP006](DECISIONS.md#rp006--the-watcher-reads-from-the-first-open-reference-on-and-forgets-when-none-is-open)).
@@ -142,14 +142,17 @@ pp-node-plus, the edition we ship with the relay, has the ledger too.
 
 ### What the relay checks itself (RP012)
 
-Not built yet: the watcher above takes a ledger node's answers.
-[RP012](DECISIONS.md#rp012--a-transfer-counts-only-if-this-node-checked-it) replaces that reading in one change. It uses pp-ledger's client checks, as a wallet runs them.
+[RP012](DECISIONS.md#rp012--a-transfer-counts-only-if-this-node-checked-it): the watcher reads through the ledger
+capability's `CheckedLedger`, which uses pp-ledger's client checks as a wallet runs them. No reading of a node's
+answers is left.
 
-- **The authority.** Once per network and process:
-  - block 0 from a card node, checked (`checkGenesis`) against the card's genesis hash;
-  - the authority proof, replayed from it (`authorityAt`).
-
-  Held in memory. A newer beacon certificate moves it once its admin signatures check.
+- **The authority.**
+  - Block 0 from a card node, checked (`checkGenesis`) against the card's genesis hash, once per network and process.
+  - With each tip, the node's authority proof up to it, replayed from block 0 (`authorityAt`), so a newer certificate
+    or config is in it once its admin signatures check. A certificate the node holds out of band is taken when it
+    checks (`acceptOutOfBand`).
+  - The highest certificate seen is held, and bounds every later trail (`setSeenCertificate`): a node can't leave a
+    newer one out of its proof to have a superseded key's tips taken.
 - **Each read:**
   - The beacon state from the current node and, when the card names more than one, from the next in turn. Each
     signed tip is verified (`AuthorityTrail::verifyTip`), and the higher verified tip is taken.
@@ -166,9 +169,11 @@ Not built yet: the watcher above takes a ledger node's answers.
   - The relay never uses a node's `finalizedHeight`, `rewound` or doubt flags.
 - **Counting and admission** read the checked records: final blocks count (§ What the relay counts), and blocks above
   them under the verified tip are seen (RP008).
-  - Without a statement, the relay must hold the run between the cursor and the tip to find the final block. Past
-    20,000 blocks it counts nothing and admits nobody early: `payment_unavailable` (`ledger_unreachable`) with that
-    reason.
+  - Without a statement, the relay holds the run from the last final block it read up to the tip, an entry per
+    block (hash, `finalAt`, the transfers to the accounts it reads): some 100 bytes each, so a day's run is about 1 MB.
+  - A long run (a first start, a stop of days) is read up to 2,000 blocks a read, from the tip down to the held
+    blocks; nothing counts from it until it all links. Meanwhile the network stays available (it is no failure), a new
+    quote is refused `payment_unavailable` (`ledger_unreachable`, "try again shortly"), and what was seen stands.
 - **The `pay_to` account** (RP011, and each quote): the relay reads its proof (`fetchAccountProof`, `checkAccountProof`)
   against the state root of a block checked under the verified tip.
   - A node that answers without a proof that checks counts as not answering, and the next node is asked.

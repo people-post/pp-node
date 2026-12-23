@@ -111,6 +111,13 @@ public:
    */
   Roe<ChainTransfersPage> TransfersTo(uint64_t account, uint64_t from, const std::string& after, bool through_tip);
 
+  /**
+   * Whether `account` exists, by a node's proof against the state root of a block checked under a verified tip
+   * (pp-ledger verify::checkAccountProof). A node whose proof doesn't check, or is of a block not checked here,
+   * counts as not answering: the next node is asked. An error when none gives one that checks.
+   */
+  Roe<bool> AccountExists(uint64_t account);
+
   /** Stops reading: calls fail from here on. Idempotent. */
   void Close();
 

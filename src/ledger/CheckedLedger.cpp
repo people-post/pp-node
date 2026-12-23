@@ -560,6 +560,66 @@ struct CheckedLedger::Impl {
     return run.front().height <= height;
   }
 
+  /** `account` by a proof against a checked block's state root, from the current node, else the next. */
+  Roe<bool> AccountExists(const uint64_t account) {
+    if (doubt) {
+      return Fault(CheckFault::kInDoubt, *doubt);
+    }
+    if (!tip || walk) {
+      if (auto followed = Follow(); !followed && FaultOf(followed.error()) != CheckFault::kStale) {
+        return followed.error();
+      }
+    }
+    std::vector<std::string> why;
+    for (size_t k = 0; k < nodes.size(); ++k) {
+      const size_t i = (current + k) % nodes.size();
+      LedgerSource& node = *nodes[i];
+      auto proof = node.AccountProof(account);
+      if (!proof) {
+        why.push_back(node.Name() + ": " + proof.error().message);
+        continue;
+      }
+      const uint64_t at = proof.value().blockId;
+      if (!At(at) && !run.empty() && at > run.back().height) {
+        // A proof of a block newer than the tip held: follow the chain to it first.
+        if (auto followed = Follow(); !followed && FaultOf(followed.error()) == CheckFault::kCatchingUp) {
+          return followed.error();
+        }
+      }
+      const Held* held = At(at);
+      if (!held) {
+        why.push_back(node.Name() + " proves account " + std::to_string(account) + " at block " + std::to_string(at) +
+                      ", not one this relay checked");
+        continue;
+      }
+      const std::string hash = held->hash;
+      auto block = node.Block(at);
+      if (!block) {
+        why.push_back(node.Name() + ": block " + std::to_string(at) + ": " + block.error().message);
+        continue;
+      }
+      if (auto ok = CheckBlock(block.value(), at, hash); !ok) {
+        why.push_back(node.Name() + " served a block " + std::to_string(at) +
+                      " that is not the one checked: " + ok.error().message);
+        continue;
+      }
+      auto proven = verify::checkAccountProof(block.value().block, proof.value(), account);
+      if (!proven) {
+        why.push_back(node.Name() + " gave a proof of account " + std::to_string(account) +
+                      " that does not check: " + proven.error().message);
+        continue;
+      }
+      current = i;
+      return proven.value().wallet.has_value();
+    }
+    current = Next(current);
+    std::string text;
+    for (const auto& w : why) {
+      text += (text.empty() ? "" : "; ") + w;
+    }
+    return Fault(CheckFault::kUnreachable, text);
+  }
+
   Roe<ChainTransfersPage> TransfersTo(const uint64_t account, const uint64_t from, const std::string& after,
                                       const bool through_tip) {
     if (doubt) {
@@ -702,6 +762,14 @@ std::optional<CheckedStatus> CheckedLedger::LastStatus() const {
     return std::nullopt;
   }
   return impl_->Status();
+}
+
+Roe<bool> CheckedLedger::AccountExists(const uint64_t account) {
+  const std::lock_guard<std::mutex> lock(impl_->mu);
+  if (impl_->closed) {
+    return Fault(CheckFault::kUnreachable, "the ledger reader is closed");
+  }
+  return impl_->AccountExists(account);
 }
 
 Roe<ChainTransfersPage> CheckedLedger::TransfersTo(const uint64_t account, const uint64_t from,

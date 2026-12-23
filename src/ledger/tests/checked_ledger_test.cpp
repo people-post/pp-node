@@ -414,3 +414,36 @@ TEST_F(CheckedLedgerTest, AnAccountFirstAskedForIsScannedInTheHeldBlocks) {
 }
 
 } // namespace
+
+namespace {
+
+TEST_F(CheckedLedgerTest, AnAccountIsReadByAProofAgainstACheckedBlock) {
+  Open();
+  auto exists = ledger_->AccountExists(pay_to_);
+  ASSERT_TRUE(exists) << exists.error().message;
+  EXPECT_TRUE(*exists);
+  auto missing = ledger_->AccountExists(pay_to_ + 1000);
+  ASSERT_TRUE(missing) << missing.error().message;
+  EXPECT_FALSE(*missing);
+}
+
+TEST_F(CheckedLedgerTest, AProofThatDoesNotCheckCountsAsNoAnswerAndTheNextNodeIsAsked) {
+  Open(2);
+  a_->alter_account = [](LClient::AccountProof& p) { p.present = !p.present; }; // says it is not there
+  auto exists = ledger_->AccountExists(pay_to_);
+  ASSERT_TRUE(exists) << exists.error().message;
+  EXPECT_TRUE(*exists) << "the next node's proof checks";
+
+  b_->alter_account = a_->alter_account;
+  auto none = ledger_->AccountExists(pay_to_);
+  ASSERT_FALSE(none);
+  EXPECT_EQ(FaultOf(none.error()), CheckFault::kUnreachable) << none.error().message;
+
+  a_->alter_account = [](LClient::AccountProof& p) { p.blockId += 1000; };             // a block not checked here
+  b_->alter_account = [this](LClient::AccountProof& p) { p.accountId = pay_to_ + 1; }; // another account's
+  auto other = ledger_->AccountExists(pay_to_);
+  ASSERT_FALSE(other);
+  EXPECT_EQ(FaultOf(other.error()), CheckFault::kUnreachable) << other.error().message;
+}
+
+} // namespace

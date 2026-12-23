@@ -66,11 +66,15 @@ public:
   }
 
   Roe<bool> AccountExists(const uint64_t account) override {
-    auto reader = Reader();
-    if (!reader) {
-      return reader.error();
+    auto checked = Checked();
+    if (!checked) {
+      return checked.error();
     }
-    return (*reader)->AccountExists(account);
+    auto exists = (*checked)->AccountExists(account);
+    if (!exists) {
+      return Relayed(exists.error());
+    }
+    return *exists;
   }
 
   void Close() {
@@ -78,9 +82,6 @@ public:
     closed_ = true;
     if (checked_) {
       checked_->Close();
-    }
-    if (reader_) {
-      reader_->Close();
     }
   }
 
@@ -163,27 +164,11 @@ private:
     return checked_.get();
   }
 
-  Roe<ledger::ChainReader*> Reader() {
-    const std::lock_guard<std::mutex> lock(mu_);
-    if (closed_) {
-      return Error("the node is stopping");
-    }
-    if (!reader_) {
-      auto opened = ledger::ChainReader::Open(mesh_, card_.nodes);
-      if (!opened) {
-        return opened.error();
-      }
-      reader_ = std::move(*opened);
-    }
-    return reader_.get();
-  }
-
   mesh::MeshHost& mesh_;
   const ledger::NetworkCardInfo card_;
   mutable std::mutex mu_;
   bool closed_ = false;
   std::unique_ptr<ledger::CheckedLedger> checked_;
-  std::unique_ptr<ledger::ChainReader> reader_;
 };
 
 /**
