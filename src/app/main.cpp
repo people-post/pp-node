@@ -315,8 +315,7 @@ public:
 #if defined(PP_NODE_HAS_LEDGER)
     // Payment (projects/relay-payment RP003): the ledger networks the relay can read, from its settings and cards.
     if (settings->enabled) {
-      const std::string folder =
-          settings->payment_networks.empty() ? boot.profile_data_dir + "/networks" : settings->payment_networks;
+      const std::string folder = pp::node::app::PaymentNetworksFolder(*settings, boot.profile_data_dir);
       payment_ledgers_ =
           std::make_shared<pp::node::app::NodePaymentLedgers>(*boot.mesh, *settings, folder, relay_options.work_dir);
       relay_options.payment_networks = [ledgers = payment_ledgers_]() { return ledgers->Networks(); };
@@ -914,6 +913,24 @@ int RunOperatorOnProfile(const pp::node::NodeBootstrapResult& profile, const std
   node.data_dir = profile.data_dir;
   node.clock = [] { return pp::node::util::NowUnixMs(); };
   node.advertise_addrs = profile.config.mesh.advertise_multiaddrs;
+#if defined(PP_NODE_HAS_LEDGER)
+  if (args[0] == "ledger-certificate") {
+    // The networks the relay reads, found as a start finds them (its settings, then its cards).
+    std::vector<std::string> unknown;
+    auto settings = pp::node::relay::RelaySettings::Read(
+        profile.config.node.getObject("relay"), [](const char* name) -> const char* { return std::getenv(name); },
+        &unknown);
+    if (!settings) {
+      std::cerr << "pp-node operator: " << settings.error().message << "\n";
+      return 1;
+    }
+    std::vector<std::string> problems;
+    const auto networks = pp::node::app::PaymentNetworkCards(
+        *settings, pp::node::app::PaymentNetworksFolder(*settings, profile.profile_data_dir), &problems);
+    return pp::node::app::RunLedgerCertificateCommand(std::vector<std::string>(args.begin() + 1, args.end()),
+                                                      node.relay_dir, networks, std::cout, std::cerr);
+  }
+#endif
 #if defined(PP_NODE_HAS_STORE)
   if (args[0] == "store") {
     return pp::node::store::RunStoreOperatorCommand(std::vector<std::string>(args.begin() + 1, args.end()),
@@ -954,6 +971,9 @@ int RunOperator(int argc, char** argv) {
     } else if (std::strcmp(argv[i], "--help") == 0 || std::strcmp(argv[i], "-h") == 0) {
 #if defined(PP_NODE_HAS_RELAY)
       std::cout << pp::node::relay::OperatorUsage();
+#endif
+#if defined(PP_NODE_HAS_RELAY) && defined(PP_NODE_HAS_LEDGER)
+      std::cout << pp::node::app::LedgerCertificateUsage();
 #endif
 #if defined(PP_NODE_HAS_STORE)
       std::cout << pp::node::store::StoreOperatorUsage();

@@ -183,7 +183,23 @@ answers is left.
     band. A relay started with nothing kept, every node it asks leaving the certificate out of its proof and the
     retired key signing a higher tip, takes that tip, as a fresh wallet would. A kept certificate checks only under an
     authority that reaches the admin set that signed it; it is tried under each node's in every read until one takes
-    it.
+    it. The file has one slot: while a later certificate is held before its commit, it holds only that one, so after a
+    start the generation before the one in force is bounded only once a node shows the chain (the tip that bounded it
+    went with the certificate replaced). Narrow (a key two generations back, a rotation pending, a start, and nodes
+    that leave the chain out); stated, not built.
+  - An operator hands a certificate to a relay that never met it: pp-ledger's operators publish each one (`.ppcert`)
+    beside the network card, and `pp-node operator ledger-certificate <file>` (a `.ppcert` or the packed record)
+    puts it in the network's kept file as a read that held it would (`CheckedLedger::KeptWith`). Only for a network
+    the relay reads (a card, or its settings, found as a start finds them); the file is named by the network id in
+    hex, so the id a certificate claims names no other path. It is input like
+    the kept file: the next read checks it, and it bounds nothing until one takes it. It follows the file's rule: never
+    over a certificate it doesn't supersede, the same one leaves the file and its tip as they are, and another drops
+    the tip that went with the one it replaces. Since the claim is unchecked and may replace a certificate a read
+    checked, the command says what it replaces (generation, rotation or takeover, and the tip that goes) and keeps the
+    replaced file beside it (`<hex>.kept.replaced`, one copy): if no read takes the new one, the operator puts that
+    back or removes the file. What the file says reaches the terminal through common's outside-text cleaning. It runs with the node stopped (the data folder's lock refuses it
+    otherwise), since a running relay writes the file from what it holds. It doesn't settle the open item above: a
+    relay nobody hands the certificate to is where it was.
 - **Each read:**
   - The beacon state from the current node and, when the card names more than one, from the next in turn. Each
     signed tip is verified (`AuthorityTrail::verifyTip`), and the higher verified tip is taken.
@@ -310,7 +326,8 @@ account's paid time, its quotes and what was counted); changing the offer stays 
 - `/status`: whether the relay can take payment and why not, with the owner's status page (home-node hn3), which
   reads the services the same way.
 - `pp-node operator offers` / `payments`: the offers held, paid time, quotes and cursors; `payments reread` moves a
-  cursor after a history in doubt (the node stopped; nothing is counted twice).
+  cursor after a history in doubt (the node stopped; nothing is counted twice); `ledger-certificate` hands the reader
+  a beacon certificate (the node stopped).
 - Logs: each credit (account, reference, periods), each refusal of an offer, each stop of the watcher with its reason.
 
 ## 5. Tests

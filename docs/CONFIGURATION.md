@@ -189,6 +189,7 @@ pp-node-plus operator link --addr /ip4/203.0.113.7/udp/443/adp/2            # th
 pp-node-plus operator offers                                               # the offers the relay holds
 pp-node-plus operator payments [--account account:…]                       # paid time, quotes, where each ledger is read
 pp-node-plus operator payments reread <network> <pay_to> --from <height>   # read again from a block (after a rewind)
+pp-node-plus operator ledger-certificate beacon-gen3.ppcert                 # a beacon certificate for the ledger reader
 pp-node-plus operator members                                              # who is registered, and their standing
 pp-node-plus operator remove account:…                                     # revoke one account here
 ```
