@@ -1246,4 +1246,35 @@ TEST_F(CheckedLedgerTest, AtOneGenerationATakeoverCertificateReplacesARotationOn
   EXPECT_EQ(FaultOf(later.error()), CheckFault::kUnreachable) << later.error().message;
 }
 
+// The kept file never goes down while the certificate kept in it isn't taken yet: a read whose every node refuses it
+// (here its signatures don't check; to the reader that is one signed by an admin set no node's proof reaches yet, or
+// one offered while a recovery is pending) holds the lower certificate in force, but doesn't write it over the file, so
+// a start before another node takes the kept one still has it. Once a certificate of its generation is held, it is old
+// and the file moves on.
+TEST_F(CheckedLedgerTest, AKeptCertificateNoNodeTakesYetIsNotWrittenOver) {
+  Keep();
+  Pay(500, "ref-1");
+  ASSERT_TRUE(chain_->rotateBeacon());
+  Pay(1, "generation 2");
+  auto next = chain_->certifyNextBeacon();
+  ASSERT_TRUE(next) << next.error().message;
+  ASSERT_EQ(next.value().key.generation, 3u);
+  LLedger::Record untaken = next.value().certificate;
+  ASSERT_FALSE(untaken.signatures.empty());
+  untaken.signatures.front().back() ^= 1;
+  ASSERT_TRUE(::pp::AtomicFileWrite::Write(kept_, ::pp::ledger::utl::binaryPack(KeptFile{.certificate = untaken})));
+  const std::string kept = KeptBytes();
+
+  Open(2);
+  auto read = FollowUntilDone();
+  ASSERT_TRUE(read) << read.error().message;
+  EXPECT_TRUE(KeptBytes() == kept) << "the generation 2 certificate held is not written over the untaken generation 3";
+
+  ASSERT_TRUE(chain_->rotateBeacon());
+  Pay(2, "generation 3");
+  auto rotated = FollowUntilDone();
+  ASSERT_TRUE(rotated) << rotated.error().message;
+  EXPECT_TRUE(KeptBytes() != kept) << "generation 3 committed: the kept one is old, and the file moves on";
+}
+
 } // namespace

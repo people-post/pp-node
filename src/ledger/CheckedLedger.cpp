@@ -725,9 +725,14 @@ struct CheckedLedger::Impl {
     Save();
   }
 
-  /** The certificate's record and the generation tip handed to `keep` when they changed since last kept. */
+  /**
+   * The certificate's record and the generation tip handed to `keep` when they changed since last kept. Never while
+   * the certificate kept before the start is pending and would raise the one held: the file doesn't go down, so a
+   * start before a node takes it still has it (and its tip). The cost: one that never checks again keeps the file as
+   * it is until a certificate of its generation or above is held.
+   */
   void Save() {
-    if (!certificate_record || !options.keep) {
+    if (!certificate_record || !options.keep || (loaded && (!certificate || Raises(*certificate, loaded_claimed)))) {
       return;
     }
     Kept kept;

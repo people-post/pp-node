@@ -172,6 +172,12 @@ answers is left.
     node shows checks the certificate as one that node held out of band (`acceptOutOfBand`), or finds it again in its
     proof, and the tip is taken as one a node shows once its certificate is held. One that doesn't read or check is
     dropped and said, never a stop: a bad file can't keep the relay from its ledger.
+  - The file never goes down: while the certificate kept before the start is not taken yet and is above the one held,
+    nothing is written over it (a read whose nodes all refuse it, say their proofs stop short of the admin set that
+    signed it, still holds the lower one, in memory). Writes resume once a node takes it or a certificate of its
+    generation or above is held. Chosen over keeping both in the file: the lower one, when it is the chain's, is in
+    every node's proof again after a start, and the cost, a kept certificate that never checks again holding the file
+    as it is until its generation is reached, bounds nothing wrongly.
   - The rotation's fresh start is closed for a relay given the certificate (kept from an earlier run, or shown by an
     upstream) and a tip of its generation; open otherwise, see pp-ledger's BEACON_AUTHORITY § Certificates out of
     band. A relay started with nothing kept, every node it asks leaving the certificate out of its proof and the
@@ -325,7 +331,8 @@ account's paid time, its quotes and what was counted); changing the offer stays 
 - On lib-v7.8.0: a rotation's certificate held out of band, bounding nothing alone and the old key from the first tip
   of its generation with it (the lowest tip kept, a higher one not); the same kept across a start, with and without the
   file; a takeover's certificate replacing a rotation's at one generation; a STATUS certificate the chain committed,
-  skipped with no fault; and a kept file too large to read.
+  skipped with no fault; a kept file too large to read; and a kept certificate no node takes yet, not written over by
+  the lower one held until it is old.
 - Open: equivocation (two signed tips at one height naming different blocks) and a final block a new tip's chain
   doesn't hold. The test chain signs only the block at a height, so equivocation needs a helper that signs a tip
   naming a given hash (asked of pp-ledger); both are read in the code only so far. And a kept certificate one node's
