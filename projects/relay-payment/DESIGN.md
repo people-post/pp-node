@@ -89,7 +89,9 @@ pp-node-plus, the edition we ship with the relay, has the ledger too.
 ### The watcher
 
 - One thread. It reads only while a kept reference is open (pending and not dropped), every 20 seconds, and once at
-  start; idle, it reads nothing.
+  start; idle, it reads nothing. One exception: a network a quote or `offer-set` was refused on because its ledger
+  was catching up is followed (its status only, nothing counted or kept) until it is read up, or for 5 minutes after
+  the last such refusal, so the payer's next try finds it read.
 - **Ledger network:** the offer's `pay_to` network, learnt from its card (pp-ledger's `pp-ledger-network-card` v1:
   `networkId`, genesis hash, nodes), read with pp-ledger's library. Sources, in order: the settings
   `node.relay.payment_network`, `node.relay.payment_ledger` and `node.relay.payment_genesis`, then the cards in
@@ -178,12 +180,21 @@ answers is left.
 - **Counting and admission** read the checked records: final blocks count (§ What the relay counts), and blocks above
   them under the verified tip are seen (RP008).
   - Without a statement, the relay holds the run from the last final block it read up to the tip, an entry per
-    block (hash, `finalAt`, the transfers to the accounts it reads): some 100 bytes each, so a day's run is about 1 MB.
+    block (hash, `finalAt`, the transfers to the accounts it reads): some 230 bytes each, so a day's run (about
+    12,300 blocks at 7 s) is about 3 MB.
   - A transfer's `meta` over 64 bytes is not held (a reference is 31): such a transfer is never a reference.
   - A long run (a first start, a stop of days) is read up to 2,000 blocks or 15 seconds a read, from the tip down to
     the held blocks; nothing counts from it until it all links. Meanwhile the network stays available (it is no
     failure), a new quote is refused `payment_unavailable` (`ledger_unreachable`, "try again shortly"), and what was
     seen stands.
+  - A quote or `offer-set` (a person waits) only glances, and each of its ledger calls waits at most a second for a
+    read under way: the status, read for at most a second (a short run since the last read is read there); the
+    `pay_to` proof, only while no long run is under way; and the new cursor, the final block's height + 1 and its
+    held hash, with no block fetched and no transfer read. The account's transfers are first read by the watcher's
+    next pass, which reads down to the cursor's block again if it was dropped meanwhile. A longer run is the
+    watcher's, on its own thread (above); the call says "try again shortly".
+  - Reading the blocks below the held ones for an account asked for the first time, the held blocks are scanned for
+    it first, so each block is fetched once.
   - A cursor further down than the held run (a relay restarted after a stop) is read down to in the same parts. The
     blocks read for it stay held, under the final block, while any read asked for that block in the last 5 minutes
     (several watcher passes), so a new tip doesn't drop them before the cursor passes. Each block asked for is kept
@@ -282,6 +293,8 @@ account's paid time, its quotes and what was counted); changing the offer stays 
   - The certificate bound (a node leaving a newer certificate out of its proof) needs a test chain that can change
     the beacon key: to ask of pp-ledger.
   - A network with no heartbeat is tested with the lib-v7.3.0 pin, whose test chain sets `heartbeatSlots`.
+  - Equivocation (two signed tips at one height) and a final block a new tip's chain doesn't hold: both need the
+    beacon to sign twice, which the test chain can't; read in the code only.
 
 ## 6. What the relay says, and what an offer may promise
 

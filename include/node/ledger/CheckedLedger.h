@@ -77,6 +77,8 @@ public:
     /** Blocks fetched in one call at most, and the time it may take; a longer run goes on next call (kCatchingUp). */
     size_t blocks_per_call = 2000;
     std::chrono::milliseconds time_per_call{15000};
+    /** What a Glance may wait for the reader and then read, and what AccountExists may read. */
+    std::chrono::milliseconds glance_time{1000};
     /**
      * A transfer's meta longer than this is held empty: what a reader counts by is short (a payment reference is 31
      * bytes), and a payer must not fill the relay's memory with long ones.
@@ -115,6 +117,11 @@ public:
    * brings nothing newer moves on by one node.
    */
   Roe<CheckedStatus> Follow();
+  /**
+   * Follow for a call a person waits on: it waits at most glance_time for a read under way (else kCatchingUp) and
+   * reads for at most glance_time, so a short run since the last read is read here and a long one goes on in Follow.
+   */
+  Roe<CheckedStatus> Glance();
   /** Where it stood at the last Follow, the tip's age as of now; none before a tip verified. Never waits on a read. */
   std::optional<CheckedStatus> LastStatus() const;
 
@@ -127,12 +134,19 @@ public:
    * any read asked for it within kAskedKeepS: one caller's read never shortens another's.
    */
   Roe<ChainTransfersPage> TransfersTo(uint64_t account, uint64_t from, const std::string& after, bool through_tip);
+  /**
+   * Where a read from `from` (at most the final height + 1) starts, from what is held, without fetching: a page with
+   * no transfers, `next_height` = `from` and `last_hash` block from-1's. For a call a person waits on: it waits at
+   * most glance_time for a read under way (else kCatchingUp). A block under the held ones is kCatchingUp too.
+   */
+  Roe<ChainTransfersPage> CursorAt(uint64_t from);
 
   /**
    * Whether `account` exists, by a node's proof against the state root of a block checked under a verified tip
    * (pp-ledger verify::checkAccountProof). A node's proof is of its newest block: one that doesn't check, is of a
    * block not checked here, or is kBehindSlots or more under the verified tip counts as not answering, and the next
-   * node is asked. An error when none gives one that checks.
+   * node is asked. An error when none gives one that checks. For a call a person waits on: it waits at most
+   * glance_time for a read under way and reads for at most that long; kCatchingUp while a long run is read.
    */
   Roe<bool> AccountExists(uint64_t account);
 
