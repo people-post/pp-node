@@ -914,6 +914,12 @@ int RunOperatorOnProfile(const pp::node::NodeBootstrapResult& profile, const std
   node.data_dir = profile.data_dir;
   node.clock = [] { return pp::node::util::NowUnixMs(); };
   node.advertise_addrs = profile.config.mesh.advertise_multiaddrs;
+#if defined(PP_NODE_HAS_LEDGER)
+  if (args[0] == "ledger-certificate") {
+    return pp::node::app::RunLedgerCertificateCommand(std::vector<std::string>(args.begin() + 1, args.end()),
+                                                      node.relay_dir, std::cout, std::cerr);
+  }
+#endif
 #if defined(PP_NODE_HAS_STORE)
   if (args[0] == "store") {
     return pp::node::store::RunStoreOperatorCommand(std::vector<std::string>(args.begin() + 1, args.end()),
@@ -954,6 +960,9 @@ int RunOperator(int argc, char** argv) {
     } else if (std::strcmp(argv[i], "--help") == 0 || std::strcmp(argv[i], "-h") == 0) {
 #if defined(PP_NODE_HAS_RELAY)
       std::cout << pp::node::relay::OperatorUsage();
+#endif
+#if defined(PP_NODE_HAS_RELAY) && defined(PP_NODE_HAS_LEDGER)
+      std::cout << pp::node::app::LedgerCertificateUsage();
 #endif
 #if defined(PP_NODE_HAS_STORE)
       std::cout << pp::node::store::StoreOperatorUsage();

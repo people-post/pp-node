@@ -172,7 +172,10 @@ Deploy overlays: [CONFIGURATION.md](CONFIGURATION.md#pp-node-deploy-overlays). L
   table had 4.5 with 7.7 when this pin moved; 7.8.0's run was pending): a network mixing builds stays within them.
 - **Relay payments keep a file per ledger network** in the relay folder's `ledger-certificates/`
   (`<network id in hex>.kept`): the highest beacon certificate and the lowest tip of its generation, checked again
-  after a start. Removing it is safe (the relay reads on, bounded as a fresh start is).
+  after a start. It never goes down while the certificate in it isn't taken yet, so one claiming a far generation
+  holds the file as it is until that generation is reached; removing the file clears it, and is safe (the relay reads
+  on, bounded as a fresh start is). `pp-node operator ledger-certificate <file>` hands the reader a certificate
+  (`.ppcert`) published beside a network card, the node stopped.
 
 (v11.4.0's went into its release notes: relay membership, the owner's status over Amp, who asked for what, the link-drop
 crash fix, random media relay ids, log text, the shared status server. v11.3.0's went into its own: reach from links
