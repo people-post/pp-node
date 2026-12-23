@@ -7,7 +7,9 @@ with nodes that lie, fall behind or go away for days. FN010's statement is used 
 After review: a cursor far under the final block is reached while the chain moves, a stalled catch-up fails and says
 so, every tip is bounded by the highest certificate read, and a third node is reached when two stop advancing.
 Merged (#140). Then: a quote or offer only glances at the ledger (a second at most), and a network it was refused on
-while catching up is read on by the watcher's passes; an account's blocks are fetched once.
+while catching up is read on by the watcher's passes; an account's blocks are fetched once (#141). On pp-ledger
+lib-v7.4.0: the beacon's statement of the final block is checked against the headers, and one the key signed that
+names another block is refused and counted; a network with no heartbeat is tested.
 
 **2026-12-17:** steps 1 to 6 are merged (#97); admission before finality is built on its own branch.
 

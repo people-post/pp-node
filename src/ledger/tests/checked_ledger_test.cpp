@@ -733,4 +733,66 @@ TEST_F(CheckedLedgerTest, AnAccountAskedForTheFirstTimeHasEachBlockFetchedOnce) 
       << "the held blocks and those below, each once";
 }
 
+TEST_F(CheckedLedgerTest, TheBeaconsStatementOfTheFinalBlockMatchesTheHeaders) {
+  Open();
+  auto start = FollowUntilDone();
+  ASSERT_TRUE(start) << start.error().message;
+  EXPECT_FALSE(start->final_height);
+  EXPECT_TRUE(start->final_stated) << "a new chain: the statement names none final, as the headers do";
+  Pay(500, "ref-1");
+  SettleAll();
+  auto settled = FollowUntilDone();
+  ASSERT_TRUE(settled) << settled.error().message;
+  ASSERT_TRUE(settled->final_height);
+  EXPECT_TRUE(settled->final_stated);
+  EXPECT_EQ(settled->final_refused_total, 0u);
+}
+
+TEST_F(CheckedLedgerTest, AStatementThatDoesNotVerifyIsDroppedAndTheHeadersStand) {
+  Pay(500, "ref-1");
+  SettleAll();
+  Open();
+  a_->alter_state = [](LClient::BeaconState& state) {
+    if (state.signedFinal && state.signedFinal->hasFinal) {
+      state.signedFinal->finalHeight -= 1; // another block than the one the beacon signed
+    }
+  };
+  auto read = FollowUntilDone();
+  ASSERT_TRUE(read) << read.error().message;
+  ASSERT_TRUE(read->final_height);
+  EXPECT_FALSE(read->final_stated);
+  EXPECT_EQ(read->final_refused_total, 0u) << "a node's alteration, not the beacon's: not counted against its key";
+  auto page = ReadUntilDone(1, "", false);
+  ASSERT_TRUE(page) << page.error().message;
+  EXPECT_EQ(Metas(*page), std::vector<std::string>{"ref-1"}) << "FN009's final block is taken";
+}
+
+TEST_F(CheckedLedgerTest, OnANetworkWithNoHeartbeatNobodyIsAdmittedEarlyAndNoTipIsStale) {
+  TestChain::Options options;
+  options.programsOn = false;
+  options.heartbeatSlots = 0; // and the default epoch: no seed reveal within the day below
+
+  auto made = TestChain::create(options);
+  ASSERT_TRUE(made) << made.error().message;
+  chain_ = std::move(made.value());
+  payer_ = chain_->accounts().at(0);
+  pay_to_ = chain_->accounts().at(1).id;
+  Open();
+  auto start = FollowUntilDone();
+  ASSERT_TRUE(start) << start.error().message;
+  EXPECT_EQ(start->heartbeat_s, 0u);
+  Pay(500, "ref-1");
+  ASSERT_TRUE(FollowUntilDone());
+  auto tail = ledger_->TransfersTo(pay_to_, 1, "", true);
+  ASSERT_FALSE(tail) << "no early admission";
+  EXPECT_NE(tail.error().message.find("heartbeat 0"), std::string::npos) << tail.error().message;
+  // A day with no block: a quiet network, not a stale tip.
+  ASSERT_TRUE(chain_->advance(24 * 3600));
+  auto quiet = ledger_->Follow();
+  ASSERT_TRUE(quiet) << quiet.error().message;
+  EXPECT_GT(quiet->tip_age_s, 3600);
+  auto counted = ledger_->TransfersTo(pay_to_, 1, "", false);
+  ASSERT_TRUE(counted) << counted.error().message;
+}
+
 } // namespace

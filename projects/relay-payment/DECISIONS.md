@@ -167,4 +167,9 @@ rates).
 not once: each tip's own authority proof is replayed from block 0, and the trail is bounded by the highest beacon
 certificate the relay holds or any node in the same read shows. A tip of a lower generation than the highest verified
 in that read is refused. The highest certificate is held in memory only: after a restart the relay relies on the
-node's proof again, as a fresh wallet does. [DESIGN.md](DESIGN.md) § What the relay checks itself.
+node's proof again, as a fresh wallet does. [DESIGN.md](DESIGN.md) § What the relay checks itself.  
+**Note (2026-12-23, with pp-ledger lib-v7.4.0):** the decision text stands; this says how the statement is taken. The
+relay holds the headers FN009 reads, so the final block is FN009's and FN010's statement is a check on it: one that
+names the same block makes the final block stated; one the beacon's key signed that names another block is refused,
+said and counted, and FN009's block taken, as pp-ledger's relays treat it. Taking the statement over the headers
+would let one wrong signature move the cursor past blocks this relay checked as not final.

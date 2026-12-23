@@ -171,9 +171,17 @@ answers is left.
     link to the cursor's hash, and each body is checked against its `txRoot`. A block that fails is that node's fault:
     the relay goes to the next node and counts nothing from it.
 - **Final:**
-  - The final block is the one the tip's signed statement names, when the network serves one (pp-ledger FN010,
-    `finalOfTip`). Otherwise it is the same rule over the held headers (FN009). The relay keeps no headers, so it
-    applies `finalUnderTip`'s comparison to its held entries; a test on pp-ledger's test chain holds the two equal.
+  - The final block is FN009's over the held headers: the relay keeps no headers, so it applies `finalUnderTip`'s
+    comparison to its held entries, and a test on pp-ledger's test chain holds the two equal.
+  - The beacon's signed statement of the final block (pp-ledger FN010), when a node serves one beside the tip, is
+    checked against the tip and the key in force (`finalOfTip`) and then against that block: the same rule, so they
+    name the same block (height, slot and hash), and the final block is then stated.
+    - A statement that doesn't verify is the serving node's fault: it is dropped, said, and the headers' block taken.
+    - One the key signed that names another block is a fault of the beacon's key: refused, logged once a generation
+      for whoever holds the key, counted (`pp_relay_pay_final_statement_refused_total{network}`), and the headers'
+      block taken. As pp-ledger's relays treat it: not a halt.
+    - With none served (an older network, or a relay that has not caught up), FN009 stands alone; "none served" is
+      never "none final".
   - The cursor moves to the final block. For each block above it, the relay holds only its hash, its `finalAt` and its
     seen rows.
   - The relay never uses a node's `finalizedHeight`, `rewound` or doubt flags.
@@ -193,6 +201,9 @@ answers is left.
     held hash, with no block fetched and no transfer read. The account's transfers are first read by the watcher's
     next pass, which reads down to the cursor's block again if it was dropped meanwhile. A longer run is the
     watcher's, on its own thread (above); the call says "try again shortly".
+    - The second bounds the wait and the walk, not a request: against nodes that don't answer, a quote takes as long
+      as its requests' timeouts (5 s each): up to two nodes' beacon state, tip block and authority proof for the
+      status, and a proof and a block from each node for `pay_to`. Bounded, but tens of seconds on a bad card.
   - Reading the blocks below the held ones for an account asked for the first time, the held blocks are scanned for
     it first, so each block is fetched once.
   - A cursor further down than the held run (a relay restarted after a stop) is read down to in the same parts. The
@@ -241,10 +252,9 @@ answers is left.
     (FN011, about 5 minutes) is about 1 MB a day.
   - A busy network will later want a proven list of an account's transfers (a later pp-ledger decision, a format
     change), not needed now.
-- **From pp-ledger:** lib-v7.2.0 (pinned) has the public check of a block's records against its `txRoot`, FN009, and
-  the filter `TX_TO_ACCOUNT` uses as a library function (`ClientVerify.h`), so the relay counts what a node would.
-  Still to come: FN010's signed statement (until then, FN009 over the held entries), and later a read of several
-  blocks in one request.
+- **From pp-ledger:** lib-v7.4.0 (pinned) has the public check of a block's records against its `txRoot`, FN009,
+  FN010's statement (`finalOfTip`), and the filter `TX_TO_ACCOUNT` uses as a library function (`ClientVerify.h`), so
+  the relay counts what a node would. Still to come: a read of several blocks in one request.
 - **A quiet network.** A block turns final only when a later tip lands past its `finalAt`: the next heartbeat, or
   the next transaction. Admission keeps its rule (until `finalAt` + 1 h, RP008), so it doesn't come to depend on how
   quiet a network is.
@@ -292,9 +302,9 @@ account's paid time, its quotes and what was counted); changing the offer stays 
 - Open:
   - The certificate bound (a node leaving a newer certificate out of its proof) needs a test chain that can change
     the beacon key: to ask of pp-ledger.
-  - A network with no heartbeat is tested with the lib-v7.3.0 pin, whose test chain sets `heartbeatSlots`.
-  - Equivocation (two signed tips at one height) and a final block a new tip's chain doesn't hold: both need the
-    beacon to sign twice, which the test chain can't; read in the code only.
+  - Equivocation (two signed tips at one height), a final block a new tip's chain doesn't hold, and a statement the
+    beacon's key signed naming another block: all need the beacon to sign wrongly, which the test chain can't; read
+    in the code only.
 
 ## 6. What the relay says, and what an offer may promise
 
