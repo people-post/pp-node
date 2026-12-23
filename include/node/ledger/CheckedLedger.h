@@ -147,6 +147,13 @@ public:
   };
   /** `record`, a packed `T_BEACON_CERT` record of generation 2 or above, read unchecked; else why not. */
   static Roe<CertificateClaim> ClaimOf(const std::string& record);
+  /** What `kept` (KeepingAt's file) holds, read unchecked: its certificate's claim, and whether a tip goes with it. */
+  struct KeptClaim {
+    CertificateClaim certificate;
+    bool generation_tip = false;
+  };
+  /** None when `kept` doesn't read as a kept file. */
+  static std::optional<KeptClaim> ClaimOfKept(const std::string& kept);
   /**
    * `kept` (KeepingAt's file, or empty) with `record` (ClaimOf's) put in as the certificate to keep, as a read that
    * held it would: an operator hands one to a relay that never met it. Input like any kept certificate: the next read

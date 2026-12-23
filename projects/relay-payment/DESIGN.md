@@ -183,7 +183,10 @@ answers is left.
     band. A relay started with nothing kept, every node it asks leaving the certificate out of its proof and the
     retired key signing a higher tip, takes that tip, as a fresh wallet would. A kept certificate checks only under an
     authority that reaches the admin set that signed it; it is tried under each node's in every read until one takes
-    it.
+    it. The file has one slot: while a later certificate is held before its commit, it holds only that one, so after a
+    start the generation before the one in force is bounded only once a node shows the chain (the tip that bounded it
+    went with the certificate replaced). Narrow (a key two generations back, a rotation pending, a start, and nodes
+    that leave the chain out); stated, not built.
   - An operator hands a certificate to a relay that never met it: pp-ledger's operators publish each one (`.ppcert`)
     beside the network card, and `pp-node operator ledger-certificate <file>` (a `.ppcert` or the packed record)
     puts it in the network's kept file as a read that held it would (`CheckedLedger::KeptWith`). Only for a network
@@ -191,7 +194,10 @@ answers is left.
     hex, so the id a certificate claims names no other path. It is input like
     the kept file: the next read checks it, and it bounds nothing until one takes it. It follows the file's rule: never
     over a certificate it doesn't supersede, the same one leaves the file and its tip as they are, and another drops
-    the tip that went with the one it replaces. It runs with the node stopped (the data folder's lock refuses it
+    the tip that went with the one it replaces. Since the claim is unchecked and may replace a certificate a read
+    checked, the command says what it replaces (generation, rotation or takeover, and the tip that goes) and keeps the
+    replaced file beside it (`<hex>.kept.replaced`, one copy): if no read takes the new one, the operator puts that
+    back or removes the file. What the file says reaches the terminal through common's outside-text cleaning. It runs with the node stopped (the data folder's lock refuses it
     otherwise), since a running relay writes the file from what it holds. It doesn't settle the open item above: a
     relay nobody hands the certificate to is where it was.
 - **Each read:**

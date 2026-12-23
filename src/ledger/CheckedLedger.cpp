@@ -1228,6 +1228,18 @@ Roe<CheckedLedger::CertificateClaim> CheckedLedger::ClaimOf(const std::string& r
       .cutover_height = claimed->hasCutover() ? std::optional<uint64_t>(claimed->cutoverHeight) : std::nullopt};
 }
 
+std::optional<CheckedLedger::KeptClaim> CheckedLedger::ClaimOfKept(const std::string& kept) {
+  auto unpacked = ::pp::ledger::utl::binaryUnpack<Kept>(kept);
+  if (!unpacked || unpacked.value().version != Kept::kVersion) {
+    return std::nullopt;
+  }
+  auto claim = ClaimOf(::pp::ledger::utl::binaryPack(unpacked.value().certificate));
+  if (!claim) {
+    return std::nullopt;
+  }
+  return KeptClaim{.certificate = std::move(claim.value()), .generation_tip = !unpacked.value().generation_tip.empty()};
+}
+
 Roe<std::string> CheckedLedger::KeptWith(const std::string& kept, const std::string& record) {
   if (auto claim = ClaimOf(record); !claim) {
     return claim.error();

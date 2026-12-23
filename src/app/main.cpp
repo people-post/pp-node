@@ -315,8 +315,7 @@ public:
 #if defined(PP_NODE_HAS_LEDGER)
     // Payment (projects/relay-payment RP003): the ledger networks the relay can read, from its settings and cards.
     if (settings->enabled) {
-      const std::string folder =
-          settings->payment_networks.empty() ? boot.profile_data_dir + "/networks" : settings->payment_networks;
+      const std::string folder = pp::node::app::PaymentNetworksFolder(*settings, boot.profile_data_dir);
       payment_ledgers_ =
           std::make_shared<pp::node::app::NodePaymentLedgers>(*boot.mesh, *settings, folder, relay_options.work_dir);
       relay_options.payment_networks = [ledgers = payment_ledgers_]() { return ledgers->Networks(); };
@@ -927,9 +926,7 @@ int RunOperatorOnProfile(const pp::node::NodeBootstrapResult& profile, const std
     }
     std::vector<std::string> problems;
     const auto networks = pp::node::app::PaymentNetworkCards(
-        *settings,
-        settings->payment_networks.empty() ? profile.profile_data_dir + "/networks" : settings->payment_networks,
-        &problems);
+        *settings, pp::node::app::PaymentNetworksFolder(*settings, profile.profile_data_dir), &problems);
     return pp::node::app::RunLedgerCertificateCommand(std::vector<std::string>(args.begin() + 1, args.end()),
                                                       node.relay_dir, networks, std::cout, std::cerr);
   }

@@ -175,7 +175,8 @@ Deploy overlays: [CONFIGURATION.md](CONFIGURATION.md#pp-node-deploy-overlays). L
   after a start. It never goes down while the certificate in it isn't taken yet, so one claiming a far generation
   holds the file as it is until that generation is reached; removing the file clears it, and is safe (the relay reads
   on, bounded as a fresh start is). `pp-node operator ledger-certificate <file>` hands the reader a certificate
-  (`.ppcert`) published beside a network card, the node stopped.
+  (`.ppcert`) published beside a network card, the node stopped; one it replaces is kept beside it
+  (`<hex>.kept.replaced`), to put back if no read takes the new one.
 
 (v11.4.0's went into its release notes: relay membership, the owner's status over Amp, who asked for what, the link-drop
 crash fix, random media relay ids, log text, the shared status server. v11.3.0's went into its own: reach from links

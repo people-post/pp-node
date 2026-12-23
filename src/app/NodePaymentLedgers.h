@@ -10,6 +10,7 @@
 #include "node/relay/RelaySettings.h"
 
 #include "common/AtomicFileWrite.h"
+#include "common/LogText.h"
 #include "common/Logger.h"
 #include "core/people/card/SharedFile.h"
 #include "mesh/host/MeshHost.h"
@@ -47,6 +48,11 @@ inline std::map<std::string, ledger::NetworkCardInfo> PaymentNetworkCards(const 
   return cards;
 }
 
+/** The folder a relay reads its network cards from: its settings' `payment_networks`, else the profile's `networks`. */
+inline std::string PaymentNetworksFolder(const relay::RelaySettings& settings, const std::string& profile_data_dir) {
+  return settings.payment_networks.empty() ? profile_data_dir + "/networks" : settings.payment_networks;
+}
+
 /**
  * Where a relay keeps a network's highest beacon certificate and the lowest tip of its generation
  * (CheckedLedger::KeepingAt): one file a network in `<relay dir>/ledger-certificates/`, named by the network id in hex.
@@ -80,6 +86,9 @@ inline Roe<std::string> ReadSmallFile(const std::string& file, const size_t max_
     return Error(file + " is " + std::to_string(size) + " bytes, more than " + std::to_string(max_bytes));
   }
   std::ifstream in(file, std::ios::binary);
+  if (!in.is_open()) {
+    return Error("cannot open " + file);
+  }
   std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
   if (in.bad()) {
     return Error("cannot read " + file);
@@ -101,6 +110,14 @@ inline int RunLedgerCertificateCommand(const std::vector<std::string>& args, con
     err << "usage: pp-node operator ledger-certificate <file>\n";
     return 2;
   }
+  // Whatever the file says reaches the terminal as one clean line: it is outside text.
+  const auto said = [](const std::string& text) { return logging::LogOutsideText(text); };
+  const auto describe = [&](const ledger::CheckedLedger::CertificateClaim& c) {
+    return "generation " + std::to_string(c.generation) + "'s certificate (" +
+           (c.cutover_height ? "a takeover's, cutover at block " + std::to_string(*c.cutover_height)
+                             : std::string("a rotation's, no cutover")) +
+           ")";
+  };
   constexpr size_t kMaxFileBytes = 4 * ledger::CheckedLedger::kKeptMaxBytes;
   auto text = ReadSmallFile(args[0], kMaxFileBytes);
   if (!text) {
@@ -112,23 +129,23 @@ inline int RunLedgerCertificateCommand(const std::vector<std::string>& args, con
   if (envelope && envelope->format == kCertificateFileFormat) {
     auto file = ReadCertificateFile(*text);
     if (!file) {
-      err << args[0] << ": " << file.error().message << "\n";
+      err << args[0] << ": " << said(file.error().message) << "\n";
       return 1;
     }
     if (file->kind != kCertificateKindBeacon) {
-      err << args[0] << " is a " << file->kind << ", not a beacon certificate\n";
+      err << args[0] << " is a " << said(file->kind) << ", not a beacon certificate\n";
       return 1;
     }
     record.assign(file->certificate.begin(), file->certificate.end());
   }
   auto claim = ledger::CheckedLedger::ClaimOf(record);
   if (!claim) {
-    err << args[0] << ": " << claim.error().message << "\n";
+    err << args[0] << ": " << said(claim.error().message) << "\n";
     return 1;
   }
+  const std::string network = said(claim->network_id);
   if (!networks.contains(claim->network_id)) {
-    err << args[0] << " is a certificate for network " << claim->network_id
-        << ", which this relay reads no card for; not kept\n";
+    err << args[0] << " is a certificate for network " << network << ", which this relay reads no card for; not kept\n";
     return 1;
   }
   const std::string path = KeptLedgerFile(relay_dir, claim->network_id);
@@ -144,26 +161,44 @@ inline int RunLedgerCertificateCommand(const std::vector<std::string>& args, con
   }
   auto with = ledger::CheckedLedger::KeptWith(kept, record);
   if (!with) {
-    err << "not kept for network " << claim->network_id << ": " << with.error().message << " (" << path << ")\n";
+    err << "not kept for network " << network << ": " << with.error().message << " (" << path << ")\n";
     return 1;
   }
-  const std::string what =
-      "generation " + std::to_string(claim->generation) + "'s certificate (" +
-      (claim->cutover_height ? "a takeover's, cutover at block " + std::to_string(*claim->cutover_height)
-                             : std::string("a rotation's, no cutover")) +
-      ") for network " + claim->network_id;
+  const std::string what = describe(*claim) + " for network " + network;
   if (*with == kept) {
     out << what << " is the one kept already; nothing changed (" << path << ")\n";
     return 0;
   }
   std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
+  // What it replaces, kept beside it (one copy): the new one is a claim no read has checked yet.
+  const std::string aside = path + ".replaced";
+  if (!kept.empty()) {
+    if (auto copied = ::pp::AtomicFileWrite::Write(aside, kept); !copied) {
+      err << "cannot keep the replaced file in " << aside << ": " << copied.error().message << "; nothing changed\n";
+      return 1;
+    }
+  }
   if (auto written = ::pp::AtomicFileWrite::Write(path, *with); !written) {
     err << "cannot write " << path << ": " << written.error().message << "\n";
     return 1;
   }
-  out << "kept " << what << " in " << path
-      << ".\nNothing trusts it yet: the relay's next read checks it against the chain's admin set, and it bounds "
-         "nothing until a read takes it.\n";
+  out << "kept " << what << " in " << path << ".\n";
+  if (!kept.empty()) {
+    const auto replaced = ledger::CheckedLedger::ClaimOfKept(kept);
+    out << "It replaces "
+        << (replaced ? describe(replaced->certificate) +
+                           (replaced->generation_tip ? ", and the tip of its generation kept with it, which goes too"
+                                                     : std::string())
+                     : std::string("a file the relay could not read"))
+        << "; that file is now " << aside << ".\n";
+  }
+  out << "Nothing trusts it yet: the relay's next read checks it against the chain's admin set, and it bounds nothing "
+         "until a read takes it.";
+  if (!kept.empty()) {
+    out << " If no read takes it (the relay's log says so), put " << aside << " back as " << path << ", or remove "
+        << path << ": until then the relay is bounded only as at a fresh start.";
+  }
+  out << "\n";
   return 0;
 }
 
