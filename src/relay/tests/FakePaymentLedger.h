@@ -51,8 +51,14 @@ public:
     return LedgerStatus{.network_id = network, .finalized_height = finalized, .tip_age_s = 0, .behind_total = 0};
   }
 
+  Roe<LedgerStatus> Glance() override {
+    ++glances;
+    return Status();
+  }
+
   Roe<LedgerTransfersPage> TransfersTo(const uint64_t account, const uint64_t from, const std::string& after) override {
     ++reads;
+    ++pages;
     if (fail) {
       return Error("connection refused");
     }
@@ -82,6 +88,26 @@ public:
     page.next_height = end;
     page.last_hash = blocks[end - 1].hash;
     return page;
+  }
+
+  /** A cursor's start from the blocks held, no transfers read (as the checked reader answers). */
+  Roe<LedgerTransfersPage> CursorAt(const uint64_t account, const uint64_t from) override {
+    (void)account;
+    ++reads;
+    if (fail) {
+      return Error("connection refused");
+    }
+    if (fault) {
+      return Error(static_cast<int32_t>(*fault), "fault " + std::to_string(static_cast<int>(*fault)));
+    }
+    if (from > 0 && from - 1 >= blocks.size()) {
+      return Error("block not held");
+    }
+    return LedgerTransfersPage{.network_id = network,
+                               .genesis_hash = genesis,
+                               .finalized_height = finalized,
+                               .next_height = from,
+                               .last_hash = from > 0 ? blocks[from - 1].hash : ""};
   }
 
   /** pp-ledger's version 2 read: up to the tip, each transfer with its block's finality time. */
@@ -169,6 +195,8 @@ public:
   uint64_t missing_account = 0;
   uint64_t page_blocks = 1000;
   int reads = 0;
+  int glances = 0;
+  int pages = 0; // TransfersTo calls
   std::vector<Block> blocks;
 };
 

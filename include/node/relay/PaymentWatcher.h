@@ -56,6 +56,8 @@ public:
 
   /** Failed reads in a row before a network is unavailable. */
   static constexpr int kFailuresBeforeUnavailable = 3;
+  /** How long a call refused while a ledger catches up keeps its network read with nothing open (5 minutes). */
+  static constexpr int64_t kWantedMs = 5 * 60 * 1000;
 
   struct Availability {
     bool available = true;
@@ -128,12 +130,16 @@ private:
   void Failed(const std::string& network, const std::string& why);
   void Stopped(const std::string& network, Availability why);
   void Succeeded(const std::string& network);
+  /** A call was refused while `network`'s ledger catches up: the passes read it on, though nothing is open there. */
+  void Want(const std::string& network);
 
   std::shared_ptr<PaymentStore> store_;
   Options options_;
   std::mutex read_mu_; // one pass at a time
   mutable std::mutex mu_;
   std::map<std::string, NetworkState> networks_;
+  /** Networks a refused call wants read, and until when (ms): a pass follows each, status only, while it catches up. */
+  std::map<std::string, int64_t> wanted_;
   Periodic periodic_;
 };
 

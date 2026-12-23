@@ -94,10 +94,21 @@ public:
 
   /** Brings the ledger up to the newest tip that verifies, and its status then. */
   virtual Roe<LedgerStatus> Status() = 0;
+  /**
+   * Status for a call a person waits on (a quote, an offer): it reads only briefly and never waits long behind a
+   * watcher's read; a long run under way answers kCatchingUp. By default, Status().
+   */
+  virtual Roe<LedgerStatus> Glance() { return Status(); }
   /** The status at the last read, the tip's age as of now; none before a tip verified. */
   virtual std::optional<LedgerStatus> Held() const { return std::nullopt; }
   /** Transfers to `account` in final blocks from `from` on; `after` (raw, empty on a first read) is block from-1's. */
   virtual Roe<LedgerTransfersPage> TransfersTo(uint64_t account, uint64_t from, const std::string& after) = 0;
+  /**
+   * Where a read of transfers to `account` from `from` starts (`next_height` and `last_hash`, no transfers), for a
+   * new cursor at the final height + 1: a ledger that holds the final block's hash answers without reading. By
+   * default, TransfersTo(account, from, "").
+   */
+  virtual Roe<LedgerTransfersPage> CursorAt(uint64_t account, uint64_t from) { return TransfersTo(account, from, ""); }
   /** Whether the account exists, by a proof against a checked block; an error when no node gives one that checks. */
   virtual Roe<bool> AccountExists(uint64_t account) = 0;
   /**
