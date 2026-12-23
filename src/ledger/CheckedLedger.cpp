@@ -662,7 +662,7 @@ struct CheckedLedger::Impl {
         current = Next(current);
       }
     }
-    if (loaded) {
+    if (loaded && !found.empty()) { // with no authority read, nothing to try it under
       TryLoaded(found);
     }
     // Every tip is bounded by the highest certificate among the held one and all those read, and none of a lower
