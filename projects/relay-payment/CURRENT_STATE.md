@@ -4,6 +4,8 @@
 itself (block 0, the authority, verified tips, blocks and their records under them, FN009's final block, `pay_to` by
 account proof); `ChainReader`, the reading of a node's answers, is removed. Tested on pp-ledger's in-process test chain
 with nodes that lie, fall behind or go away for days. FN010's statement is used once pp-ledger serves it.
+After review: a cursor far under the final block is reached while the chain moves, a stalled catch-up fails and says
+so, every tip is bounded by the highest certificate read, and a third node is reached when two stop advancing.
 
 **2026-12-17:** steps 1 to 6 are merged (#97); admission before finality is built on its own branch.
 

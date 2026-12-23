@@ -151,19 +151,27 @@ answers is left.
   - With each tip, the node's authority proof up to it, replayed from block 0 (`authorityAt`), so a newer certificate
     or config is in it once its admin signatures check. A certificate the node holds out of band is taken when it
     checks (`acceptOutOfBand`).
-  - The highest certificate seen is held, and bounds every later trail (`setSeenCertificate`): a node can't leave a
-    newer one out of its proof to have a superseded key's tips taken.
+  - Every tip of a read is bounded (`setSeenCertificate`) by the highest certificate among the one the relay holds
+    and those every node in that read showed, and a tip of a lower generation than the highest verified in the read
+    is refused. So a node can't leave a newer certificate out of its proof to have a superseded key's tip taken,
+    even on the first read after a key change.
+  - The highest certificate is held in memory only. After a restart the relay relies on the nodes' proofs again, as
+    a fresh wallet does, until a read shows it again.
 - **Each read:**
   - The beacon state from the current node and, when the card names more than one, from the next in turn. Each
     signed tip is verified (`AuthorityTrail::verifyTip`), and the higher verified tip is taken.
+  - A read that brings nothing newer moves on by one node, so on a card of three or more, two nodes that stopped
+    advancing don't keep the others from being asked.
   - Two verified tips at one height with different hashes are equivocation evidence the relay holds itself: the
-    history is in doubt, and the relay stops.
+    history is in doubt, and the relay stops. That evidence is in memory only: a restart clears it, and the relay
+    stops again as soon as it reads the two tips again.
   - The blocks from the cursor up to that tip, each fetched once. `checkBlocksUnderTip` checks them, the lowest must
     link to the cursor's hash, and each body is checked against its `txRoot`. A block that fails is that node's fault:
     the relay goes to the next node and counts nothing from it.
 - **Final:**
   - The final block is the one the tip's signed statement names, when the network serves one (pp-ledger FN010,
-    `finalOfTip`). Otherwise it is the same rule over the held headers (FN009, `finalUnderTip`).
+    `finalOfTip`). Otherwise it is the same rule over the held headers (FN009). The relay keeps no headers, so it
+    applies `finalUnderTip`'s comparison to its held entries; a test on pp-ledger's test chain holds the two equal.
   - The cursor moves to the final block. For each block above it, the relay holds only its hash, its `finalAt` and its
     seen rows.
   - The relay never uses a node's `finalizedHeight`, `rewound` or doubt flags.
@@ -171,12 +179,22 @@ answers is left.
   them under the verified tip are seen (RP008).
   - Without a statement, the relay holds the run from the last final block it read up to the tip, an entry per
     block (hash, `finalAt`, the transfers to the accounts it reads): some 100 bytes each, so a day's run is about 1 MB.
-  - A long run (a first start, a stop of days) is read up to 2,000 blocks a read, from the tip down to the held
-    blocks; nothing counts from it until it all links. Meanwhile the network stays available (it is no failure), a new
-    quote is refused `payment_unavailable` (`ledger_unreachable`, "try again shortly"), and what was seen stands.
+  - A transfer's `meta` over 64 bytes is not held (a reference is 31): such a transfer is never a reference.
+  - A long run (a first start, a stop of days) is read up to 2,000 blocks or 15 seconds a read, from the tip down to
+    the held blocks; nothing counts from it until it all links. Meanwhile the network stays available (it is no
+    failure), a new quote is refused `payment_unavailable` (`ledger_unreachable`, "try again shortly"), and what was
+    seen stands.
+  - A cursor further down than the held run (a relay restarted after a stop) is read down to in the same parts. The
+    blocks read for it stay held, under the final block, while its reader keeps asking (within its last two reads),
+    so a new tip doesn't drop them before the cursor passes.
+  - A catch-up that makes no progress over 5 reads in a row is a failure (`ledger_unreachable`, saying what it was
+    reading), not a catch-up for ever.
+  - The status a metrics scrape reads is the last pass's, so a long read never holds it up; closing stops a read at
+    its next block.
 - **The `pay_to` account** (RP011, and each quote): the relay reads its proof (`fetchAccountProof`, `checkAccountProof`)
   against the state root of a block checked under the verified tip.
-  - A node that answers without a proof that checks counts as not answering, and the next node is asked.
+  - A node that answers without a proof that checks, or with a proof of a block 30 slots or more under the verified
+    tip, counts as not answering, and the next node is asked.
   - With none left, `offer-set` is refused `payment_unavailable` (`ledger_unreachable`) as today, and the owner tries
     again.
 - **A slow node.** The relay can't make a node serve a new tip, but it notices one that doesn't:
@@ -187,7 +205,8 @@ answers is left.
     - The network is then unavailable (`ledger_unreachable`, "no ledger node shows a signed tip newer than …").
     - A payer's `pay-quote` and the owner's status page say so.
     - `pp_relay_pay_network_available{network}` is 0, and `pp_relay_pay_tip_age_seconds{network}` shows the age.
-    - A network with no heartbeat has only the comparison between nodes.
+    - A network with no heartbeat (`heartbeatSlots` 0) has only the comparison between nodes: a stale tip can't be
+      told from a quiet one there, so the relay admits nobody early on it (counting goes on).
   - With one node on the card, or with every node behind together, a hold-back shows only as the stale bound. The
     card is the operator's, and a second node is the remedy.
 - **Still on a node's word, and why:**
@@ -211,8 +230,8 @@ answers is left.
     change), not needed now.
 - **From pp-ledger:** lib-v7.2.0 (pinned) has the public check of a block's records against its `txRoot`, FN009, and
   the filter `TX_TO_ACCOUNT` uses as a library function (`ClientVerify.h`), so the relay counts what a node would.
-  Still to come: FN010's signed statement (until then, FN009 within the 20,000-block limit), and later a read of
-  several blocks in one request.
+  Still to come: FN010's signed statement (until then, FN009 over the held entries), and later a read of several
+  blocks in one request.
 - **A quiet network.** A block turns final only when a later tip lands past its `finalAt`: the next heartbeat, or
   the next transaction. Admission keeps its rule (until `finalAt` + 1 h, RP008), so it doesn't come to depend on how
   quiet a network is.
