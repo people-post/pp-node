@@ -140,7 +140,7 @@ pp-node-plus, the edition we ship with the relay, has the ledger too.
 - `periods` 0 (the status) answers `free` on a free relay and for the owner; `none` with no kept quote; else the newest
   kept quote's state.
 
-### What the relay checks itself (RP012, proposed)
+### What the relay checks itself (RP012)
 
 Not built yet: the watcher above takes a ledger node's answers.
 [RP012](DECISIONS.md#rp012--a-transfer-counts-only-if-this-node-checked-it) replaces that reading in one change. It uses pp-ledger's client checks, as a wallet runs them.
@@ -204,15 +204,14 @@ Not built yet: the watcher above takes a ledger node's answers.
     (FN011, about 5 minutes) is about 1 MB a day.
   - A busy network will later want a proven list of an account's transfers (a later pp-ledger decision, a format
     change), not needed now.
-- **Needs from pp-ledger:**
-  - a public check of a block's records against its `txRoot`;
-  - FN009 in a library tag;
-  - the filter `TX_TO_ACCOUNT` uses, as a library function, so the relay counts what a node would;
-  - later, a read of several blocks in one request.
+- **From pp-ledger:** lib-v7.2.0 (pinned) has the public check of a block's records against its `txRoot`, FN009, and
+  the filter `TX_TO_ACCOUNT` uses as a library function (`ClientVerify.h`), so the relay counts what a node would.
+  Still to come: FN010's signed statement (until then, FN009 within the 20,000-block limit), and later a read of
+  several blocks in one request.
 - **A quiet network.** A block turns final only when a later tip lands past its `finalAt`: the next heartbeat, or
   the next transaction. Admission keeps its rule (until `finalAt` + 1 h, RP008), so it doesn't come to depend on how
   quiet a network is.
-  - The heartbeat is the answer: pp-ledger FN011 (proposed) starts new networks with one of about 5 minutes. The
+  - The heartbeat is the answer: pp-ledger FN011 starts new networks with one of about 5 minutes. The
     credit then waits at most a heartbeat past finality, and the stale bound above is some 15 minutes.
   - On a network whose heartbeat is longer than an hour (admission's margin), the relay admits nobody early:
     `payment_unavailable` for early admission only, with the reason. Counting goes on.

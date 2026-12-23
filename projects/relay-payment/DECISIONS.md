@@ -138,7 +138,7 @@ quote fails); checking only at the quote (the friend finds out, not the owner).
 ## RP012 — A transfer counts only if this node checked it
 
 **Date:** 2026-12-23  
-**Status:** Proposed (2026-12-23)  
+**Status:** Accepted (Hongwei, 2026-12-23)  
 **Decision:** The watcher reads the chain itself instead of taking a ledger node's answers. Once per network it checks
 block 0 against the card's genesis hash and builds the beacon's authority from block 0 and an authority proof. Each
 read verifies the newest signed tip under that authority. It fetches the blocks from the held cursor up to the tip,
