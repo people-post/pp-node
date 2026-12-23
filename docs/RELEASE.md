@@ -165,7 +165,14 @@ Deploy overlays: [CONFIGURATION.md](CONFIGURATION.md#pp-node-deploy-overlays). L
 
 ### Notes owed to the next release
 
-None yet.
+- **pp-ledger lib-v7.8.0's B040 is a validation change at every height** (a config update can't change the network
+  id). Before a network takes a ledger node of this release, its operator checks the network's history as pp-ledger's
+  docs/ops/RELEASE.md § Networks and formats says: a node of the new build, started fresh from genesis, reaches the
+  tip, or every `T_CONFIG` along the chain names the genesis id. Name the mixed pairs pp-ledger has passed (its
+  table had 4.5 with 7.7 when this pin moved; 7.8.0's run was pending): a network mixing builds stays within them.
+- **Relay payments keep a file per ledger network** in the relay folder's `ledger-certificates/`
+  (`<network id in hex>.kept`): the highest beacon certificate and the lowest tip of its generation, checked again
+  after a start. Removing it is safe (the relay reads on, bounded as a fresh start is).
 
 (v11.4.0's went into its release notes: relay membership, the owner's status over Amp, who asked for what, the link-drop
 crash fix, random media relay ids, log text, the shared status server. v11.3.0's went into its own: reach from links
