@@ -317,7 +317,8 @@ public:
     if (settings->enabled) {
       const std::string folder =
           settings->payment_networks.empty() ? boot.profile_data_dir + "/networks" : settings->payment_networks;
-      payment_ledgers_ = std::make_shared<pp::node::app::NodePaymentLedgers>(*boot.mesh, *settings, folder);
+      payment_ledgers_ =
+          std::make_shared<pp::node::app::NodePaymentLedgers>(*boot.mesh, *settings, folder, relay_options.work_dir);
       relay_options.payment_networks = [ledgers = payment_ledgers_]() { return ledgers->Networks(); };
       relay_options.payment_ledger = [ledgers = payment_ledgers_](const std::string& network) {
         return ledgers->Ledger(network);

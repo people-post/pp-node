@@ -10,13 +10,18 @@
 #include "ledger/chain/ClientVerify.h"
 #include "ledger/client/Client.h"
 #include "ledger/operation/Operation.h"
+#include "ledger/common/BinaryPack.hpp"
 #include "ledger/test_chain/TestChain.h"
+
+#include "common/AtomicFileWrite.h"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -145,6 +150,29 @@ protected:
     pay_to_ = chain_->accounts().at(1).id;
   }
 
+  void TearDown() override {
+    ledger_.reset();
+    if (!kept_dir_.empty()) {
+      std::error_code ec;
+      std::filesystem::remove_all(kept_dir_, ec);
+    }
+  }
+
+  /** From here on, ledgers keep the highest certificate in a file of their own (CheckedLedger::KeepingAt). */
+  void Keep() {
+    kept_dir_ = (std::filesystem::temp_directory_path() /
+                 ("pp-node-kept-" + std::to_string(::testing::UnitTest::GetInstance()->random_seed()) + "-" +
+                  ::testing::UnitTest::GetInstance()->current_test_info()->name()))
+                    .string();
+    std::filesystem::create_directories(kept_dir_);
+    kept_ = kept_dir_ + "/certificate.record";
+  }
+
+  std::string KeptBytes() const {
+    std::ifstream in(kept_, std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  }
+
   /** A ledger over `count` nodes: `a`, `b`, `c`. */
   void Open(const size_t count = 1, const size_t blocks_per_call = 2000, const size_t max_meta = 64) {
     std::vector<std::unique_ptr<ledger::LedgerSource>> nodes;
@@ -161,13 +189,16 @@ protected:
       c_ = third.get();
       nodes.push_back(std::move(third));
     }
-    ledger_ = CheckedLedger::OpenOn(std::move(nodes),
-                                    CheckedLedger::Options{.network_id = chain_->networkId(),
-                                                           .genesis_hash = chain_->genesisHash(),
-                                                           .clock_s = [this] { return chain_->now() + skew_s_; },
-                                                           .blocks_per_call = blocks_per_call,
-                                                           .glance_time = glance_time_,
-                                                           .max_meta = max_meta});
+    CheckedLedger::Options options{.network_id = chain_->networkId(),
+                                   .genesis_hash = chain_->genesisHash(),
+                                   .clock_s = [this] { return chain_->now() + skew_s_; },
+                                   .blocks_per_call = blocks_per_call,
+                                   .glance_time = glance_time_,
+                                   .max_meta = max_meta};
+    if (!kept_.empty()) {
+      options = CheckedLedger::KeepingAt(kept_, std::move(options));
+    }
+    ledger_ = CheckedLedger::OpenOn(std::move(nodes), std::move(options));
   }
 
   /** A payment to pay_to with `meta`, sealed in the next block; its height. */
@@ -236,6 +267,8 @@ protected:
   Node* b_ = nullptr;
   Node* c_ = nullptr;
   std::chrono::milliseconds glance_time_{1000};
+  std::string kept_dir_;
+  std::string kept_;
   std::unique_ptr<CheckedLedger> ledger_;
 };
 
@@ -800,7 +833,8 @@ TEST_F(CheckedLedgerTest, OnANetworkWithNoHeartbeatNobodyIsAdmittedEarlyAndNoTip
 // A beacon key change committed in a block (pp-ledger BEACON_AUTHORITY § Later generations). A node still holding the
 // superseded key serves a proof that stops below the certificate and a higher tip that key signed: under that proof
 // alone the tip verifies. Read beside a node that shows the new generation, the old tip loses; in later reads the
-// generation this relay verified refuses it. Held in memory only: a relay started afresh reads as a fresh wallet does.
+// generation this relay verified refuses it. A relay started afresh reads as a fresh wallet does: a rotation's
+// certificate, even kept, bounds nothing out of band (DESIGN, open).
 TEST_F(CheckedLedgerTest, AKeyChangeInABlockRefusesTheOldKeysHigherTip) {
   Open(2);
   Pay(500, "ref-1");
@@ -835,7 +869,7 @@ TEST_F(CheckedLedgerTest, AKeyChangeInABlockRefusesTheOldKeysHigherTip) {
   a_->alter_state = lie;
   a_->proof_cap = certified - 1;
   auto fresh = FollowUntilDone();
-  ASSERT_TRUE(fresh) << "memory only (DESIGN): " << fresh.error().message;
+  ASSERT_TRUE(fresh) << "a fresh start after a rotation (DESIGN, open): " << fresh.error().message;
   EXPECT_EQ(fresh->tip_height, forged_at);
 }
 
@@ -901,6 +935,128 @@ TEST_F(CheckedLedgerTest, AStatementTheKeySignedNamingAnotherBlockIsRefusedAndCo
   auto own = FollowUntilDone();
   ASSERT_TRUE(own) << own.error().message;
   EXPECT_TRUE(own->final_stated) << "the beacon's own statement again";
+}
+
+// A takeover's certificate a node showed is kept across a start (CheckedLedger::KeepingAt): a relay started again,
+// with only a node that leaves it out, still refuses the superseded key above the cutover. Without the file it would
+// take it, as a fresh wallet does.
+TEST_F(CheckedLedgerTest, AKeptTakeoverCertificateBoundsTheReadsAfterAStart) {
+  Keep();
+  Open(2);
+  const uint64_t cutover = Pay(500, "ref-1");
+  ASSERT_TRUE(FollowUntilDone());
+  EXPECT_TRUE(KeptBytes().empty()) << "generation 1: genesis carries it, nothing to keep";
+  auto next = chain_->certifyNextBeacon(cutover);
+  ASSERT_TRUE(next) << next.error().message;
+  b_->alter_state = [certificate = next.value().certificate](LClient::BeaconState& s) { s.certificate = certificate; };
+  Pay(1, "above the cutover");
+  ASSERT_FALSE(FollowUntilDone());
+  const std::string kept = KeptBytes();
+  ASSERT_FALSE(kept.empty()) << "the certificate node-b showed is kept";
+
+  Open(1); // started again: node-a only, which leaves the certificate out
+  auto after_start = FollowUntilDone();
+  ASSERT_FALSE(after_start) << "tip " << after_start->tip_height;
+  EXPECT_EQ(FaultOf(after_start.error()), CheckFault::kUnreachable) << after_start.error().message;
+  EXPECT_EQ(KeptBytes(), kept);
+
+  std::filesystem::remove(kept_);
+  Open(1);
+  auto without = FollowUntilDone();
+  ASSERT_TRUE(without) << "without the file, as a fresh wallet: " << without.error().message;
+}
+
+// A rotation's certificate, committed in a block, is kept, and after a start it is found again in the nodes' proofs.
+TEST_F(CheckedLedgerTest, AKeptRotationCertificateIsFoundAgainAfterAStart) {
+  Keep();
+  Open();
+  Pay(500, "ref-1");
+  ASSERT_TRUE(FollowUntilDone());
+  ASSERT_TRUE(chain_->rotateBeacon());
+  Pay(1, "after");
+  ASSERT_TRUE(FollowUntilDone());
+  const std::string kept = KeptBytes();
+  ASSERT_FALSE(kept.empty());
+
+  Open();
+  Pay(2, "after the start");
+  auto read = FollowUntilDone();
+  ASSERT_TRUE(read) << read.error().message;
+  EXPECT_EQ(KeptBytes(), kept) << "found again: not written again";
+}
+
+// The kept file is input like any other: one that isn't a certificate, or one whose signatures don't check, is dropped
+// and said, and the reads go on. A file never stops the relay reading its ledger.
+TEST_F(CheckedLedgerTest, AKeptFileThatDoesNotCheckIsDroppedAndTheReadsGoOn) {
+  Keep();
+  Pay(500, "ref-1");
+  SettleAll();
+  {
+    std::ofstream out(kept_, std::ios::binary);
+    out << "not a record";
+  }
+  Open();
+  auto garbage = FollowUntilDone();
+  ASSERT_TRUE(garbage) << garbage.error().message;
+
+  auto next = chain_->certifyNextBeacon(1);
+  ASSERT_TRUE(next) << next.error().message;
+  LLedger::Record forged = next.value().certificate;
+  ASSERT_FALSE(forged.signatures.empty());
+  forged.signatures.front().back() ^= 1;
+  ASSERT_TRUE(::pp::AtomicFileWrite::Write(kept_, ::pp::ledger::utl::binaryPack(forged)));
+  Open();
+  auto unsigned_kept = FollowUntilDone();
+  ASSERT_TRUE(unsigned_kept) << "a certificate whose signatures don't check bounds nothing: "
+                             << unsigned_kept.error().message;
+  auto page = ReadUntilDone(1, "", false);
+  ASSERT_TRUE(page) << page.error().message;
+  EXPECT_EQ(Metas(*page), std::vector<std::string>{"ref-1"});
+}
+
+// A kept takeover certificate after a rotation (generation 3's): after a start, node-a serves a proof capped below the
+// rotation and the retired key's tip, node-b the whole proof and the beacon's tip, unaware of the takeover. Both tips
+// above the cutover are refused, then and in the reads after without node-b. (That the kept certificate is tried under
+// every node's authority, not only the first's, needs a proof one node's authority can't take it under: an admin set
+// changed along the chain, which the test chain can't make yet. DESIGN, open tests.)
+TEST_F(CheckedLedgerTest, AKeptTakeoverAfterARotationRefusesTheRetiredAndTheSupersededKeys) {
+  Keep();
+  Open(2);
+  Pay(500, "ref-1");
+  ASSERT_TRUE(FollowUntilDone());
+  const TestChain::BeaconKey first = chain_->beaconKeys().front();
+  auto rotated = chain_->rotateBeacon();
+  ASSERT_TRUE(rotated) << rotated.error().message;
+  const uint64_t certified = rotated.value().block.index;
+  const uint64_t cutover = Pay(1, "cutover");
+  ASSERT_TRUE(FollowUntilDone());
+  auto next = chain_->certifyNextBeacon(cutover);
+  ASSERT_TRUE(next) << next.error().message;
+  ASSERT_EQ(next.value().key.generation, 3u);
+  b_->alter_state = [certificate = next.value().certificate](LClient::BeaconState& s) { s.certificate = certificate; };
+  Pay(2, "above the cutover");
+  ASSERT_FALSE(FollowUntilDone());
+  const std::string kept = KeptBytes();
+  ASSERT_FALSE(kept.empty());
+
+  const uint64_t forged_at = Pay(3, "further above");
+  auto forged = chain_->signTip(first, forged_at);
+  ASSERT_TRUE(forged) << forged.error().message;
+  Open(2); // started again
+  a_->alter_state = [tip = forged.value()](LClient::BeaconState& s) {
+    s.signedTip = tip;
+    s.signedFinal.reset();
+    s.certificate.reset();
+  };
+  a_->proof_cap = certified - 1;
+  auto both = FollowUntilDone();
+  ASSERT_FALSE(both) << "tip " << both->tip_height;
+  EXPECT_EQ(FaultOf(both.error()), CheckFault::kUnreachable) << both.error().message;
+
+  b_->down = true;
+  auto alone = FollowUntilDone();
+  ASSERT_FALSE(alone) << "tip " << alone->tip_height;
+  EXPECT_EQ(KeptBytes(), kept);
 }
 
 } // namespace

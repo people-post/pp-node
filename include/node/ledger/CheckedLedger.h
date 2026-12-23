@@ -91,6 +91,17 @@ public:
      * bytes), and a payer must not fill the relay's memory with long ones.
      */
     size_t max_meta = 64;
+    /**
+     * The highest beacon certificate this relay held before it started (a packed `T_BEACON_CERT` record, as
+     * on_certificate gave it); empty: none. Not trusted as it stands: the first authority a node shows after the start
+     * checks it as one that node held out of band. One that doesn't check is dropped and said, never a stop.
+     */
+    std::string held_certificate;
+    /**
+     * Called with the packed record when the highest certificate held rises (once per beacon generation at most),
+     * to keep for the next start. Called while a read holds the reader: keep it short.
+     */
+    std::function<void(const std::string&)> on_certificate;
   };
 
   /** A node this many slots behind the highest verified tip is skipped for that read. */
@@ -111,8 +122,16 @@ public:
 
   /** The card's nodes over the mesh's Amp (its guest view). Fails when the mesh isn't started or no node is named. */
   static Roe<std::unique_ptr<CheckedLedger>> Open(mesh::MeshHost& mesh, const NetworkCardInfo& card);
+  /** On the card's nodes, with `options`; their network and genesis are the card's. */
+  static Roe<std::unique_ptr<CheckedLedger>> Open(mesh::MeshHost& mesh, const NetworkCardInfo& card, Options options);
   /** Over the given nodes, read in turn (tests). */
   static std::unique_ptr<CheckedLedger> OpenOn(std::vector<std::unique_ptr<LedgerSource>> nodes, Options options);
+  /**
+   * `options` keeping the highest certificate in the file at `path`: held_certificate read from it (none when it is
+   * absent; one that can't be read is said and not used) and on_certificate writing it there whole (AtomicFileWrite,
+   * synced). A failed write is said; the reader goes on.
+   */
+  static Options KeepingAt(const std::string& path, Options options);
   ~CheckedLedger();
   CheckedLedger(const CheckedLedger&) = delete;
   CheckedLedger& operator=(const CheckedLedger&) = delete;
@@ -120,8 +139,8 @@ public:
   /**
    * Brings the chain up to the newest tip a node shows that verifies: the current node's and, when the card names
    * more than one, the next one's. Then where it stands; else why not (FaultOf). A stale tip still moves the chain.
-   * Every tip is bounded by the highest beacon certificate any read showed, held even when no tip was taken (memory
-   * only). A read that brings nothing newer moves on by one node.
+   * Every tip is bounded by the highest beacon certificate any read showed, held even when no tip was taken (and
+   * across starts with KeepingAt). A read that brings nothing newer moves on by one node.
    */
   Roe<CheckedStatus> Follow();
   /**
