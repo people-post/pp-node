@@ -58,6 +58,13 @@ struct CheckedStatus {
   uint64_t heartbeat_s = 0;
   /** Reads that skipped a node 30 slots or more behind the highest tip verified, since start. */
   uint64_t behind_total = 0;
+  /** Whether the beacon's statement of the final block (FN010) came with that tip and matched the held headers. */
+  bool final_stated = false;
+  /**
+   * Statements of the final block that verified (the beacon's key signed them) but named another block than the
+   * held headers give: refused, FN009's block taken, since start.
+   */
+  uint64_t final_refused_total = 0;
 };
 
 /**
@@ -113,13 +120,15 @@ public:
   /**
    * Brings the chain up to the newest tip a node shows that verifies: the current node's and, when the card names
    * more than one, the next one's. Then where it stands; else why not (FaultOf). A stale tip still moves the chain.
-   * Every tip is bounded by the highest beacon certificate held or shown in the read (memory only). A read that
-   * brings nothing newer moves on by one node.
+   * Every tip is bounded by the highest beacon certificate any read showed, held even when no tip was taken (memory
+   * only). A read that brings nothing newer moves on by one node.
    */
   Roe<CheckedStatus> Follow();
   /**
    * Follow for a call a person waits on: it waits at most glance_time for a read under way (else kCatchingUp) and
    * reads for at most glance_time, so a short run since the last read is read here and a long one goes on in Follow.
+   * The time bounds the wait and the walk, not a request: against nodes that don't answer, it takes as long as its
+   * requests' timeouts.
    */
   Roe<CheckedStatus> Glance();
   /** Where it stood at the last Follow, the tip's age as of now; none before a tip verified. Never waits on a read. */

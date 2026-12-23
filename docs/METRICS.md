@@ -103,6 +103,7 @@ The relay role and its services (pp-node-plus, [services/relay.md](services/rela
 | `pp_relay_pay_network_available` | gauge | `network` | 1 when the relay can read that ledger network to count payments; 0 with no card, after 3 failed reads, with a stale tip, or while stopped |
 | `pp_relay_pay_tip_age_seconds` | gauge | `network` | Seconds since the slot of the newest ledger tip the relay verified started; past the heartbeat plus 10 minutes the network is unavailable |
 | `pp_relay_pay_ledger_behind_total` | counter | `network` | Reads that skipped a ledger node 30 slots or more behind the newest verified tip |
+| `pp_relay_pay_final_statement_refused_total` | counter | `network` | The beacon's signed statements of the final block (pp-ledger FN010) that named another block than the headers the relay checked; each refused, the headers' block taken, and logged as a fault of the beacon's key. Any rise is for whoever holds that key |
 | `pp_mailbox_records` | gauge | | Records waiting in the mailbox, every account's |
 | `pp_mailbox_bytes` | gauge | | Their bytes (the node's budget is `node.mailbox.max_total_bytes`) |
 | `pp_mailbox_accounts` | gauge | | Accounts with mail waiting |
