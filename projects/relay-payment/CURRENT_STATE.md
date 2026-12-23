@@ -1,5 +1,9 @@
 # Paying a relay — current state
 
+**2026-12-23:** RP012 (proposed, docs only): the watcher is to check the chain itself (verified tips, blocks under
+them, account proofs) instead of taking a ledger node's answers. It is built once pp-ledger tags its block-body check
+and FN009, and once RP012 is accepted.
+
 **2026-12-17:** steps 1 to 6 are merged (#97); admission before finality is built on its own branch.
 
 - Step 1: `PaymentStore` (`<profile dir>/relay/payments.db`), `RelayOffers` with `offers` and `offer-set` in the

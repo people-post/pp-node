@@ -134,3 +134,30 @@ sets an offer from an app and can try again; a refusal now beats a wrong offer h
 **Alternatives rejected:** taking the offer when the ledger can't be read, as today (an unchecked `pay_to` held until a
 quote fails); checking only at the quote (the friend finds out, not the owner).
 
+
+## RP012 — A transfer counts only if this node checked it
+
+**Date:** 2026-12-23  
+**Status:** Proposed (2026-12-23)  
+**Decision:** The watcher reads the chain itself instead of taking a ledger node's answers. Once per network it checks
+block 0 against the card's genesis hash and builds the beacon's authority from block 0 and an authority proof. Each
+read verifies the newest signed tip under that authority. It fetches the blocks from the held cursor up to the tip,
+checks that they hash to what the tip signs, link down to the cursor's hash, and hold the records their `txRoot`
+commits to. It takes as final the highest block the tip shows final: pp-ledger's statement of the final block when the
+network serves one (pp-ledger FN010), else the same rule over the held headers (FN009). Counting (§ What the relay
+counts) and admission before finality (RP008) read the records of those checked blocks. A `pay_to` account is read by
+its proof in a checked block's state root. This is the only way the watcher reads. When it is built, the reading of
+answers (`TX_TO_ACCOUNT` pages, the node's `finalizedHeight`, `rewound` and doubt flags) goes in the same change, with
+no setting between them. [DESIGN.md](DESIGN.md) § What the relay checks itself.  
+**Rationale:** A priced relay gives service for payments. Taking a ledger node's word lets a wrong node on the card
+grant paid time for a transfer that never happened, or hold back a real one. The card pins which chain (RP003), not
+whether a node tells the truth about it. Checked blocks leave a node one power: to be slow, by serving an old tip or
+none. That is bounded and reported (DESIGN), not silent. The checks are pp-ledger's own (`AuthorityTrail::verifyTip`,
+`checkBlocksUnderTip`, account proofs, FN009/FN010), as a wallet runs them, so the relay and a wallet agree.  
+**Cost:** one beacon-state read and one signature check per read, plus each new block once, which is at most one per
+7 s slot. Blocks not yet final are held as hashes until final, and not fetched again. The cost follows the network's
+blocks, not this relay's payments. A busy network will later want a proven list of an account's transfers (pp-ledger
+FN011, a format change). It is not needed now.  
+**Alternatives rejected:** a switch between checked and unchecked reading (two paths to keep, and the weaker one
+stays reachable); trusting a majority of the card's nodes (a card may name one node, and agreement is not proof);
+waiting for FN011's per-account proofs (a format change, not needed at today's block rates).

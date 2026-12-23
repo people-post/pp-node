@@ -18,3 +18,8 @@ a commit per step.
 6. **Admitted before it is final** (pp-specs FL012; pp-ledger lib-v4.5.0, pp-cpp-core v7.8.0). The tail read, seen
    transfers, admission until an hour past finality, `seen` and `admitted_until` in the quote. *Shows:* a friend
    registers within a minute of paying, and the credit still comes only at finality.
+7. **What the relay checks itself** (RP012; pp-ledger's body check and FN009 in a library tag). The authority from
+   block 0, verified tips, blocks checked under them and linked to the cursor, final by FN010's statement or FN009,
+   counting and admission from checked records, `pay_to` by account proof, the slow-node bounds and their metrics.
+   The reading of a node's answers goes in the same change. *Shows:* on pp-ledger's test chain, a node that serves an
+   invented transfer, drops a block, alters a record, or hides a newer tip gets no credit through and is reported.
