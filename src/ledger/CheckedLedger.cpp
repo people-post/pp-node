@@ -173,10 +173,13 @@ struct CheckedLedger::Impl {
   std::optional<LLedger::Record> certificate_record;
   std::optional<LLedger::Record> saved_record;
   /**
-   * The certificate held before the start (Options::held_certificate), not trusted as it stands: the first trail built
-   * checks it as one a node shows, then it is held or dropped.
+   * The certificate held before the start (Options::held_certificate), not trusted as it stands: each read tries it
+   * under every trail shown until one takes it, or a certificate of its generation or higher is held or shown (it is
+   * old then, and goes). Its generation is read from the record unchecked, only to tell when it is old.
    */
   std::optional<LLedger::Record> loaded;
+  uint64_t loaded_generation = 0;
+  bool loaded_said = false;
   int64_t genesis_time = 0;
   uint64_t slot_s = 0;
   uint64_t heartbeat_s = 0;
@@ -593,26 +596,36 @@ struct CheckedLedger::Impl {
   }
 
   /**
-   * The certificate held before the start, checked under `c`'s trail as one a node shows (acceptOutOfBand): held if it
-   * checks and is higher than what `c` showed, found again if `c` showed it, else dropped and said. Never a stop: a
-   * bad or old one only goes.
+   * The certificate held before the start, tried under each trail of this read as one a node shows out of band
+   * (acceptOutOfBand): the first that takes it holds it. Not one node's to drop: a node whose proof stops short of the
+   * admin set that signed it can't take it, and another's may. It stays for later reads until one takes it or it is
+   * old. One that never checks bounds nothing and costs a check per node per read; it is said once. Never a stop.
    */
-  void TakeLoaded(Candidate& c) {
-    LLedger::Record record = std::move(*loaded);
-    loaded.reset();
-    if (SameRecord(c.certificate_record, record)) {
-      return; // found again in what the node showed
+  void TryLoaded(std::vector<Candidate>& found) {
+    uint64_t known = std::max(generation, certificate ? certificate->generation : 0);
+    for (const auto& c : found) {
+      known = std::max(known, c.certificate.generation);
     }
-    auto seen = c.trail->acceptOutOfBand(record);
-    if (!seen) {
-      Log().warning << "ledger " << options.network_id << ": the beacon certificate kept from before the start "
-                    << "is not taken under " << nodes[c.node]->Name() << "'s authority (" << seen.error().message
-                    << "); dropped";
+    if (known >= loaded_generation) {
+      loaded.reset(); // found again, or a later one is in hand
       return;
     }
-    if (seen.value().generation > c.certificate.generation) {
-      c.certificate = seen.value();
-      c.certificate_record = std::move(record);
+    std::string why;
+    for (auto& c : found) {
+      auto seen = c.trail->acceptOutOfBand(*loaded);
+      if (seen) {
+        c.certificate = seen.value();
+        c.certificate_record = std::move(*loaded);
+        loaded.reset();
+        return;
+      }
+      why += (why.empty() ? "" : "; ") + nodes[c.node]->Name() + ": " + std::string(seen.error().message);
+    }
+    if (!loaded_said) {
+      loaded_said = true;
+      Log().warning << "ledger " << options.network_id << ": the beacon certificate (generation " << loaded_generation
+                    << ") kept from before the start is not taken under the authority read so "
+                    << "far (" << why << "); tried again on later reads";
     }
   }
 
@@ -649,8 +662,8 @@ struct CheckedLedger::Impl {
         current = Next(current);
       }
     }
-    if (loaded && !found.empty()) {
-      TakeLoaded(found.front());
+    if (loaded) {
+      TryLoaded(found);
     }
     // Every tip is bounded by the highest certificate among the held one and all those read, and none of a lower
     // generation than the highest verified in this read is taken.
@@ -1037,8 +1050,13 @@ std::unique_ptr<CheckedLedger> CheckedLedger::OpenOn(std::vector<std::unique_ptr
   impl->nodes = std::move(nodes);
   if (!impl->options.held_certificate.empty()) {
     auto record = ::pp::ledger::utl::binaryUnpack<LLedger::Record>(impl->options.held_certificate);
-    if (record && record.value().type == LLedger::T_BEACON_CERT) {
+    auto tx = record && record.value().type == LLedger::T_BEACON_CERT
+                  ? ::pp::ledger::utl::binaryUnpack<LLedger::TxBeaconCert>(record.value().data)
+                  : Roe<LLedger::TxBeaconCert>(Error("not a certificate record"));
+    ::pp::ledger::BeaconCertificate claimed;
+    if (tx && claimed.ltsFromString(tx.value().meta) && claimed.generation > 1) {
       impl->loaded = record.value();
+      impl->loaded_generation = claimed.generation;
       impl->saved_record = std::move(record.value());
     } else {
       Log().warning << "ledger " << impl->options.network_id

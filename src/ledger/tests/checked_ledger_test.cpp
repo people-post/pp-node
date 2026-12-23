@@ -1014,4 +1014,49 @@ TEST_F(CheckedLedgerTest, AKeptFileThatDoesNotCheckIsDroppedAndTheReadsGoOn) {
   EXPECT_EQ(Metas(*page), std::vector<std::string>{"ref-1"});
 }
 
+// A kept takeover certificate after a rotation (generation 3's): after a start, node-a serves a proof capped below the
+// rotation and the retired key's tip, node-b the whole proof and the beacon's tip, unaware of the takeover. Both tips
+// above the cutover are refused, then and in the reads after without node-b. (That the kept certificate is tried under
+// every node's authority, not only the first's, needs a proof one node's authority can't take it under: an admin set
+// changed along the chain, which the test chain can't make yet. DESIGN, open tests.)
+TEST_F(CheckedLedgerTest, AKeptTakeoverAfterARotationRefusesTheRetiredAndTheSupersededKeys) {
+  Keep();
+  Open(2);
+  Pay(500, "ref-1");
+  ASSERT_TRUE(FollowUntilDone());
+  const TestChain::BeaconKey first = chain_->beaconKeys().front();
+  auto rotated = chain_->rotateBeacon();
+  ASSERT_TRUE(rotated) << rotated.error().message;
+  const uint64_t certified = rotated.value().block.index;
+  const uint64_t cutover = Pay(1, "cutover");
+  ASSERT_TRUE(FollowUntilDone());
+  auto next = chain_->certifyNextBeacon(cutover);
+  ASSERT_TRUE(next) << next.error().message;
+  ASSERT_EQ(next.value().key.generation, 3u);
+  b_->alter_state = [certificate = next.value().certificate](LClient::BeaconState& s) { s.certificate = certificate; };
+  Pay(2, "above the cutover");
+  ASSERT_FALSE(FollowUntilDone());
+  const std::string kept = KeptBytes();
+  ASSERT_FALSE(kept.empty());
+
+  const uint64_t forged_at = Pay(3, "further above");
+  auto forged = chain_->signTip(first, forged_at);
+  ASSERT_TRUE(forged) << forged.error().message;
+  Open(2); // started again
+  a_->alter_state = [tip = forged.value()](LClient::BeaconState& s) {
+    s.signedTip = tip;
+    s.signedFinal.reset();
+    s.certificate.reset();
+  };
+  a_->proof_cap = certified - 1;
+  auto both = FollowUntilDone();
+  ASSERT_FALSE(both) << "tip " << both->tip_height;
+  EXPECT_EQ(FaultOf(both.error()), CheckFault::kUnreachable) << both.error().message;
+
+  b_->down = true;
+  auto alone = FollowUntilDone();
+  ASSERT_FALSE(alone) << "tip " << alone->tip_height;
+  EXPECT_EQ(KeptBytes(), kept);
+}
+
 } // namespace

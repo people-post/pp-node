@@ -166,7 +166,9 @@ answers is left.
   - What stays open: a rotation's certificate (no cutover) bounds nothing held out of band, by pp-ledger's rule: the
     old key signs until the certificate commits. So a relay started afresh, every node it asks leaving the
     certificate out of its proof, and the retired key signing a higher tip, takes that tip, as a fresh wallet would.
-    A takeover's certificate (with a cutover) is closed by the kept file. What a fresh client relies on after a
+    A takeover's certificate (with a cutover) is closed by the kept file, tried under each node's authority in every
+    read until one takes it. It checks only under an authority that reaches the admin set that signed it: with every
+    asked node's proof capped below that, it is the rotation case again. What a fresh client relies on after a
     rotation is pp-ledger's and the card's question, not the relay's.
 - **Each read:**
   - The beacon state from the current node and, when the card names more than one, from the next in turn. Each
@@ -312,8 +314,9 @@ account's paid time, its quotes and what was counted); changing the offer stays 
   a block, with a node serving a proof without the certificate and the old key's higher tip; a takeover's
   certificate one node shows, bounding the later reads without it; and a statement the key signed naming a block the
   headers don't show final.
-- Open: equivocation (two signed tips at one height) and a final block a new tip's chain doesn't hold. The test chain
-  can now sign them; they are read in the code only so far.
+- Open: equivocation (two signed tips at one height) and a final block a new tip's chain doesn't hold; and a kept
+  certificate one node's authority can't take (an admin set changed along the chain) while another's can. Each needs
+  more of the test chain (a tip signed naming a given hash; an admin set change); read in the code only so far.
 
 ## 6. What the relay says, and what an offer may promise
 
