@@ -314,9 +314,11 @@ account's paid time, its quotes and what was counted); changing the offer stays 
   a block, with a node serving a proof without the certificate and the old key's higher tip; a takeover's
   certificate one node shows, bounding the later reads without it; and a statement the key signed naming a block the
   headers don't show final.
-- Open: equivocation (two signed tips at one height) and a final block a new tip's chain doesn't hold; and a kept
-  certificate one node's authority can't take (an admin set changed along the chain) while another's can. Each needs
-  more of the test chain (a tip signed naming a given hash; an admin set change); read in the code only so far.
+- Open: equivocation (two signed tips at one height naming different blocks) and a final block a new tip's chain
+  doesn't hold. The test chain signs only the block at a height, so equivocation needs a helper that signs a tip
+  naming a given hash (asked of pp-ledger); both are read in the code only so far. And a kept certificate one node's
+  authority can't take (an admin set changed along the chain) while another's can: it needs an admin set change on
+  the test chain (asked of pp-ledger).
 
 ## 6. What the relay says, and what an offer may promise
 
