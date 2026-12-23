@@ -143,8 +143,9 @@ quote fails); checking only at the quote (the friend finds out, not the owner).
 block 0 against the card's genesis hash and builds the beacon's authority from block 0 and an authority proof. Each
 read verifies the newest signed tip under that authority. It fetches the blocks from the held cursor up to the tip,
 checks that they hash to what the tip signs, link down to the cursor's hash, and hold the records their `txRoot`
-commits to. It takes as final the highest block the tip shows final: pp-ledger's statement of the final block when the
-network serves one (pp-ledger FN010), else the same rule over the held headers (FN009). Counting (§ What the relay
+commits to. It takes as final the highest block the tip shows final by pp-ledger's rule over the held headers (FN009).
+When the network serves pp-ledger's statement of the final block (FN010), the relay checks it against that block and
+never takes it in the block's place (amended 2026-12-23, below). Counting (§ What the relay
 counts) and admission before finality (RP008) read the records of those checked blocks. A `pay_to` account is read by
 its proof in a checked block's state root. This is the only way the watcher reads. When it is built, the reading of
 answers (`TX_TO_ACCOUNT` pages, the node's `finalizedHeight`, `rewound` and doubt flags) goes in the same change, with
@@ -167,4 +168,12 @@ rates).
 not once: each tip's own authority proof is replayed from block 0, and the trail is bounded by the highest beacon
 certificate the relay holds or any node in the same read shows. A tip of a lower generation than the highest verified
 in that read is refused. The highest certificate is held in memory only: after a restart the relay relies on the
-node's proof again, as a fresh wallet does. [DESIGN.md](DESIGN.md) § What the relay checks itself.
+node's proof again, as a fresh wallet does. [DESIGN.md](DESIGN.md) § What the relay checks itself.  
+**Amended 2026-12-23 (proposed, awaiting Hongwei), the statement is a check:** with pp-ledger lib-v7.4.0, the Decision
+first said the relay takes FN010's statement when served, else FN009 over the held headers. It now always takes FN009's
+block and checks the statement against it. A statement that names the same block makes the final block stated. One that
+doesn't verify is the serving node's fault and is dropped. One the beacon's key signed that names another block is
+refused, said and counted, and FN009's block stands, as pp-ledger's relays treat it. **Why:** the relay holds the
+headers FN009 reads, so the check costs nothing. Taking the statement over the headers would let one wrong signature
+move the cursor past blocks this relay checked as not final, against this decision's title. A client that holds no
+headers is the one that takes the statement as its source.

@@ -239,6 +239,11 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
                         "Reads that skipped a ledger node 30 slots or more behind the newest verified tip",
                         {{"network", network}})
                   .Mirror(held->behind_total);
+              r.Counter("pp_relay_pay_final_statement_refused_total",
+                        "Statements of the final block the beacon's key signed that named another block than the "
+                        "headers give",
+                        {{"network", network}})
+                  .Mirror(held->final_refused_total);
             }
           }
         });

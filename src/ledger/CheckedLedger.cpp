@@ -111,6 +111,10 @@ struct Candidate {
   std::optional<AuthorityTrail> trail;
   /** The highest beacon certificate it showed: in force at its tip, or held out of band. */
   ::pp::ledger::BeaconCertificate certificate;
+  /** The statement of the final block the node served beside its tip (FN010), unchecked; none when none was. */
+  std::optional<LClient::SignedFinal> statement;
+  /** The beacon's statement of the final block served beside the tip (FN010), once it verified: none if none was. */
+  std::optional<std::optional<verify::NamedFinal>> named;
 };
 
 /** A walk down from a verified tip to the held blocks: the blocks so far, the tip's first. */
@@ -146,8 +150,9 @@ struct CheckedLedger::Impl {
   uint64_t tip_slot = 0;
   uint64_t generation = 0; // the highest generation a verified tip had
   /**
-   * The highest beacon certificate seen in a trail that verified a tip. Every later trail is bounded by it, so a node
-   * can't leave a newer certificate out of its authority proof to have a superseded key's tips taken.
+   * The highest beacon certificate any read showed, whether or not a tip was taken in that read. Every later trail is
+   * bounded by it, so a node can't leave a newer certificate out of its authority proof to have a superseded key's tips
+   * taken.
    */
   std::optional<::pp::ledger::BeaconCertificate> certificate;
   int64_t genesis_time = 0;
@@ -161,6 +166,10 @@ struct CheckedLedger::Impl {
   std::optional<WalkState> walk;
   std::optional<std::string> doubt;
   uint64_t behind_total = 0;
+  uint64_t final_refused_total = 0;
+  bool final_stated = false;
+  /** The beacon generation a refused statement was last logged for: logged once a generation. */
+  std::optional<uint64_t> refused_logged;
   std::set<size_t> behind_logged;
   /**
    * Per account, each lowest block a read needed (its `from` - 1) and when it was last asked for, by the clock. One
@@ -279,6 +288,7 @@ struct CheckedLedger::Impl {
     Candidate c;
     c.node = i;
     c.tip = *state.value().signedTip;
+    c.statement = state.value().signedFinal;
     if (c.tip.networkId != options.network_id) {
       return Fault(CheckFault::kWrongNetwork, node.Name() + " shows a tip of network " + c.tip.networkId);
     }
@@ -330,6 +340,18 @@ struct CheckedLedger::Impl {
     if (auto ok = c.trail->verifyTip(c.tip); !ok) {
       return Fault(CheckFault::kUnreachable,
                    nodes[c.node]->Name() + " shows a tip that does not verify: " + std::string(ok.error().message));
+    }
+    if (c.statement) {
+      // The beacon's statement of the final block (FN010), checked against the tip and its key. One that doesn't
+      // verify is this node's to answer for, not the beacon's: it is dropped, and FN009 stands.
+      auto named = verify::finalOfTip(*c.trail, c.tip, *c.statement);
+      if (named) {
+        c.named = named.value();
+      } else {
+        Log().warning << "ledger " << options.network_id << ": " << nodes[c.node]->Name()
+                      << " served a final block statement for tip " << c.tip.height
+                      << " that does not verify; not taken: " << named.error().message;
+      }
     }
     return {};
   }
@@ -437,12 +459,38 @@ struct CheckedLedger::Impl {
     // never falls up the chain (FN007), so it is the last such block.
     const int64_t tip_time = SlotStart(tip_slot);
     const std::optional<uint64_t> before = final_height;
+    const Held* by_headers = nullptr;
     for (auto it = run.rbegin(); it != run.rend(); ++it) {
       if (it->final_at <= tip_time) {
+        by_headers = &*it;
         if (!final_height || it->height > *final_height) {
           final_height = it->height;
         }
         break;
+      }
+    }
+    // FN010: the beacon's statement, served beside the tip, names the same block by the same rule. It is taken as a
+    // check: on a match the final block is stated; a statement the beacon's key signed that names another block is
+    // refused, said and counted (a fault of the key, as pp-ledger's relays treat it), and FN009's block stands.
+    final_stated = false;
+    if (w.from.named) {
+      const std::optional<verify::NamedFinal>& named = *w.from.named;
+      const bool same = named ? (by_headers && by_headers->height == named->height && by_headers->hash == named->hash &&
+                                 by_headers->slot == named->slot)
+                              : by_headers == nullptr;
+      if (same) {
+        final_stated = true;
+      } else {
+        ++final_refused_total;
+        if (refused_logged != tip->generation) {
+          refused_logged = tip->generation;
+          Log().error << "ledger " << options.network_id << ": the beacon (generation " << tip->generation
+                      << ") signed a statement naming "
+                      << (named ? "block " + std::to_string(named->height) : std::string("no block"))
+                      << " final under tip " << tip->height << "; this relay's headers give "
+                      << (by_headers ? "block " + std::to_string(by_headers->height) : std::string("none"))
+                      << ". Refused; the headers' block is taken. Report it to whoever holds the beacon's key.";
+        }
       }
     }
     // The blocks below the last final one read are done with, except what a reader asked for lately: a cursor
@@ -471,7 +519,9 @@ struct CheckedLedger::Impl {
                          .tip_age_s = tip ? Now() - SlotStart(tip_slot) : 0,
                          .final_height = final_height,
                          .heartbeat_s = heartbeat_s,
-                         .behind_total = behind_total};
+                         .behind_total = behind_total,
+                         .final_stated = final_stated,
+                         .final_refused_total = final_refused_total};
   }
 
   Roe<CheckedStatus> Follow() {
@@ -539,6 +589,11 @@ struct CheckedLedger::Impl {
       if (!highest || c.certificate.generation > highest->generation) {
         highest = c.certificate;
       }
+    }
+    // Held whether or not a tip is taken below: a certificate checks on its own (from block 0, or admin-signed out of
+    // band), so one shown beside tips that are all refused still bounds the reads after, when that node isn't asked.
+    if (highest && (!certificate || highest->generation > certificate->generation)) {
+      certificate = highest;
     }
     uint64_t top_generation = generation;
     std::erase_if(found, [&](Candidate& c) {

@@ -46,6 +46,8 @@ struct LedgerStatus {
   std::optional<int64_t> tip_age_s;
   /** Reads that skipped a ledger node 30 slots or more behind, since start. */
   uint64_t behind_total = 0;
+  /** The beacon's signed statements of the final block that named another block than the headers give, since start. */
+  uint64_t final_refused_total = 0;
 };
 
 /** One transfer to an account, in a block checked under a verified tip (pp-ledger's `TX_TO_ACCOUNT` filter). */

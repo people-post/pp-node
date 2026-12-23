@@ -86,7 +86,7 @@ public:
     if (down) {
       return Error("connection refused");
     }
-    auto proof = client_.fetchAuthorityProof(up_to);
+    auto proof = client_.fetchAuthorityProof(proof_cap ? std::min(up_to, *proof_cap) : up_to);
     if (!proof) {
       return Error(proof.error().message);
     }
@@ -121,6 +121,8 @@ public:
   std::function<void(LClient::BeaconState&)> alter_state;
   std::function<void(LLedger::ChainNode&)> alter_block;
   std::function<void(LClient::AccountProof&)> alter_account;
+  /** Proves the authority up to this block at most: a proof that leaves out a later certificate. */
+  std::optional<uint64_t> proof_cap;
   int blocks_read = 0;
   /** Runs before each block is served: a test holds a read here. */
   std::function<void()> on_block;
@@ -731,6 +733,174 @@ TEST_F(CheckedLedgerTest, AnAccountAskedForTheFirstTimeHasEachBlockFetchedOnce) 
   EXPECT_EQ(Metas(*page).size(), 20u);
   EXPECT_LE(a_->blocks_read - before, static_cast<int>(start->tip_height) + 1)
       << "the held blocks and those below, each once";
+}
+
+TEST_F(CheckedLedgerTest, TheBeaconsStatementOfTheFinalBlockMatchesTheHeaders) {
+  Open();
+  auto start = FollowUntilDone();
+  ASSERT_TRUE(start) << start.error().message;
+  EXPECT_FALSE(start->final_height);
+  EXPECT_TRUE(start->final_stated) << "a new chain: the statement names none final, as the headers do";
+  Pay(500, "ref-1");
+  SettleAll();
+  auto settled = FollowUntilDone();
+  ASSERT_TRUE(settled) << settled.error().message;
+  ASSERT_TRUE(settled->final_height);
+  EXPECT_TRUE(settled->final_stated);
+  EXPECT_EQ(settled->final_refused_total, 0u);
+}
+
+TEST_F(CheckedLedgerTest, AStatementThatDoesNotVerifyIsDroppedAndTheHeadersStand) {
+  Pay(500, "ref-1");
+  SettleAll();
+  Open();
+  a_->alter_state = [](LClient::BeaconState& state) {
+    if (state.signedFinal && state.signedFinal->hasFinal) {
+      state.signedFinal->finalHeight -= 1; // another block than the one the beacon signed
+    }
+  };
+  auto read = FollowUntilDone();
+  ASSERT_TRUE(read) << read.error().message;
+  ASSERT_TRUE(read->final_height);
+  EXPECT_FALSE(read->final_stated);
+  EXPECT_EQ(read->final_refused_total, 0u) << "a node's alteration, not the beacon's: not counted against its key";
+  auto page = ReadUntilDone(1, "", false);
+  ASSERT_TRUE(page) << page.error().message;
+  EXPECT_EQ(Metas(*page), std::vector<std::string>{"ref-1"}) << "FN009's final block is taken";
+}
+
+TEST_F(CheckedLedgerTest, OnANetworkWithNoHeartbeatNobodyIsAdmittedEarlyAndNoTipIsStale) {
+  TestChain::Options options;
+  options.programsOn = false;
+  options.heartbeatSlots = 0; // and the default epoch: no seed reveal within the day below
+
+  auto made = TestChain::create(options);
+  ASSERT_TRUE(made) << made.error().message;
+  chain_ = std::move(made.value());
+  payer_ = chain_->accounts().at(0);
+  pay_to_ = chain_->accounts().at(1).id;
+  Open();
+  auto start = FollowUntilDone();
+  ASSERT_TRUE(start) << start.error().message;
+  EXPECT_EQ(start->heartbeat_s, 0u);
+  Pay(500, "ref-1");
+  ASSERT_TRUE(FollowUntilDone());
+  auto tail = ledger_->TransfersTo(pay_to_, 1, "", true);
+  ASSERT_FALSE(tail) << "no early admission";
+  EXPECT_NE(tail.error().message.find("heartbeat 0"), std::string::npos) << tail.error().message;
+  // A day with no block: a quiet network, not a stale tip.
+  ASSERT_TRUE(chain_->advance(24 * 3600));
+  auto quiet = ledger_->Follow();
+  ASSERT_TRUE(quiet) << quiet.error().message;
+  EXPECT_GT(quiet->tip_age_s, 3600);
+  auto counted = ledger_->TransfersTo(pay_to_, 1, "", false);
+  ASSERT_TRUE(counted) << counted.error().message;
+}
+
+// A beacon key change committed in a block (pp-ledger BEACON_AUTHORITY § Later generations). A node still holding the
+// superseded key serves a proof that stops below the certificate and a higher tip that key signed: under that proof
+// alone the tip verifies. Read beside a node that shows the new generation, the old tip loses; in later reads the
+// generation this relay verified refuses it. Held in memory only: a relay started afresh reads as a fresh wallet does.
+TEST_F(CheckedLedgerTest, AKeyChangeInABlockRefusesTheOldKeysHigherTip) {
+  Open(2);
+  Pay(500, "ref-1");
+  ASSERT_TRUE(FollowUntilDone());
+  const TestChain::BeaconKey first = chain_->beaconKeys().front();
+  auto rotated = chain_->rotateBeacon();
+  ASSERT_TRUE(rotated) << rotated.error().message;
+  const uint64_t certified = rotated.value().block.index;
+  b_->HoldState(); // node-b shows the new key's tip at the certifying block
+  const uint64_t forged_at = Pay(1, "after");
+  auto forged = chain_->signTip(first, forged_at);
+  ASSERT_TRUE(forged) << forged.error().message;
+  const auto lie = [tip = forged.value()](LClient::BeaconState& s) {
+    s.signedTip = tip;
+    s.signedFinal.reset();
+    s.certificate.reset();
+  };
+  a_->alter_state = lie;
+  a_->proof_cap = certified - 1;
+
+  auto first_read = FollowUntilDone();
+  ASSERT_TRUE(first_read) << first_read.error().message;
+  EXPECT_EQ(first_read->tip_height, certified) << "the new generation's tip, not the old key's higher one";
+
+  b_->down = true;
+  auto alone = ledger_->Follow();
+  ASSERT_FALSE(alone);
+  EXPECT_EQ(FaultOf(alone.error()), CheckFault::kUnreachable) << alone.error().message;
+  EXPECT_NE(alone.error().message.find("older than 2"), std::string::npos) << alone.error().message;
+
+  Open(1); // a relay started afresh, node-a its only node
+  a_->alter_state = lie;
+  a_->proof_cap = certified - 1;
+  auto fresh = FollowUntilDone();
+  ASSERT_TRUE(fresh) << "memory only (DESIGN): " << fresh.error().message;
+  EXPECT_EQ(fresh->tip_height, forged_at);
+}
+
+// A takeover's certificate, held out of band and shown by one node (BEACON_AUTHORITY § Certificates out of band): the
+// beacon goes on signing with the superseded key, and every tip it signs above the cutover is refused, in that read
+// and in later reads without that node.
+TEST_F(CheckedLedgerTest, ATakeoverCertificateShownByOneNodeBoundsEveryLaterRead) {
+  Open(2);
+  const uint64_t cutover = Pay(500, "ref-1");
+  ASSERT_TRUE(FollowUntilDone());
+  auto next = chain_->certifyNextBeacon(cutover);
+  ASSERT_TRUE(next) << next.error().message;
+  b_->alter_state = [certificate = next.value().certificate](LClient::BeaconState& s) { s.certificate = certificate; };
+  Pay(1, "above the cutover");
+
+  auto shown = FollowUntilDone();
+  ASSERT_FALSE(shown) << "tip " << shown->tip_height;
+  EXPECT_EQ(FaultOf(shown.error()), CheckFault::kUnreachable) << shown.error().message;
+
+  b_->down = true;
+  Pay(2, "further above");
+  auto later = FollowUntilDone();
+  ASSERT_FALSE(later) << "the certificate node-b showed still bounds node-a's tip " << later->tip_height;
+  EXPECT_EQ(FaultOf(later.error()), CheckFault::kUnreachable) << later.error().message;
+}
+
+// A statement the beacon's own key signed that names another block than the headers show final (FN010; DECISIONS
+// RP012, amended): refused, counted, and FN009's block taken, so the block above it isn't counted.
+TEST_F(CheckedLedgerTest, AStatementTheKeySignedNamingAnotherBlockIsRefusedAndCounted) {
+  Pay(500, "ref-1");
+  SettleAll(); // every block final but the one that pays "later"
+  const uint64_t not_final = Pay(1, "newest") - 1;
+  Open();
+  LClient client;
+  client.setTransport(chain_->transport());
+  auto state = client.fetchBeaconState();
+  ASSERT_TRUE(state && state.value().signedTip && state.value().signedFinal);
+  auto named = client.fetchBlock(not_final);
+  ASSERT_TRUE(named) << named.error().message;
+  LClient::SignedFinal wrong = *state.value().signedFinal;
+  ASSERT_TRUE(wrong.hasFinal);
+  ASSERT_LT(wrong.finalHeight, not_final);
+  ASSERT_EQ(state.value().signedTip->height, not_final + 1);
+  wrong.finalHeight = not_final; // under the tip, but not final by the headers
+  wrong.finalHash = named.value().hash;
+  wrong.finalSlot = named.value().block.slot;
+  auto signed_wrong = chain_->signFinal(chain_->beaconKeys().back(), wrong);
+  ASSERT_TRUE(signed_wrong) << signed_wrong.error().message;
+  chain_->serveFinal(signed_wrong.value());
+
+  auto read = FollowUntilDone();
+  ASSERT_TRUE(read) << read.error().message;
+  ASSERT_TRUE(read->final_height);
+  EXPECT_LT(*read->final_height, not_final) << "FN009's block";
+  EXPECT_FALSE(read->final_stated);
+  EXPECT_GE(read->final_refused_total, 1u);
+  auto page = ReadUntilDone(1, "", false);
+  ASSERT_TRUE(page) << page.error().message;
+  EXPECT_EQ(Metas(*page), std::vector<std::string>{"ref-1"}) << "the block the statement named isn't counted";
+
+  chain_->serveFinal(std::nullopt);
+  Pay(1, "next");
+  auto own = FollowUntilDone();
+  ASSERT_TRUE(own) << own.error().message;
+  EXPECT_TRUE(own->final_stated) << "the beacon's own statement again";
 }
 
 } // namespace

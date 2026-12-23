@@ -115,7 +115,8 @@ private:
     return relay::LedgerStatus{.network_id = card_.network_id,
                                .finalized_height = status.final_height,
                                .tip_age_s = status.tip_age_s,
-                               .behind_total = status.behind_total};
+                               .behind_total = status.behind_total,
+                               .final_refused_total = status.final_refused_total};
   }
 
   /** The ledger capability's fault as the relay's (the same meanings, named on each side). */
