@@ -2,7 +2,7 @@
 
 #include "common/Error.h"
 #include "common/Value.h"
-#include "core/types/MeshConfig.h"
+#include "core/product/MeshConfig.h"
 
 #include <optional>
 #include <string>

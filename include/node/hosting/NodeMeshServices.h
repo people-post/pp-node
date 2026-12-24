@@ -1,10 +1,9 @@
 #pragma once
 
-#include "mesh/types/DirectoryTypes.h"
 #include "mesh/host/MeshBootstrap.h"
 #include "mesh/host/MeshHost.h"
 #include "core/people/IdentityStore.h"
-#include "core/types/MeshConfig.h"
+#include "core/product/MeshConfig.h"
 #include "common/Error.h"
 
 #include <functional>
