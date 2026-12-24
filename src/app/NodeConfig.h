@@ -1,7 +1,7 @@
 #pragma once
 
 #include "app/NodeOutward.h"
-#include "core/types/MeshConfig.h"
+#include "core/product/MeshConfig.h"
 #include "core/types/ServiceEndpoints.h"
 #include "common/Value.h"
 

@@ -3,5 +3,10 @@
 # Format: [link] from -> to <sites>. Include sites count tests (a capability's tests move with it); link sites
 # count the first-party targets a folder's CMakeLists.txt names.
 #
-# Empty: the capability order and the product's base (foundation/data, platform, i18n: the apps' alone) both hold.
-# A new edge against the order fails the gate; fix it, do not list it.
+# The product's base (foundation/data, platform, i18n: the apps' alone) holds. A new edge against the order fails
+# the gate; fix it, do not list it. The one listed edge was taken knowingly:
+
+# The hosting API takes the host's mesh settings, core/product/MeshConfig.h, and that header alone (product's since
+# pp-cpp-core v7.25.0, pp-specs DG008). Cut when hosting takes options of its own and the app fills them from the
+# host's settings (DG008's later MeshConfig item).
+node -> product 1
