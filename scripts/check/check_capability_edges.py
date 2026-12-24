@@ -112,9 +112,7 @@ ALLOWED: dict[str, set[str]] = {
     # Realtime rides delivery, not chat: call history reaches the records through delivery's store port.
     "calls": {"base", "people", "net", "delivery", "pricing", "media"},
     "broadcast": {"base", "people", "net", "delivery", "pricing", "media", "calls"},
-    # The node's hosting takes the host's mesh settings (core::MeshConfig), which are product's since pp-cpp-core
-    # v7.25.0 (pp-specs DG008); product sits on base alone.
-    "node": {"base", "product", "people", "payment", "net"},
+    "node": {"base", "people", "payment", "net"},
     "relay": {"base", "people", "payment", "net"},
     "mailbox": {"base", "people", "payment", "net", "relay"},
     "store": {"base", "people", "payment", "net", "relay"},
