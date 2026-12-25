@@ -88,7 +88,10 @@ public:
     PutOutcome outcome = PutOutcome::Stored;
     /** The new record's seq when Stored. */
     uint64_t seq = 0;
-    /** Read records removed to make room for it when Stored (0 otherwise). */
+    /**
+     * Read records removed to make room for it when Stored (0 otherwise). For the node's own counts only: never in the
+     * sender's answer, which would tell the sender what the recipient has read.
+     */
     int64_t made_room = 0;
   };
   /**

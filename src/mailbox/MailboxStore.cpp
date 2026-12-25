@@ -445,7 +445,10 @@ Roe<MailboxStore::StreamPage> MailboxStore::Stream(const std::string& recipient,
 Roe<uint64_t> MailboxStore::Ack(const std::string& recipient, const uint64_t seq) {
   std::lock_guard lock(mu_);
   {
-    Stmt s(db_, "UPDATE mailboxes SET acked_seq = MAX(acked_seq, MIN(?, last_seq)) WHERE account_id = ?");
+    // Written only when the mark rises.
+    Stmt s(
+        db_,
+        "UPDATE mailboxes SET acked_seq = MIN(?1, last_seq) WHERE account_id = ?2 AND acked_seq < MIN(?1, last_seq)");
     s.Int(1, static_cast<int64_t>(std::min<uint64_t>(seq, std::numeric_limits<int64_t>::max()))).Text(2, recipient);
     if (!s.ok() || s.Step() != SQLITE_DONE) {
       return DbError(db_, "ack");
