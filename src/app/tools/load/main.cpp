@@ -18,6 +18,7 @@
 #include "amp/link/PeerId.h"
 #include "amp/link/Types.h"
 #include "crypto/PeerId.h"
+#include "crypto/Secret.h"
 #include "core/crypto/MlDsa.h"
 #include "mesh/l4/circuit/client/CircuitClientCoordinator.h"
 #include "mesh/l4/media_relay/MediaRelayTypes.h"
@@ -214,9 +215,13 @@ pp::Roe<std::unique_ptr<Peer>> MakePeer(const bool accept_inbound) {
   auto peer = std::make_unique<Peer>();
   peer->clock = std::make_shared<pp::adp::WallClock>();
   peer->peer_id = *peer_id;
+  auto identity = pp::amp::MshIdentity::FromSecretKey(pp::crypto::SecretBytes::Take(std::move(keys->secret_key)),
+                                                      std::move(keys->public_key));
+  if (!identity) {
+    return identity.error();
+  }
   pp::amp::AmpStack::Config cfg;
-  cfg.identity.ml_dsa_secret_key = std::move(keys->secret_key);
-  cfg.identity.ml_dsa_public_key = std::move(keys->public_key);
+  cfg.identity = std::move(*identity);
   cfg.local_peer_id = peer->peer_id;
   cfg.link_config.peer_id_from_identity = pp::amp::PeerIdFromIdentityKey;
   // Amp's default budgets (on since pp-cpp-amp v8, the desktop preset), as a device's: each simulated client is one

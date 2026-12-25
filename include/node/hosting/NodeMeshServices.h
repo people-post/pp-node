@@ -43,7 +43,8 @@ void ApplyNodeHosting(mesh::MeshHostConfig& cfg, const core::MeshConfig& mesh, b
  * directory's nodes, then the seeds), kept current as they change; set = exactly those, as they are, an empty list
  * asking nobody (pp-cpp-mesh v16; a braced `{}` argument is unset). `reach_held_down`: the reach record holds a peer
  * down — the DHT neither dials nor keeps it (pp-cpp-mesh docs/DHT.md D5); none = it never does. Nothing while Amp is
- * down.
+ * down. The self record is signed by the host's device signer (MeshIdentityConfig::device_signer, pp-cpp-mesh
+ * v16.1.0); `identity` is no longer read, and goes at this library's next major.
  */
 void ConfigureNodeAmpDht(mesh::MeshHost& mesh, core::IdentityStore& identity, const core::MeshConfig& config,
                          bool node_role, std::optional<std::vector<std::string>> query_peer_keys,

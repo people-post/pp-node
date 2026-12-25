@@ -175,6 +175,10 @@ const char* MediaErrName(const mesh::MediaRelayErr err) {
       return "quote_declined";
     case mesh::MediaRelayErr::VersionMismatch:
       return "version_mismatch";
+    case mesh::MediaRelayErr::KeyFull:
+      return "key_full";
+    case mesh::MediaRelayErr::NoSeatAnswer:
+      return "no_seat_answer";
     case mesh::MediaRelayErr::Generic:
       break;
   }
