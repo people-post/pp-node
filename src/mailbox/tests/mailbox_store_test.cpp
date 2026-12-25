@@ -117,8 +117,8 @@ TEST_F(MailboxStoreTest, TheSendersTtlAndUrgentShortenRetentionNeverLengthen) {
   EXPECT_EQ(page->records[3].expires_at_ms - now_, MailboxStore::kUrgentRetentionMs);
 }
 
-// NR007: past a limit the relay takes nothing new (busy); it never drops the oldest.
-TEST_F(MailboxStoreTest, AFullMailboxTakesNothingNew) {
+// NR007: past a limit, with nothing read, the relay takes nothing new (busy); unread mail is never dropped.
+TEST_F(MailboxStoreTest, AFullMailboxWithNothingReadTakesNothingNew) {
   mailbox::MailboxLimits limits;
   limits.max_records = 2;
   limits.max_bytes = 250;
@@ -132,6 +132,108 @@ TEST_F(MailboxStoreTest, AFullMailboxTakesNothingNew) {
   EXPECT_EQ(store.UsageOf("account:bob")->bytes, 200);
   EXPECT_EQ(store.Put("account:carol", Record("account:a", "s", 1, 100))->outcome, MailboxStore::PutOutcome::Stored)
       << "limits are per account";
+}
+
+// pp-specs NODE_RELAY_RECORDS § Offer: the read mark rises only, and never past what the mailbox holds.
+TEST_F(MailboxStoreTest, TheReadMarkOnlyRisesAndStopsAtWhatTheMailboxHolds) {
+  auto& store = Open();
+  EXPECT_EQ(*store.Ack("account:bob", 5), 0u) << "no mailbox: nothing to mark";
+  for (uint64_t i = 1; i <= 3; ++i) {
+    ASSERT_TRUE(static_cast<bool>(store.Put("account:bob", Record("account:a", "s", i))));
+  }
+  EXPECT_EQ(*store.Ack("account:bob", 2), 2u);
+  EXPECT_EQ(*store.Ack("account:bob", 1), 2u) << "a lagging device's lower cursor changes nothing";
+  EXPECT_EQ(*store.Ack("account:bob", 0), 2u) << "a cursor it cannot read marks nothing";
+  EXPECT_EQ(*store.Ack("account:bob", 1000), 3u) << "a cursor ahead marks only what the mailbox holds";
+  EXPECT_EQ(*store.Ack("account:bob", UINT64_MAX), 3u);
+  ASSERT_EQ(store.Put("account:bob", Record("account:a", "s", 4))->seq, 4u);
+  EXPECT_EQ(*store.Ack("account:carol", 3), 0u) << "per account";
+  EXPECT_EQ(store.Poll("account:bob", 0, 10, 1 << 20)->records.size(), 4u) << "a mark deletes nothing";
+}
+
+// pp-specs NODE_RELAY_RECORDS § Offer: a full mailbox makes room from read records, oldest first, only as needed.
+TEST_F(MailboxStoreTest, ReadRecordsMakeRoomOldestFirstAndOnlyAsMuchAsNeeded) {
+  mailbox::MailboxLimits limits;
+  limits.max_records = 4;
+  limits.max_bytes = 1000;
+  auto& store = Open(limits);
+  for (uint64_t i = 1; i <= 4; ++i) {
+    ASSERT_EQ(store.Put("account:bob", Record("account:a", "s", i, 100))->outcome, MailboxStore::PutOutcome::Stored);
+  }
+  ASSERT_EQ(*store.Ack("account:bob", 3), 3u);
+
+  auto put = store.Put("account:bob", Record("account:a", "s", 5, 100));
+  ASSERT_EQ(put->outcome, MailboxStore::PutOutcome::Stored);
+  EXPECT_EQ(put->made_room, 1) << "one record past max_records: one read record goes";
+  auto page = store.Poll("account:bob", 0, 10, 1 << 20);
+  ASSERT_EQ(page->records.size(), 4u);
+  EXPECT_EQ(page->records.front().seq, 2u) << "the oldest read one";
+
+  put = store.Put("account:bob", Record("account:a", "s", 6, 750));
+  ASSERT_EQ(put->outcome, MailboxStore::PutOutcome::Stored);
+  EXPECT_EQ(put->made_room, 2) << "150 bytes past max_bytes: both read records left go, 100 bytes each";
+  page = store.Poll("account:bob", 0, 10, 1 << 20);
+  ASSERT_EQ(page->records.size(), 3u);
+  EXPECT_EQ(page->records.front().seq, 4u) << "unread records stay";
+
+  const auto refused = store.Put("account:bob", Record("account:a", "s", 7, 200));
+  EXPECT_EQ(refused->outcome, MailboxStore::PutOutcome::FullBytes) << "unread records alone fill it";
+  EXPECT_EQ(refused->made_room, 0);
+  EXPECT_EQ(store.UsageOf("account:bob")->records, 3) << "nothing removed for a refused send";
+
+  ASSERT_EQ(*store.Ack("account:bob", 5), 5u);
+  EXPECT_EQ(store.Put("account:bob", Record("account:a", "s", 7, 400))->outcome, MailboxStore::PutOutcome::FullBytes)
+      << "all or nothing: 200 read bytes cannot make the 350 it needs";
+  EXPECT_EQ(store.UsageOf("account:bob")->records, 3);
+  EXPECT_EQ(store.Put("account:bob", Record("account:a", "s", 1, 1))->outcome, MailboxStore::PutOutcome::Stored)
+      << "a record made room for is stored again when sent again";
+}
+
+// The node's budget makes room from the recipient's read records only, never another account's.
+TEST_F(MailboxStoreTest, TheNodesBudgetMakesRoomFromTheRecipientsReadRecordsOnly) {
+  mailbox::MailboxLimits limits;
+  limits.max_total_bytes = 300;
+  auto& store = Open(limits);
+  ASSERT_EQ(store.Put("account:a", Record("account:s", "s", 1, 100))->outcome, MailboxStore::PutOutcome::Stored);
+  ASSERT_EQ(store.Put("account:b", Record("account:s", "s", 1, 100))->outcome, MailboxStore::PutOutcome::Stored);
+  ASSERT_EQ(store.Put("account:b", Record("account:s", "s", 2, 100))->outcome, MailboxStore::PutOutcome::Stored);
+  ASSERT_EQ(*store.Ack("account:a", 1), 1u);
+  EXPECT_EQ(store.Put("account:b", Record("account:s", "s", 3, 100))->outcome, MailboxStore::PutOutcome::FullNode)
+      << "account a's read record is not b's to remove";
+  ASSERT_EQ(*store.Ack("account:b", 1), 1u);
+  const auto put = store.Put("account:b", Record("account:s", "s", 3, 100));
+  ASSERT_EQ(put->outcome, MailboxStore::PutOutcome::Stored);
+  EXPECT_EQ(put->made_room, 1);
+  EXPECT_EQ(store.UsageOf("account:a")->records, 1);
+}
+
+// NR001's data-folder rules: a schema 1 mailbox opens as schema 2 with its records kept and none of them read.
+TEST_F(MailboxStoreTest, ASchemaOneMailboxOpensWithNothingRead) {
+  std::filesystem::create_directories(dir_);
+  sqlite3* db = nullptr;
+  ASSERT_EQ(sqlite3_open((dir_ / MailboxStore::kFileName).string().c_str(), &db), SQLITE_OK);
+  const char* schema1 =
+      "CREATE TABLE mailboxes (account_id TEXT PRIMARY KEY, last_seq INTEGER NOT NULL);"
+      "CREATE TABLE records (recipient TEXT NOT NULL, seq INTEGER NOT NULL, sender TEXT NOT NULL, stream_id TEXT NOT "
+      "NULL, index_key INTEGER NOT NULL, body BLOB NOT NULL, urgent INTEGER NOT NULL, created_at_ms INTEGER NOT NULL, "
+      "expires_at_ms INTEGER NOT NULL, PRIMARY KEY (recipient, seq)) WITHOUT ROWID;"
+      "CREATE UNIQUE INDEX records_stream ON records (recipient, sender, stream_id, index_key);"
+      "CREATE INDEX records_expiry ON records (expires_at_ms);"
+      "CREATE INDEX records_created ON records (recipient, created_at_ms);"
+      "INSERT INTO mailboxes VALUES ('account:bob', 7);"
+      "INSERT INTO records VALUES ('account:bob', 7, 'account:a', 's', 1, x'5a', 0, 1764201600000, 1864201600000);"
+      "PRAGMA user_version=1;";
+  ASSERT_EQ(sqlite3_exec(db, schema1, nullptr, nullptr, nullptr), SQLITE_OK);
+  sqlite3_close(db);
+
+  mailbox::MailboxLimits limits;
+  limits.max_records = 1;
+  auto& store = Open(limits);
+  EXPECT_EQ(store.Poll("account:bob", 0, 10, 1 << 20)->records.size(), 1u) << "kept";
+  EXPECT_EQ(store.Put("account:bob", Record("account:a", "s", 2))->outcome, MailboxStore::PutOutcome::FullRecords)
+      << "nothing read yet";
+  EXPECT_EQ(*store.Ack("account:bob", 7), 7u);
+  EXPECT_EQ(store.Put("account:bob", Record("account:a", "s", 2))->seq, 8u);
 }
 
 TEST_F(MailboxStoreTest, StreamHistoryByIndexKeyBothWays) {
@@ -194,16 +296,16 @@ TEST_F(MailboxStoreTest, ANewerSchemaIsRefusedUntouched) {
   store_.reset();
   sqlite3* db = nullptr;
   ASSERT_EQ(sqlite3_open((dir_ / MailboxStore::kFileName).string().c_str(), &db), SQLITE_OK);
-  ASSERT_EQ(sqlite3_exec(db, "PRAGMA user_version=2", nullptr, nullptr, nullptr), SQLITE_OK);
+  ASSERT_EQ(sqlite3_exec(db, "PRAGMA user_version=3", nullptr, nullptr, nullptr), SQLITE_OK);
   sqlite3_close(db);
   const auto opened = MailboxStore::Open(dir_.string(), {});
   ASSERT_FALSE(static_cast<bool>(opened));
-  EXPECT_NE(opened.error().message.find("from a newer pp-node (schema 2, this one 1)"), std::string::npos);
+  EXPECT_NE(opened.error().message.find("from a newer pp-node (schema 3, this one 2)"), std::string::npos);
   ASSERT_EQ(sqlite3_open((dir_ / MailboxStore::kFileName).string().c_str(), &db), SQLITE_OK);
   sqlite3_stmt* stmt = nullptr;
   sqlite3_prepare_v2(db, "PRAGMA user_version", -1, &stmt, nullptr);
   ASSERT_EQ(sqlite3_step(stmt), SQLITE_ROW);
-  EXPECT_EQ(sqlite3_column_int(stmt, 0), 2);
+  EXPECT_EQ(sqlite3_column_int(stmt, 0), 3);
   sqlite3_finalize(stmt);
   sqlite3_close(db);
 }

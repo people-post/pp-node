@@ -52,12 +52,14 @@ struct MailRecord {
  * expires what is past its time first, so a mailbox back after a build without it serves nothing stale.
  *
  * It mirrors the HTTPS relay's semantics: retention as the sender's `ttl_s` and `urgent` shorten it; a live
- * (sender, stream, index key) is stored once; `clear` by creation time. Unlike it, a full mailbox takes nothing new
- * (NR007: `busy`) rather than dropping the oldest. Thread-safe.
+ * (sender, stream, index key) is stored once; `clear` by creation time. Unlike it, a full mailbox never drops unread
+ * mail (pp-specs contracts/relay/NODE_RELAY_RECORDS.md § Offer): `Ack` marks the account's records read, a `Put` that
+ * would pass a limit first removes the recipient's oldest read records, only as many as the new record needs, and a
+ * mailbox whose unread records alone leave no room takes nothing new (NR007: `busy`). Thread-safe.
  */
 class MailboxStore {
 public:
-  static constexpr int kSchemaVersion = 1; // free to change until pp-node-plus's first release (NR5)
+  static constexpr int kSchemaVersion = 2; // free to change until pp-node-plus's first release (NR5)
   static constexpr int64_t kUrgentRetentionMs = 2 * 60 * 1000;
   static constexpr int64_t kMinTtlMs = 60 * 1000;
   static constexpr const char* kFileName = "mailbox.db";
@@ -75,19 +77,25 @@ public:
     Stored,
     /** A live record of this (sender, stream, index key) is there already: the send succeeds, nothing is stored. */
     Duplicate,
-    /** The mailbox holds max_records live records. */
+    /** The mailbox would pass max_records even with every read record removed. Nothing is removed. */
     FullRecords,
-    /** The body would take the mailbox past max_bytes. */
+    /** The body would take the mailbox past max_bytes even with every read record removed. Nothing is removed. */
     FullBytes,
-    /** The body would take the node past max_total_bytes. */
+    /** The body would take the node past max_total_bytes even with every read record of the recipient's removed. */
     FullNode,
   };
   struct PutResult {
     PutOutcome outcome = PutOutcome::Stored;
     /** The new record's seq when Stored. */
     uint64_t seq = 0;
+    /** Read records removed to make room for it when Stored (0 otherwise). */
+    int64_t made_room = 0;
   };
-  /** Deposits `record` (its seq and times are the store's) for `recipient`. `ttl_ms` 0: none asked. */
+  /**
+   * Deposits `record` (its seq and times are the store's) for `recipient`. `ttl_ms` 0: none asked. When it would pass
+   * a limit, the recipient's read records go first, oldest first and only as many as it needs, in the same
+   * transaction; when they cannot make the room, none goes and the outcome says which limit is full.
+   */
   Roe<PutResult> Put(const std::string& recipient, const MailRecord& record, int64_t ttl_ms = 0);
 
   struct Page {
@@ -114,6 +122,12 @@ public:
   /** One sender's stream in `recipient`'s mailbox, by index key (`stream_history`). */
   Roe<StreamPage> Stream(const std::string& recipient, const StreamQuery& query);
 
+  /**
+   * `ack_inbox`: marks `recipient`'s records up to `seq` read, for the account (every device shares the mailbox). It
+   * deletes nothing. The mark only rises, and never past the mailbox's last seq, so a cursor ahead of what the mailbox
+   * holds marks nothing that arrives later; 0 marks nothing. Returns the mark after.
+   */
+  Roe<uint64_t> Ack(const std::string& recipient, uint64_t seq);
   /** Deletes `recipient`'s records created before `before_ms` (`clear_inbox`); how many. */
   Roe<int64_t> ClearBefore(const std::string& recipient, int64_t before_ms);
   /** Deletes `recipient`'s whole mailbox (the owner's revoke with delete_mail); how many records. */

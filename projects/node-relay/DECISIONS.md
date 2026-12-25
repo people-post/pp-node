@@ -143,7 +143,8 @@ holds, or these defaults (7 days, 1,000 records, 16 MiB).
 enough for a Raspberry Pi and cheap enough to volunteer; an operator with room, or a group relying on it, raises them.  
 **Alternatives:** Fixed limits (one size for a Pi and a server); the HTTPS relay's 30 days as the default (a volunteer's
 disk for little gain while both copies exist); dropping the oldest when full, as the HTTPS relay does (a full node
-relay says so instead, and the `https://` copy carries the mail); metadata sealed with the node's key and indexed by
+relay says so instead, and the `https://` copy carries the mail; *amended 2026-12-25 (Hongwei): read records make
+room first, unread mail is never dropped, pp-specs `contracts/relay/NODE_RELAY_RECORDS.md` § Offer*); metadata sealed with the node's key and indexed by
 keyed hashes (more code; the running relay sees what it serves anyway).
 
 ## NR008 — Admission by invite

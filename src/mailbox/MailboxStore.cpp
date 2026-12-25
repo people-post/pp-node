@@ -12,12 +12,14 @@ namespace pp::node::mailbox {
 using namespace ::pp::core;
 namespace {
 
-// Schema 1 (MailboxStore::kSchemaVersion). `mailboxes.last_seq` keeps each mailbox's order going across deletes, so a
-// device's cursor never points past a reused seq.
+// Schema 2 (MailboxStore::kSchemaVersion). `mailboxes.last_seq` keeps each mailbox's order going across deletes, so a
+// device's cursor never points past a reused seq; `acked_seq` is the account's read mark (`ack_inbox`): its records at
+// or below it are read, and they make room when the mailbox is full.
 constexpr const char* kSchema = R"sql(
 CREATE TABLE IF NOT EXISTS mailboxes (
   account_id TEXT PRIMARY KEY,
-  last_seq INTEGER NOT NULL
+  last_seq INTEGER NOT NULL,
+  acked_seq INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS records (
   recipient TEXT NOT NULL,
@@ -35,6 +37,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS records_stream ON records (recipient, sender, 
 CREATE INDEX IF NOT EXISTS records_expiry ON records (expires_at_ms);
 CREATE INDEX IF NOT EXISTS records_created ON records (recipient, created_at_ms);
 )sql";
+
+// Schema 1 to 2: the read mark; a mailbox from schema 1 has none read.
+constexpr const char* kSchema1To2 = "ALTER TABLE mailboxes ADD COLUMN acked_seq INTEGER NOT NULL DEFAULT 0;";
 
 constexpr int64_t kDayMs = 24LL * 60 * 60 * 1000;
 
@@ -191,7 +196,7 @@ Roe<std::unique_ptr<MailboxStore>> MailboxStore::Open(const std::string& dir, Ma
     if (!tx.began()) {
       return DbError(db, "cannot begin");
     }
-    if (auto r = Exec(db, kSchema); !r) {
+    if (auto r = Exec(db, version == 1 ? kSchema1To2 : kSchema); !r) {
       return r.error();
     }
     if (auto r = Exec(db, ("PRAGMA user_version=" + std::to_string(kSchemaVersion)).c_str()); !r) {
@@ -269,27 +274,63 @@ Roe<MailboxStore::PutResult> MailboxStore::Put(const std::string& recipient, con
       return DbError(db_, "put");
     }
     if (s.Step() == SQLITE_ROW) {
-      return PutResult{PutOutcome::Duplicate, 0};
+      return PutResult{PutOutcome::Duplicate, 0, 0};
     }
   }
   auto usage = UsageLocked(recipient, now);
   if (!usage) {
     return usage.error();
   }
-  if (usage->records >= limits_.max_records) {
-    return PutResult{PutOutcome::FullRecords, 0};
-  }
-  if (usage->bytes + static_cast<int64_t>(record.body.size()) > limits_.max_bytes) {
-    return PutResult{PutOutcome::FullBytes, 0};
-  }
+  const auto size = static_cast<int64_t>(record.body.size());
+  // What must go for the record to fit: records past max_records, bytes past max_bytes and past the node's budget.
+  const int64_t over_records = usage->records + 1 - limits_.max_records;
+  const int64_t over_bytes = usage->bytes + size - limits_.max_bytes;
+  int64_t over_node = 0;
   if (limits_.max_total_bytes > 0) {
     Stmt total(db_, "SELECT COALESCE(SUM(LENGTH(body)), 0) FROM records WHERE expires_at_ms > ?");
     if (!total.ok() || total.Int(1, now).Step() != SQLITE_ROW) {
       return DbError(db_, "usage");
     }
-    if (total.ColInt(0) + static_cast<int64_t>(record.body.size()) > limits_.max_total_bytes) {
-      return PutResult{PutOutcome::FullNode, 0};
+    over_node = total.ColInt(0) + size - limits_.max_total_bytes;
+  }
+  int64_t made_room = 0;
+  if (over_records > 0 || over_bytes > 0 || over_node > 0) {
+    // The recipient's read records make the room, oldest first and no more than needed; unread ones never do.
+    Stmt read(db_,
+              "SELECT r.seq, LENGTH(r.body) FROM records r JOIN mailboxes m ON m.account_id = r.recipient "
+              "WHERE r.recipient = ? AND r.seq <= m.acked_seq AND r.expires_at_ms > ? ORDER BY r.seq");
+    read.Text(1, recipient).Int(2, now);
+    if (!read.ok()) {
+      return DbError(db_, "put");
     }
+    int64_t freed_records = 0;
+    int64_t freed_bytes = 0;
+    int64_t cut = 0;
+    int rc = SQLITE_DONE;
+    while ((freed_records < over_records || freed_bytes < over_bytes || freed_bytes < over_node) &&
+           (rc = read.Step()) == SQLITE_ROW) {
+      cut = read.ColInt(0);
+      ++freed_records;
+      freed_bytes += read.ColInt(1);
+    }
+    if (rc != SQLITE_ROW && rc != SQLITE_DONE) {
+      return DbError(db_, "put");
+    }
+    if (freed_records < over_records) {
+      return PutResult{PutOutcome::FullRecords, 0, 0};
+    }
+    if (freed_bytes < over_bytes) {
+      return PutResult{PutOutcome::FullBytes, 0, 0};
+    }
+    if (freed_bytes < over_node) {
+      return PutResult{PutOutcome::FullNode, 0, 0};
+    }
+    Stmt drop(db_, "DELETE FROM records WHERE recipient = ? AND seq <= ? AND expires_at_ms > ?");
+    drop.Text(1, recipient).Int(2, cut).Int(3, now);
+    if (!drop.ok() || drop.Step() != SQLITE_DONE) {
+      return DbError(db_, "put");
+    }
+    made_room = freed_records;
   }
   int64_t seq = 0;
   {
@@ -325,7 +366,7 @@ Roe<MailboxStore::PutResult> MailboxStore::Put(const std::string& recipient, con
   if (auto r = tx.Commit(); !r) {
     return r.error();
   }
-  return PutResult{PutOutcome::Stored, static_cast<uint64_t>(seq)};
+  return PutResult{PutOutcome::Stored, static_cast<uint64_t>(seq), made_room};
 }
 
 Roe<MailboxStore::Page> MailboxStore::Poll(const std::string& recipient, const uint64_t after_seq,
@@ -401,6 +442,30 @@ Roe<MailboxStore::StreamPage> MailboxStore::Stream(const std::string& recipient,
   return page;
 }
 
+Roe<uint64_t> MailboxStore::Ack(const std::string& recipient, const uint64_t seq) {
+  std::lock_guard lock(mu_);
+  {
+    Stmt s(db_, "UPDATE mailboxes SET acked_seq = MAX(acked_seq, MIN(?, last_seq)) WHERE account_id = ?");
+    s.Int(1, static_cast<int64_t>(std::min<uint64_t>(seq, std::numeric_limits<int64_t>::max()))).Text(2, recipient);
+    if (!s.ok() || s.Step() != SQLITE_DONE) {
+      return DbError(db_, "ack");
+    }
+  }
+  Stmt s(db_, "SELECT acked_seq FROM mailboxes WHERE account_id = ?");
+  s.Text(1, recipient);
+  if (!s.ok()) {
+    return DbError(db_, "ack");
+  }
+  const int rc = s.Step();
+  if (rc == SQLITE_DONE) {
+    return uint64_t{0};
+  }
+  if (rc != SQLITE_ROW) {
+    return DbError(db_, "ack");
+  }
+  return static_cast<uint64_t>(s.ColInt(0));
+}
+
 Roe<int64_t> MailboxStore::ClearBefore(const std::string& recipient, const int64_t before_ms) {
   std::lock_guard lock(mu_);
   Stmt s(db_, "DELETE FROM records WHERE recipient = ? AND created_at_ms < ?");
@@ -413,7 +478,8 @@ Roe<int64_t> MailboxStore::ClearBefore(const std::string& recipient, const int64
 
 Roe<int64_t> MailboxStore::DeleteMailbox(const std::string& recipient) {
   std::lock_guard lock(mu_);
-  // The mailbox's seq stays, so a device's cursor stays meaningful if the account comes back.
+  // The mailbox's seq and read mark stay, so a device's cursor stays meaningful if the account comes back; what
+  // arrives later is past the mark, so unread.
   Stmt s(db_, "DELETE FROM records WHERE recipient = ?");
   s.Text(1, recipient);
   if (!s.ok() || s.Step() != SQLITE_DONE) {

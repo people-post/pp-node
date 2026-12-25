@@ -106,9 +106,9 @@ The settings of a node's optional services, one section each (`node.<service>`; 
 | `node.relay.grace_days` | 30 | 0–365 | The grace after an account stops (its registration ends, or the owner revokes its invite without deleting): it can still take out what the relay keeps for it. Also the shortest end notice the owner may give (`end-set`). Reported to anyone as `limits.grace_s` in `offers` |
 | `node.mailbox.enabled` | `true` | | The mailbox, a service the relay serves; it runs only while `node.relay.enabled` is on |
 | `node.mailbox.retention_days` | 7 | 1–30 | How long a record waits at most; a sender's `ttl_s`, or an urgent record (2 min), sooner |
-| `node.mailbox.max_records` | 1000 | 1–1,000,000 | Records waiting per account; past it the mailbox takes nothing new for that account (`busy`) |
+| `node.mailbox.max_records` | 1000 | 1–1,000,000 | Records waiting per account, read or not; past it the account's oldest read records make room, and when they cannot the mailbox takes nothing new for that account (`busy`) |
 | `node.mailbox.max_bytes` | 16 MiB | 256 KiB–64 GiB | Bytes waiting per account (the sealed records), the same way |
-| `node.mailbox.max_total_bytes` | 1 GiB | 1 MiB–1 TiB | Bytes waiting in every mailbox together: the node's budget; past it the mailbox takes nothing new (`busy`) |
+| `node.mailbox.max_total_bytes` | 1 GiB | 1 MiB–1 TiB | Bytes waiting in every mailbox together: the node's budget; past it the recipient's oldest read records make room, and when they cannot the mailbox takes nothing new (`busy`) |
 | `node.store.enabled` | `true` | | The store, a service the relay serves (projects/store): friends' apps keep files here, opaque to the node; it runs only while `node.relay.enabled` is on |
 | `node.store.quota_bytes` | 256 MiB | 1 MiB–1 PiB | All of one account's holds, pending ones included; each holder is charged a blob's full length |
 | `node.store.owner_quota_bytes` | 0 | 0–1 PiB | The owner's quota; 0: the node's budget |
