@@ -90,7 +90,7 @@ builds their images and runs the image smoke, and configures every supported mod
 | A node service (relay, mailbox, store, ledger) | `include/node/<service>/`, `src/<service>/`, `docs/services/`, [`cmake/PpNodeServices.cmake`](cmake/PpNodeServices.cmake) |
 | What a node hosts for the mesh | `include/node/hosting/`, `src/hosting/`, [docs/services/hosting.md](docs/services/hosting.md) |
 | The binaries' start, config, status HTTP | `src/app/node/`, [docs/CONFIGURATION.md](docs/CONFIGURATION.md) |
-| Moving a pin | [`cmake/PpPins.cmake`](cmake/PpPins.cmake); a library release is tagged `lib-v*` after the green merge |
+| Moving a pin | [`cmake/PpPins.cmake`](cmake/PpPins.cmake); whether it gets a library tag, and proofs: [`docs/RELEASE.md` § Library tags](docs/RELEASE.md#library-tags) |
 | Packaging, images, the unit | `packaging/pp-node/`, `scripts/platform/`, [docs/RELEASE.md](docs/RELEASE.md) |
 | A lab scenario | `tools/lab/`, [docs/TESTING.md](docs/TESTING.md) |
 | A release | [docs/RELEASE.md](docs/RELEASE.md) |

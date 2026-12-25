@@ -25,11 +25,10 @@ pp-node has two version lines on one `main` (decided 2026-12-03, Hongwei; as pp-
 
 - **The library**: the public headers of what a node hosts and of the services (`include/node/`), the targets
   `pp::node_hosting` (from `lib-v1.6.0`) and `pp::node_<service>`, and the `pp::node` namespace that an app links (and
-  will run when a user helps others). A library release bumps the version in the feature PR (its last commit) — for a
-  pins-only change the pins PR is the release — not in a PR of its own. Once every check of that PR passed, tag its
-  merge commit on `main` (annotated): `git tag -a lib-vX.Y.Z <merge commit> -m "pp-node library X.Y.Z" && git push
-  origin lib-vX.Y.Z`. Semver on that API; nothing runs, nothing is published. It starts at `lib-v1.0.0`, the
-  `include/node/` layout.
+  will run when a user helps others). No file holds the library's version: a library release is the pull request that
+  changes it, and once every check of that pull request passed, its merge commit on `main` is tagged (annotated):
+  `git tag -a lib-vX.Y.Z <merge commit> -m "pp-node library X.Y.Z" && git push origin lib-vX.Y.Z`. Semver on that
+  API; nothing runs, nothing is published. It starts at `lib-v1.0.0`, the `include/node/` layout.
 - **The product**: the `pp-node` and `pp-node-plus` binaries and image, released as above (`release/X.Y`, candidates,
   `vX.Y.Z`). The two numbers are independent; `release.yml` triggers on `v<digit>…` only, never on `lib-v*`.
 
@@ -40,6 +39,31 @@ pp-node or pp-ledger pin is a library tag (`TAG lib-vX.Y.Z`), never a candidate,
 pins. A product release (`vX.Y.Z`) is about the network and its operators; a consumer's own candidates test what it
 ships. When a release changes the library, its commit gets a `lib-v*` tag too. A ruleset keeps `lib-v*` tags from
 being moved or deleted. The `vX.Y.Z-dev.<n>` dev tags this replaces stay as history.
+
+**When the library is released** ([pp-specs DG012](https://github.com/people-post/pp-specs/blob/main/programs/dependency-graph/DECISIONS.md),
+decided 2026-12-25, Hongwei): for its own changes, not to move pins.
+
+- **A library tag goes on a change to the library's own code,** and at each release cut of an app that pins it: there
+  it is tagged on exactly the set the app ships, so a release branch's library tag carries that set in its own list.
+- **When the node itself needs something from below,** `main` moves its pins in a pull request of their own, with no
+  library tag. `main` may then be ahead of the last library tag.
+- **Between those, an app may pin a lower library ahead of this list, on a proof.**
+  [`proof.yml`](../.github/workflows/proof.yml) builds and tests the commit a library tag names, with each repository
+  of a set at its tag: on each system as this repository's own runs do (one text,
+  [`build-suite.yml`](../.github/workflows/build-suite.yml): warnings as errors, the tools where they build, the
+  sanitizers). A pin left out of the set stays at the tag's own. Every tag must name the commit given for it, checked
+  before the build and again on what the build fetched. The last job prints `proof green` or `proof red`, the run and
+  the pins every job used; the app commits that to its record.
+
+  ```sh
+  gh workflow run proof.yml -R people-post/pp-node -f library_tag=lib-vX.Y.Z -f library_commit=<full commit> \
+    -f set='pp-cpp-core=vA.B.C@<full commit> pp-cpp-mesh=vD.E.F@<full commit>'
+  ```
+
+- **A lower tag that fails a proof is a release of this library,** whatever its number says: its build (warnings
+  included) or a test breaks here, the fix lands here and is tagged. A failed proof comes to this repository's owner.
+- **Until the app's record and check are in place too,** pins move as before: a pins pull request here, tagged as a
+  library release.
 
 ## Release candidate → release
 

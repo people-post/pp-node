@@ -1,0 +1,335 @@
+name: build-suite
+
+# pp-node's build and suite on each system, and the sanitizers: the one text both callers run, so a proof builds and
+# tests a library tag exactly as this repository's own runs do. Called by build.yml (every push and pull request) and
+# proof.yml (a library tag on a set of lower tags, pp-specs DG012).
+on:
+  workflow_call:
+    inputs:
+      os:
+        description: "The systems to build on, as a JSON list (build.yml's changes job plans it)"
+        required: true
+        type: string
+      ref:
+        description: "The commit to build (empty: the event's own)"
+        required: false
+        type: string
+        default: ''
+      cmake_args:
+        description: 'More configure arguments: -D<REPO>_GIT_TAG=<tag> overrides only (proof.yml checks them)'
+        required: false
+        type: string
+        default: ''
+      report_pins:
+        description: 'Write down the pins each configure used, as an artifact (proof.yml)'
+        required: false
+        type: boolean
+        default: false
+      expect_pins:
+        description: 'With report_pins: lines of "<repo> <tag> <commit>" every configure must have used, else the job stops'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  # pp-node and every capability it builds (pp-cpp-core's at the pin, relay, mailbox, store and ledger here), headless,
+  # every test. On Windows the capabilities and their tests only (PP_NODE_BUILD_APPS=OFF): pp-node ships on Linux and macOS,
+  # but the app that pins this library builds them on Windows too, and links them for a desktop that helps others.
+  build:
+    name: build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.os) }}
+    # macOS runs on our Mac (the org's LocalMac runners: CI_MAC_BUILD_LABELS; hosted macos-15 when unset), except a
+    # fork PR's: its code would run on that Mac as its user.
+    runs-on: ${{ matrix.os != 'macos' && matrix.os || ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.CI_MAC_BUILD_LABELS || '"macos-15"') || 'macos-15') }}
+    # A cold cache on Windows builds everything with MSVC, BoringSSL and the ledger included.
+    timeout-minutes: ${{ matrix.os == 'windows-2022' && 90 || 60 }}
+    env:
+      CCACHE_COMPRESSLEVEL: 5
+      CCACHE_MAXSIZE: 2G
+      CCACHE_BASEDIR: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+
+      - name: Install deps (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build ccache pkg-config python3
+
+      # Our Mac has them already; brew would only try to upgrade them there.
+      - name: Install deps (macOS)
+        if: runner.os == 'macOS'
+        run: command -v ninja >/dev/null && command -v ccache >/dev/null || brew install ninja ccache
+
+      # BoringSSL's x86 assembly (pp-cpp-crypto) is NASM on Windows. The Chocolatey feed drops requests now and then,
+      # so the official build from nasm.us is the fallback, and the step fails here with the real reason.
+      - name: Install NASM (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $nasmDir = "C:\Program Files\NASM"
+          choco install nasm --no-progress -y
+          if (-not (Test-Path "$nasmDir\nasm.exe")) {
+            Write-Host "Chocolatey did not install nasm; downloading from nasm.us"
+            $ver = "2.16.03"
+            $zip = "$env:RUNNER_TEMP\nasm.zip"
+            Invoke-WebRequest -Uri "https://www.nasm.us/pub/nasm/releasebuilds/$ver/win64/nasm-$ver-win64.zip" -OutFile $zip
+            Expand-Archive -Path $zip -DestinationPath "$env:RUNNER_TEMP\nasm" -Force
+            New-Item -ItemType Directory -Force -Path $nasmDir | Out-Null
+            Copy-Item "$env:RUNNER_TEMP\nasm\nasm-$ver\*" $nasmDir -Recurse -Force
+          }
+          if (-not (Test-Path "$nasmDir\nasm.exe")) { throw "nasm is not installed (Chocolatey and nasm.us both failed)" }
+          echo $nasmDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      # ccache on Windows: a pinned release kept in the Actions cache, so GitHub's release downloads are needed once
+      # per version, not per job. It only speeds the build up: without it the job builds anyway.
+      - name: Restore ccache tool (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/cache@v6
+        with:
+          path: ${{ github.workspace }}/.tools/ccache
+          key: windows-ccache-tool-4.14.2
+
+      - name: Install ccache (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $cver = "4.14.2"
+          $dir = "${{ github.workspace }}\.tools\ccache"
+          if (-not (Test-Path "$dir\ccache.exe")) {
+            try {
+              $czip = "$env:RUNNER_TEMP\ccache.zip"
+              Invoke-WebRequest -Uri "https://github.com/ccache/ccache/releases/download/v$cver/ccache-$cver-windows-x86_64.zip" -OutFile $czip
+              Expand-Archive -Path $czip -DestinationPath "$env:RUNNER_TEMP\ccache" -Force
+              New-Item -ItemType Directory -Force -Path $dir | Out-Null
+              Copy-Item "$env:RUNNER_TEMP\ccache\ccache-$cver-windows-x86_64\*" $dir -Recurse -Force
+            } catch {
+              Write-Warning "ccache $cver could not be downloaded ($_): building without a compiler cache"
+            }
+          }
+          if (Test-Path "$dir\ccache.exe") {
+            echo $dir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+
+      # The compiler cache: every job restores the newest one main saved for its system and runner image (ccache
+      # misses everything after a compiler change, so a new image starts its own, falling back to the newest of any).
+      # Only a push to main saves one, under a key of its own run: a key that hit exactly is never saved again, which
+      # left the cache as it was when the CMake files last changed, and a pull request's cache serves only that pull
+      # request. ccache itself tells a stale object from a fresh one.
+      # A self-hosted runner keeps its cache on its own disk between runs (shared by the repos it builds: CCACHE_BASEDIR
+      # makes the same pinned sources hit across them), and never uploads it.
+      - name: ccache directory and key
+        shell: bash
+        run: |
+          if [ "${{ runner.environment }}" = self-hosted ]; then
+            dir="$HOME/.cache/pp-ci-ccache"
+            echo "CCACHE_MAXSIZE=8G" >> "$GITHUB_ENV"
+          else
+            dir="${{ github.workspace }}/.cache/ccache"
+          fi
+          mkdir -p "$dir"
+          echo "CCACHE_DIR=$dir" >> "$GITHUB_ENV"
+          echo "PP_RUNNER_IMAGE=${ImageOS:-self-hosted}-${ImageVersion:-none}" >> "$GITHUB_ENV"
+      - name: Restore ccache
+        if: runner.environment == 'github-hosted'
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ${{ runner.os }}-node-ccache-v2-${{ env.PP_RUNNER_IMAGE }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-node-ccache-v2-${{ env.PP_RUNNER_IMAGE }}-
+            ${{ runner.os }}-node-ccache-v2-
+      - name: ccache stats (pre-build)
+        shell: bash
+        run: |
+          ccache --zero-stats || true
+          ccache --show-stats || true
+
+      - name: Configure
+        shell: bash
+        env:
+          EXTRA: ${{ inputs.cmake_args }}
+        # EXTRA unquoted on purpose: -D arguments proof.yml checked to hold no space or quote (empty from build.yml).
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPP_COMPILER_CACHE=ON ${{ matrix.os == 'windows-2022' && '-DPP_NODE_BUILD_APPS=OFF' || '' }} $EXTRA
+      # A proof (proof.yml) names the pins it asked for: what this configure used, each pin's tag and the commit its source
+      # is at, is written down and must hold every line asked for, before anything is built. A tag that names another
+      # commit, or a pin the overrides did not reach, stops the job here.
+      - name: Pins used
+        if: inputs.report_pins
+        shell: bash
+        env:
+          EXPECT: ${{ inputs.expect_pins }}
+        run: |
+          cache=build/CMakeCache.txt
+          failed=0
+          : > pins-used.txt
+          while IFS= read -r line; do
+            p=${line%%_GIT_REPOSITORY:*}
+            url=${line#*=}
+            repo=${url##*/}
+            repo=${repo%.git}
+            tag=$(grep -E "^${p}_GIT_TAG:" "$cache" | head -n 1 | cut -d= -f2-)
+            src="build/_deps/$(printf '%s' "$p" | tr 'A-Z' 'a-z')-src"
+            # Its own clone, or git would answer for the checkout around it.
+            if [ ! -e "$src/.git" ] || ! commit=$(git -C "$src" rev-parse HEAD); then
+              echo "::error::$repo is pinned ($tag) but this configure has no clone of it at $src"
+              failed=1
+              continue
+            fi
+            echo "$repo $tag $commit" >> pins-used.txt
+          done < <(grep -E '^PP_[A-Z0-9_]+_GIT_REPOSITORY:' "$cache")
+          sort -o pins-used.txt pins-used.txt
+          cat pins-used.txt
+          while read -r repo tag commit; do
+            [ -n "$repo" ] || continue
+            if ! grep -qxF "$repo $tag $commit" pins-used.txt; then
+              echo "::error::asked for $repo $tag $commit; this configure used: $(grep "^$repo " pins-used.txt || echo nothing)"
+              failed=1
+            fi
+          done <<< "$EXPECT"
+          exit "$failed"
+      - name: Upload the pins used
+        if: inputs.report_pins
+        uses: actions/upload-artifact@v7
+        with:
+          name: pins-used-build-${{ matrix.os }}
+          path: pins-used.txt
+      - name: Build
+        shell: bash
+        run: cmake --build build -j "$(cmake -P cmake/HostCores.cmake)"
+      - name: Test
+        shell: bash
+        run: |
+          if [ "${{ runner.environment }}" = self-hosted ]; then
+            # A home of its own: on our Mac the runner is the Mac's user, whose ~/Library a test must not reach.
+            export HOME="$RUNNER_TEMP/test-home"
+            mkdir -p "$HOME"
+          fi
+          ctest --test-dir build -j "$(cmake -P cmake/HostCores.cmake)" --output-on-failure --no-tests=error
+
+      - name: ccache stats
+        if: always()
+        shell: bash
+        run: ccache --show-stats || true
+      - name: Save ccache (main)
+        if: always() && runner.environment == 'github-hosted' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ${{ runner.os }}-node-ccache-v2-${{ env.PP_RUNNER_IMAGE }}-${{ github.run_id }}
+
+  # AddressSanitizer + LeakSanitizer + UBSan over this repository's own tests (pp-specs cpp-source-layout CS027: the fuzz
+  # targets run here as tests too). The libraries it pins are built instrumented with it, never their tests. Debug: the
+  # other jobs build Release, so assertions run here.
+  sanitize:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      CCACHE_COMPRESSLEVEL: 5
+      CCACHE_MAXSIZE: 2G
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Install deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build ccache pkg-config python3
+
+      - name: Runner image
+        run: echo "PP_RUNNER_IMAGE=${ImageOS:-none}-${ImageVersion:-none}" >> "$GITHUB_ENV"
+      # Its own cache: instrumented objects never hit the Release build's.
+      - name: Restore ccache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: Linux-node-sanitize-ccache-v1-${{ env.PP_RUNNER_IMAGE }}-${{ github.run_id }}
+          restore-keys: |
+            Linux-node-sanitize-ccache-v1-${{ env.PP_RUNNER_IMAGE }}-
+            Linux-node-sanitize-ccache-v1-
+
+      - name: Configure
+        env:
+          EXTRA: ${{ inputs.cmake_args }}
+        # EXTRA unquoted on purpose, as in the build job.
+        run: |
+          flags="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DPP_COMPILER_CACHE=ON \
+            -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined" \
+            -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=address,undefined" $EXTRA
+      # A proof (proof.yml) names the pins it asked for: what this configure used, each pin's tag and the commit its source
+      # is at, is written down and must hold every line asked for, before anything is built. A tag that names another
+      # commit, or a pin the overrides did not reach, stops the job here.
+      - name: Pins used
+        if: inputs.report_pins
+        shell: bash
+        env:
+          EXPECT: ${{ inputs.expect_pins }}
+        run: |
+          cache=build/CMakeCache.txt
+          failed=0
+          : > pins-used.txt
+          while IFS= read -r line; do
+            p=${line%%_GIT_REPOSITORY:*}
+            url=${line#*=}
+            repo=${url##*/}
+            repo=${repo%.git}
+            tag=$(grep -E "^${p}_GIT_TAG:" "$cache" | head -n 1 | cut -d= -f2-)
+            src="build/_deps/$(printf '%s' "$p" | tr 'A-Z' 'a-z')-src"
+            # Its own clone, or git would answer for the checkout around it.
+            if [ ! -e "$src/.git" ] || ! commit=$(git -C "$src" rev-parse HEAD); then
+              echo "::error::$repo is pinned ($tag) but this configure has no clone of it at $src"
+              failed=1
+              continue
+            fi
+            echo "$repo $tag $commit" >> pins-used.txt
+          done < <(grep -E '^PP_[A-Z0-9_]+_GIT_REPOSITORY:' "$cache")
+          sort -o pins-used.txt pins-used.txt
+          cat pins-used.txt
+          while read -r repo tag commit; do
+            [ -n "$repo" ] || continue
+            if ! grep -qxF "$repo $tag $commit" pins-used.txt; then
+              echo "::error::asked for $repo $tag $commit; this configure used: $(grep "^$repo " pins-used.txt || echo nothing)"
+              failed=1
+            fi
+          done <<< "$EXPECT"
+          exit "$failed"
+      - name: Upload the pins used
+        if: inputs.report_pins
+        uses: actions/upload-artifact@v7
+        with:
+          name: pins-used-sanitize
+          path: pins-used.txt
+      - name: Build
+        run: cmake --build build -j "$(cmake -P cmake/HostCores.cmake)"
+      - name: Test
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+          UBSAN_OPTIONS: print_stacktrace=1
+        run: ctest --test-dir build -j "$(cmake -P cmake/HostCores.cmake)" --output-on-failure --no-tests=error
+
+      - name: ccache stats
+        if: always()
+        run: ccache --show-stats || true
+      - name: Save ccache (main)
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: Linux-node-sanitize-ccache-v1-${{ env.PP_RUNNER_IMAGE }}-${{ github.run_id }}
+

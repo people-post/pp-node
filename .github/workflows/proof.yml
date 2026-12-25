@@ -1,0 +1,115 @@
+name: proof
+
+# A proof of a library tag on a set of lower tags (pp-specs DG012 2; docs/RELEASE.md § Library tags): pp-node's build
+# and suite as its own runs do them (build-suite.yml: each system, warnings as errors, its tools where it builds them,
+# and the sanitizers), of the commit the library tag names, with each repository of the set at its tag. Every tag must
+# name the commit given for it, before the build and again on what the build fetched. The last job prints the result,
+# the run and the pins every job used, for the app's record.
+#
+#   gh workflow run proof.yml -f library_tag=lib-v5.2.0 -f library_commit=<40 hex> \
+#     -f set='pp-cpp-core=v9.0.0@<40 hex> pp-cpp-mesh=v16.3.1@<40 hex>'
+on:
+  workflow_dispatch:
+    inputs:
+      library_tag:
+        description: 'The library tag to prove (lib-vX.Y.Z)'
+        required: true
+        type: string
+      library_commit:
+        description: 'The full commit that tag names'
+        required: true
+        type: string
+      set:
+        description: 'The set: <repo>=<tag>@<full commit>, split by spaces or commas; a pin left out stays at the tag''s own'
+        required: false
+        type: string
+        default: ''
+
+run-name: proof ${{ inputs.library_tag }}
+
+permissions:
+  contents: read
+
+env:
+  PROOF_OS: '["ubuntu-24.04","windows-2022","macos"]'
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      os: ${{ steps.os.outputs.os }}
+      cmake_args: ${{ steps.plan.outputs.cmake_args }}
+      expect_pins: ${{ steps.plan.outputs.expect_pins }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Systems
+        id: os
+        run: echo "os=$PROOF_OS" >> "$GITHUB_OUTPUT"
+      - name: Check the tags and plan the overrides
+        id: plan
+        env:
+          LIBRARY_TAG: ${{ inputs.library_tag }}
+          LIBRARY_COMMIT: ${{ inputs.library_commit }}
+          SET: ${{ inputs.set }}
+        run: ./scripts/dev/proof_plan.sh
+
+  suite:
+    needs: plan
+    uses: ./.github/workflows/build-suite.yml
+    with:
+      os: ${{ needs.plan.outputs.os }}
+      ref: ${{ inputs.library_commit }}
+      cmake_args: ${{ needs.plan.outputs.cmake_args }}
+      report_pins: true
+      # The library's own commit is the checkout's ref; these are the lower pins asked for.
+      expect_pins: ${{ needs.plan.outputs.expect_pins }}
+
+  # Green only when every job passed and every one used the same pins: one set, proved on every system.
+  result:
+    needs: [plan, suite]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: pins-used-*
+          path: pins
+      - name: Result
+        env:
+          LIBRARY_TAG: ${{ inputs.library_tag }}
+          LIBRARY_COMMIT: ${{ inputs.library_commit }}
+          PLAN: ${{ needs.plan.result }}
+          SUITE: ${{ needs.suite.result }}
+        run: |
+          shopt -s nullglob
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          legs=$(( $(jq length <<< "$PROOF_OS") + 1 ))  # each system, and the sanitizers
+          files=(pins/*/pins-used.txt)
+          result=green
+          why=""
+          if [ "$PLAN" != success ] || [ "$SUITE" != success ]; then
+            result=red
+            why="plan: $PLAN, suite: $SUITE"
+          elif [ "${#files[@]}" -ne "$legs" ]; then
+            result=red
+            why="${#files[@]} of $legs jobs reported their pins"
+          else
+            for f in "${files[@]}"; do
+              if ! cmp -s "${files[0]}" "$f"; then
+                result=red
+                why="the jobs used different pins"
+                diff -u "${files[0]}" "$f" || true
+              fi
+            done
+          fi
+          line="proof $result: pp-node $LIBRARY_TAG $LIBRARY_COMMIT, run $run${why:+ ($why)}"
+          echo "$line"
+          [ "${#files[@]}" -eq 0 ] || cat "${files[0]}"
+          {
+            echo "$line"
+            echo
+            echo '```'
+            [ "${#files[@]}" -eq 0 ] || cat "${files[0]}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          [ "$result" = green ]
