@@ -10,6 +10,7 @@
 #include "amp/link/AmpStack.h"
 #include "crypto/MlDsa.h"
 #include "crypto/PeerId.h"
+#include "crypto/Secret.h"
 
 #include <gtest/gtest.h>
 #include <sodium.h>
@@ -48,15 +49,17 @@ std::unique_ptr<pp::amp::AmpStack> MakeStack(const std::shared_ptr<pp::adp::Memo
   if (!keys) {
     return nullptr;
   }
-  pp::amp::MshIdentity identity;
-  identity.ml_dsa_secret_key = std::move(keys->secret_key);
-  identity.ml_dsa_public_key = std::move(keys->public_key);
-  auto peer_id = crypto::PeerIdFromMlDsaPublicKey(identity.ml_dsa_public_key);
+  auto identity =
+      pp::amp::MshIdentity::FromSecretKey(crypto::SecretBytes::Take(std::move(keys->secret_key)), keys->public_key);
+  if (!identity) {
+    return nullptr;
+  }
+  auto peer_id = crypto::PeerIdFromMlDsaPublicKey(identity->ml_dsa_public_key);
   if (!peer_id) {
     return nullptr;
   }
   pp::amp::AmpStack::Config config;
-  config.identity = std::move(identity);
+  config.identity = std::move(*identity);
   config.local_peer_id = *peer_id;
   config.link_config = mesh::test::AmpMeshTestLinkConfig();
   auto io = std::make_shared<pp::adp::MemoryDatagramIo>(hub, address);

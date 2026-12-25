@@ -5,6 +5,7 @@
 #include "amp/link/PeerId.h"
 #include "core/crypto/MlDsa.h"
 #include "crypto/PeerId.h"
+#include "crypto/Secret.h"
 
 #include <utility>
 
@@ -47,12 +48,15 @@ pp::Roe<std::unique_ptr<AmpPeer>> MakeAmpPeer(const pp::adp::IpEndpoint& bind_ep
   peer->peer_id = *peer_id;
   peer->identity_public_key = keys->public_key;
 
-  pp::amp::MshIdentity identity;
-  identity.ml_dsa_secret_key = std::move(keys->secret_key);
-  identity.ml_dsa_public_key = std::move(keys->public_key);
+  // amp signs through one signer holding the key once, wiped when the stack lets it go (pp-cpp-amp v9.16.0).
+  auto identity = pp::amp::MshIdentity::FromSecretKey(pp::crypto::SecretBytes::Take(std::move(keys->secret_key)),
+                                                      std::move(keys->public_key));
+  if (!identity) {
+    return identity.error();
+  }
 
   pp::amp::AmpStack::Config cfg;
-  cfg.identity = std::move(identity);
+  cfg.identity = std::move(*identity);
   cfg.local_peer_id = peer->peer_id;
   cfg.link_config = MakeClientLinkConfig();
 

@@ -33,7 +33,7 @@ void ApplyNodeHosting(mesh::MeshHostConfig& cfg, const MeshConfig& mesh, bool no
   cfg.media_relay_video.strict = mesh.media_relay_video.strict;
 }
 
-void ConfigureNodeAmpDht(mesh::MeshHost& mesh, IdentityStore& identity, const MeshConfig& config, bool node_role,
+void ConfigureNodeAmpDht(mesh::MeshHost& mesh, IdentityStore& /*identity*/, const MeshConfig& config, bool node_role,
                          std::optional<std::vector<std::string>> query_peer_keys,
                          std::function<bool(const std::string& peer_id)> reach_held_down) {
   const std::string local_peer_id = mesh.LocalPeerId();
@@ -44,12 +44,8 @@ void ConfigureNodeAmpDht(mesh::MeshHost& mesh, IdentityStore& identity, const Me
 
   mesh::AmpDhtProtocolConfig cfg;
   cfg.local_peer_id = local_peer_id; // its records' addresses: none given, the mesh's (AdvertisedAddresses)
-  if (auto priv = identity.GetDeviceMlDsaPrivateKey()) {
-    cfg.device_signing_secret = *priv;
-  }
-  if (auto pub = identity.GetDeviceMlDsaPublicKey()) {
-    cfg.device_signing_public = *pub;
-  }
+  // The self record is signed by the host's device signer, with the host's public key (pp-cpp-mesh v16.1.0): no key
+  // is given here.
   cfg.tunables = config.dht;
   cfg.query_peer_keys = std::move(query_peer_keys); // unset: the mesh derives them and keeps them current
   cfg.participate = participate;

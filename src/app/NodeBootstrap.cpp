@@ -33,6 +33,8 @@
 #include <utility>
 #include "node/Names.h"
 #include "node/hosting/NodeMeshServices.h"
+#include "mesh/host/MeshIdentityConfig.h"
+#include "crypto/Secret.h"
 
 namespace pp::node {
 using namespace ::pp::core;
@@ -297,11 +299,23 @@ Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options) {
   AppRuntime::Initialize(runtime);
 
   mesh::MeshHostConfig mesh_cfg;
-  if (auto priv = identity->GetDeviceMlDsaPrivateKey()) {
-    mesh_cfg.host.device_ml_dsa_private_key = *priv;
-  }
-  if (auto pub = identity->GetDeviceMlDsaPublicKey()) {
-    mesh_cfg.host.device_ml_dsa_public_key = *pub;
+  // The host signs for the device through one signer holding the private key once, wiped when the host lets it go
+  // (pp-cpp-mesh v16.1.0): no config the mesh keeps holds the key's bytes. Keys that are not usable fail the start of
+  // a mesh that is on, as before; a mesh that is off reads no key.
+  if (config->mesh.mesh_enabled) {
+    auto priv = identity->GetDeviceMlDsaPrivateKey();
+    auto pub = identity->GetDeviceMlDsaPublicKey();
+    if (priv && pub) {
+      auto signing = mesh::MeshIdentityConfig::FromSecretKey(crypto::SecretBytes::Take(std::move(*priv)), *pub);
+      if (!signing) {
+        log.error << "mesh start failed: the device keys are not usable: " << signing.error().message;
+        AppRuntime::Shutdown();
+        return signing.error();
+      }
+      mesh_cfg.host = std::move(*signing);
+    } else if (priv) {
+      crypto::WipeWhole(*priv);
+    }
   }
   // Org seed: circuit / media_relay / DHT hosted per capability, directory always.
   ApplyNodeHosting(mesh_cfg, config->mesh, ResolveMeshRole(config->mesh) == MeshRole::Node);
@@ -314,7 +328,7 @@ Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options) {
   mesh_cfg.start_reachability_probe = true;
   mesh_cfg.router_mapping = true;
   mesh_cfg.mesh_enabled =
-      config->mesh.mesh_enabled && mesh_cfg.host.device_ml_dsa_private_key && mesh_cfg.host.device_ml_dsa_public_key;
+      config->mesh.mesh_enabled && mesh_cfg.host.device_signer && mesh_cfg.host.device_ml_dsa_public_key;
   mesh_cfg.amp_udp_port = config->mesh.amp_udp_port <= 0 ? 0 : static_cast<uint16_t>(config->mesh.amp_udp_port);
   mesh_cfg.bootstrap_peers = config->mesh.bootstrap_peers;
   mesh_cfg.advertise_multiaddrs = config->mesh.advertise_multiaddrs;
