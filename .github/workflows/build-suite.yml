@@ -172,15 +172,25 @@ jobs:
           EXPECT: ${{ inputs.expect_pins }}
         run: |
           cache=build/CMakeCache.txt
-          grep -E '^PP_[A-Z0-9_]+_GIT_REPOSITORY:' "$cache" | while IFS= read -r line; do
+          failed=0
+          : > pins-used.txt
+          while IFS= read -r line; do
             p=${line%%_GIT_REPOSITORY:*}
             url=${line#*=}
             repo=${url##*/}
+            repo=${repo%.git}
             tag=$(grep -E "^${p}_GIT_TAG:" "$cache" | head -n 1 | cut -d= -f2-)
-            echo "${repo%.git} $tag $(git -C "build/_deps/$(printf '%s' "$p" | tr 'A-Z' 'a-z')-src" rev-parse HEAD)"
-          done | sort > pins-used.txt
+            src="build/_deps/$(printf '%s' "$p" | tr 'A-Z' 'a-z')-src"
+            # Its own clone, or git would answer for the checkout around it.
+            if [ ! -e "$src/.git" ] || ! commit=$(git -C "$src" rev-parse HEAD); then
+              echo "::error::$repo is pinned ($tag) but this configure has no clone of it at $src"
+              failed=1
+              continue
+            fi
+            echo "$repo $tag $commit" >> pins-used.txt
+          done < <(grep -E '^PP_[A-Z0-9_]+_GIT_REPOSITORY:' "$cache")
+          sort -o pins-used.txt pins-used.txt
           cat pins-used.txt
-          failed=0
           while read -r repo tag commit; do
             [ -n "$repo" ] || continue
             if ! grep -qxF "$repo $tag $commit" pins-used.txt; then
@@ -272,15 +282,25 @@ jobs:
           EXPECT: ${{ inputs.expect_pins }}
         run: |
           cache=build/CMakeCache.txt
-          grep -E '^PP_[A-Z0-9_]+_GIT_REPOSITORY:' "$cache" | while IFS= read -r line; do
+          failed=0
+          : > pins-used.txt
+          while IFS= read -r line; do
             p=${line%%_GIT_REPOSITORY:*}
             url=${line#*=}
             repo=${url##*/}
+            repo=${repo%.git}
             tag=$(grep -E "^${p}_GIT_TAG:" "$cache" | head -n 1 | cut -d= -f2-)
-            echo "${repo%.git} $tag $(git -C "build/_deps/$(printf '%s' "$p" | tr 'A-Z' 'a-z')-src" rev-parse HEAD)"
-          done | sort > pins-used.txt
+            src="build/_deps/$(printf '%s' "$p" | tr 'A-Z' 'a-z')-src"
+            # Its own clone, or git would answer for the checkout around it.
+            if [ ! -e "$src/.git" ] || ! commit=$(git -C "$src" rev-parse HEAD); then
+              echo "::error::$repo is pinned ($tag) but this configure has no clone of it at $src"
+              failed=1
+              continue
+            fi
+            echo "$repo $tag $commit" >> pins-used.txt
+          done < <(grep -E '^PP_[A-Z0-9_]+_GIT_REPOSITORY:' "$cache")
+          sort -o pins-used.txt pins-used.txt
           cat pins-used.txt
-          failed=0
           while read -r repo tag commit; do
             [ -n "$repo" ] || continue
             if ! grep -qxF "$repo $tag $commit" pins-used.txt; then
