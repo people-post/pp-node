@@ -221,6 +221,23 @@ TEST_F(MailboxCallsTest, AFullMailboxIsBusyAndAGrantThatDoesNotHoldRefuses) {
   EXPECT_EQ(Call("send", body).code, "invalid_grant") << "Carol's grant on Bob's send";
 }
 
+// pp-specs NODE_RELAY_RECORDS § Offer: an ack deletes nothing, and the records it marks read make room when full.
+TEST_F(MailboxCallsTest, AFullMailboxMakesRoomFromWhatWasAcked) {
+  for (uint64_t i = 1; i <= 5; ++i) {
+    ASSERT_EQ(SendAsContact(bob_, alice_, i).status, 200);
+  }
+  EXPECT_EQ(SendAsContact(bob_, alice_, 6).code, "busy") << "nothing read";
+  Object ack;
+  ack.set("requester_account_id", alice_.id);
+  ack.set("cursor", mailbox::EncodeCursor(1));
+  Envelope(ack, alice_.Sign(BuildMailboxAckSignBytes(kAudience, alice_.id, mailbox::EncodeCursor(1), now_)));
+  ASSERT_EQ(Call("ack_inbox", ack).status, 200);
+  EXPECT_EQ(Messages(Poll(alice_)), 5u) << "the ack deletes nothing";
+  EXPECT_EQ(SendAsContact(bob_, alice_, 6).status, 200) << "the read record made room";
+  EXPECT_EQ(Messages(Poll(alice_)), 5u);
+  EXPECT_EQ(SendAsContact(bob_, alice_, 7).code, "busy") << "unread records alone fill it";
+}
+
 TEST_F(MailboxCallsTest, ClearDeletesBeforeItsTimeAndAckIsSoft) {
   ASSERT_EQ(SendAsContact(bob_, alice_, 1).status, 200);
   now_ += 1000;

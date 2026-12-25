@@ -28,9 +28,10 @@ inline constexpr size_t kUnverifiedSendsPerPeerPerMinute = 120;
 
 /**
  * The mailbox's calls (pp-specs contracts/relay/PROTOCOL.md, AMP.md; projects/node-relay NR3), answering as the HTTPS
- * relay's messenger does: `send`, `poll_inbox`, `ack_inbox` (soft: siblings share one mailbox), `clear_inbox`,
- * `stream_history`, and the held `watch`, told `{op: "mail"}` when mail arrives. Callers are checked with the relay's
- * registrations; a recipient must take mail (registered, not collect-only). Thread-safe: its calls run on workers.
+ * relay's messenger does: `send`, `poll_inbox`, `ack_inbox` (it deletes nothing, as siblings share one mailbox; it
+ * marks records read, and read ones make room when the mailbox is full), `clear_inbox`, `stream_history`, and the held
+ * `watch`, told `{op: "mail"}` when mail arrives. Callers are checked with the relay's registrations; a recipient
+ * must take mail (registered, not collect-only). Thread-safe: its calls run on workers.
  */
 class MailboxCalls {
 public:

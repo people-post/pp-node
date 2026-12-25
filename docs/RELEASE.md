@@ -65,8 +65,8 @@ decided 2026-12-25, Hongwei): for its own changes, not to move pins.
 
 - **A lower tag that fails a proof is a release of this library,** whatever its number says: its build (warnings
   included) or a test breaks here, the fix lands here and is tagged. A failed proof comes to this repository's owner.
-- **Until the app's record and check are in place too,** pins move as before: a pins pull request here, tagged as a
-  library release.
+- **In force since 2026-12-25,** when the app's record and check of these proofs came in. Before that, every pin
+  moved by a pins pull request here, tagged as a library release.
 
 ## Release candidate → release
 
@@ -198,8 +198,7 @@ Deploy overlays: [CONFIGURATION.md](CONFIGURATION.md#pp-node-deploy-overlays). L
   tip, or every `T_CONFIG` along the chain names the genesis id. Name the mixed pairs pp-ledger has passed (its
   table had 4.5 with 7.7 when this pin moved; 7.8.0's run was pending): a network mixing builds stays within them.
 - **A release with the ledger role pins a pp-ledger tag its "Pairs passed" lists** (pp-ledger's docs/ops/RELEASE.md §
-  Networks and formats). main pins lib-v7.9.0 for its test chain; until 4.5 with 7.9.0 is listed there, a release
-  with the ledger role stays on lib-v7.8.0.
+  Networks and formats). main pins lib-v7.11.0, and 4.5 with 7.11.0 is listed there (2026-12-25).
 - **Relay payments keep a file per ledger network** in the relay folder's `ledger-certificates/`
   (`<network id in hex>.kept`): the highest beacon certificate and the lowest tip of its generation, checked again
   after a start. It never goes down while the certificate in it isn't taken yet, so one claiming a far generation

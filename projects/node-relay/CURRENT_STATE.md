@@ -26,7 +26,8 @@ Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR00
     [CONFIGURATION § pp-node services](../../docs/CONFIGURATION.md#pp-node-services-node)). `pp-node-plus` is
     `ledger;relay;mailbox`; the mailbox needs the relay role.
   - The mailbox's store (`MailboxStore`, `<profile dir>/mailbox/mailbox.db`): put with dedup by (sender, stream, index key), poll by
-    cursor, stream history, clear, delete a mailbox, expiry, usage; full means `busy`, never dropping the oldest.
+    cursor, stream history, clear, delete a mailbox, expiry, usage; full means `busy`, never dropping unread mail
+    (*since 2026-12-25, read records make room first: see the mailbox entry below*).
     Metadata is plain in a 0700 folder (Hongwei 2026-11-27).
   - NR001's data-folder rules 2 and 4: the store refuses a newer schema untouched and expires on open; an explicit ask
     for a service the build lacks fails the start (`node.<service>.enabled`, `PP_NODE_<SERVICE>_ENABLED`).
@@ -77,6 +78,13 @@ Design written ([DESIGN.md](DESIGN.md)); NR001–NR011 accepted by Hongwei (NR00
   `{op: "ping"}` every 30 s). The endpoint holds a held call's channel open (no read timeout; a channel with no request
   in 8 s is closed; at most 8 held per peer and 16384 in all, `rate_limited` past them); the mailbox closes its
   watches when it stops. The owner's `invite-revoke` with `delete_mail` deletes the invitee's mail.
+
+- **NR3, a full mailbox makes room** (2026-12-25, pp-specs `contracts/relay/NODE_RELAY_RECORDS.md` § Offer, accepted
+  by Hongwei): `ack_inbox` still deletes nothing (every device polls the same mailbox) but marks the account's records
+  up to its cursor read; the mark only rises and never passes the mailbox's last seq. A `send` that would pass
+  `max_records`, `max_bytes` or the node's budget first removes the recipient's oldest read records, only as many as
+  it needs, and answers `busy` only when they cannot make the room (nothing removed then). The store is schema 2 (the
+  read mark); a schema 1 file opens with nothing read.
 
 - **NR3, upkeep** (2026-12-01): the node's mailbox budget (`node.mailbox.max_total_bytes`, 1 GiB; past it `busy`),
   the HTTPS relay's send limits (120 a minute per sender; 120 a minute from one Amp peer for senders not registered

@@ -334,8 +334,13 @@ struct MailboxCalls::State : std::enable_shared_from_this<MailboxCalls::State> {
     if (!check.ok()) {
       return check.refusal;
     }
+    // Siblings share one mailbox, so it deletes nothing: it marks the account's records up to the cursor read, and
+    // only those make room when the mailbox is full. A cursor it cannot read marks nothing.
+    if (auto marked = deps.store->Ack(check.call->account_id, DecodeCursor(Text(body, "cursor"))); !marked) {
+      return relay::RelayError(500, marked.error().message);
+    }
     relay::RelayAnswer answer;
-    answer.body.set("deleted", int64_t{0}); // soft: siblings share one mailbox
+    answer.body.set("deleted", int64_t{0});
     return answer;
   }
 
