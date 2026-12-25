@@ -224,3 +224,58 @@ TEST(NodeMeshServicesTest, TheOrgSeedsRowIsWhatItSaysWithTheMeshsAddresses) {
   }
   std::filesystem::remove_all(dir);
 }
+
+// The directory's query peers (pp-cpp-mesh v16): unset is the mesh's own, kept current; set is exactly that list, and
+// an empty one asks nobody. A braced `{}` argument, as an app passes for "the mesh's own", is unset: it must not turn
+// into "ask nobody" now that an empty list means that.
+TEST(NodeMeshServicesTest, AnUnsetQueryListIsTheMeshsOwnAndAnEmptyOneAsksNobody) {
+  auto harness = mesh::test::AmpMeshHarness::Create();
+  ASSERT_TRUE(static_cast<bool>(harness));
+  auto& h = **harness;
+  MetricsRegistry metrics;
+  mesh::MeshHost a{mesh::MeshExecutors{}, metrics};
+  mesh::MeshHost b{mesh::MeshExecutors{}, metrics};
+  ASSERT_TRUE(static_cast<bool>(mesh::test::AttachAmpStack(a, std::move(h.stack_a), h.ma_a)));
+  ASSERT_TRUE(static_cast<bool>(mesh::test::AttachAmpStack(b, std::move(h.stack_b), h.ma_b)));
+
+  // B serves the directory: its own row only.
+  ConfigureNodeAmpDirectory(b, /*node_role=*/true, std::nullopt);
+  mesh::MeshOwnRow own;
+  own.account_id = "account:node-b";
+  b.SetOwnDirectoryRow(own);
+
+  // The mesh's own query peers for A: B, as a host's first one.
+  ASSERT_TRUE(a.RegisterEndpoint(h.peer_id_b, h.ma_b).isOk());
+  const mesh::MeshRegistration provider = a.AddQueryPeers({h.peer_id_b}, mesh::MeshQueryPeerRank::BeforeDerived);
+  ASSERT_EQ(a.DirectoryQueryPeerKeys(), std::vector<std::string>{h.peer_id_b});
+
+  const auto list = [&]() -> std::optional<mesh::MeshHost::DirectoryNodesRoe> {
+    auto listed = std::make_shared<std::optional<mesh::MeshHost::DirectoryNodesRoe>>();
+    a.ListDirectoryNodes([listed](mesh::MeshHost::DirectoryNodesRoe r) { *listed = std::move(r); });
+    for (int i = 0; i < 2000 && !listed->has_value(); ++i) {
+      a.Tick();
+      b.Tick();
+      h.clock->Advance(10);
+    }
+    return *listed;
+  };
+  const auto lists_b = [](const std::optional<mesh::MeshHost::DirectoryNodesRoe>& listed) {
+    return listed && *listed && (*listed)->size() == 1 && (*listed)->front().account_id == "account:node-b";
+  };
+
+  ConfigureNodeAmpDirectory(a, /*node_role=*/false, {});
+  auto listed = list();
+  EXPECT_TRUE(lists_b(listed)) << "a braced {} is unset: the mesh's own, B";
+
+  ConfigureNodeAmpDirectory(a, /*node_role=*/false, std::vector<std::string>{});
+  listed = list();
+  ASSERT_TRUE(listed.has_value()) << "answered";
+  ASSERT_FALSE(*listed) << "an empty list asks nobody";
+  EXPECT_NE((*listed).error().message.find("no directory query peers"), std::string::npos) << (*listed).error().message;
+
+  ConfigureNodeAmpDirectory(a, /*node_role=*/false, std::vector<std::string>{h.peer_id_b});
+  EXPECT_TRUE(lists_b(list())) << "exactly the list given";
+
+  a.Stop();
+  b.Stop();
+}

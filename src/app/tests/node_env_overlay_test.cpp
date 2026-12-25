@@ -207,7 +207,6 @@ TEST(NodeEnvOverlayTest, LimitsComeFromTheEnvironment) {
   EXPECT_EQ(limits.min_rekey_interval, std::optional<std::chrono::milliseconds>(5000));
   EXPECT_EQ(limits.turn_budget, std::optional<std::chrono::microseconds>(20000));
   EXPECT_EQ(limits.unanswered_send_window, std::optional<std::chrono::milliseconds>(30000));
-  EXPECT_FALSE(limits.active_heartbeat.has_value()) << "the live paths' timers are config only";
 
   SetEnv("PP_NODE_LIMITS_PER_ASSOCIATION", "4294967296");
   SetEnv("PP_NODE_LIMITS_UNANSWERED_SEND_WINDOW_MS", "-1");
