@@ -52,8 +52,11 @@ decided 2026-12-25, Hongwei): for its own changes, not to move pins.
   of a set at its tag: on each system as this repository's own runs do (one text,
   [`build-suite.yml`](../.github/workflows/build-suite.yml): warnings as errors, the tools where they build, the
   sanitizers). A pin left out of the set stays at the tag's own. Every tag must name the commit given for it, checked
-  before the build and again on what the build fetched. The last job prints `proof green` or `proof red`, the run and
-  the pins every job used; the app commits that to its record.
+  before the build and again on what the build fetched. The last job prints `proof green` or `proof red`, the steps'
+  branch and commit, the run and the pins every job used; the app commits that to its record. Only a run of `main`'s
+  workflow is a proof: started from another branch, the steps are that branch's and the line says `trial`. A proof is
+  meant for the library tags apps pin now: its steps are `main`'s and its tree is the tag's, so an old tag can fail for
+  the steps' reasons, which says nothing of the set.
 
   ```sh
   gh workflow run proof.yml -R people-post/pp-node -f library_tag=lib-vX.Y.Z -f library_commit=<full commit> \

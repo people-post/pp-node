@@ -14,19 +14,20 @@ set -euo pipefail
 
 fail() { echo "::error::$*" >&2; exit 1; }
 
-# The commit a tag names: the peeled entry of an annotated tag, else the tag itself.
+# The commit a tag names, into $named: the peeled entry of an annotated tag, else the tag itself; empty when there is
+# no such tag. Not run in $(…), so a failed read stops the script as one, and is not taken for a missing tag.
 tag_commit() {
   local url="$1" tag="$2" out
   out=$(timeout 60 git ls-remote "$url" "refs/tags/$tag" "refs/tags/$tag^{}") || fail "cannot read the tags of $url"
-  awk -v p="refs/tags/$tag^{}" '$2 == p { print $1; found = 1 } END { if (!found) exit 1 }' <<< "$out" ||
-    awk -v t="refs/tags/$tag" '$2 == t { print $1 }' <<< "$out"
+  named=$(awk -v p="refs/tags/$tag^{}" -v t="refs/tags/$tag" \
+    '$2 == p { peeled = $1 } $2 == t { plain = $1 } END { print (peeled != "" ? peeled : plain) }' <<< "$out")
 }
 
 [[ "${LIBRARY_TAG:-}" =~ ^lib-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "library tag '${LIBRARY_TAG:-}' is not lib-vX.Y.Z"
 [[ "${LIBRARY_COMMIT:-}" =~ ^[0-9a-f]{40}$ ]] || fail "library commit '${LIBRARY_COMMIT:-}' is not a full commit id"
 
 origin=$(git remote get-url origin)
-named=$(tag_commit "$origin" "$LIBRARY_TAG")
+tag_commit "$origin" "$LIBRARY_TAG"
 [[ -n "$named" ]] || fail "$LIBRARY_TAG is not a tag of this repository"
 [[ "$named" == "$LIBRARY_COMMIT" ]] || fail "$LIBRARY_TAG names $named, not $LIBRARY_COMMIT"
 
@@ -45,7 +46,7 @@ for entry in $(tr ',' ' ' <<< "${SET:-}"); do
   grep -qE "^pp_pin\($repo +TAG " <<< "$pins" || fail "$LIBRARY_TAG does not pin $repo: a proof sets only its pins"
   ! grep -qE "^pp_pin\($repo +TAG [^)]* REPOSITORY" <<< "$pins" ||
     fail "$LIBRARY_TAG pins $repo from a repository of its own; a proof reads tags at people-post only"
-  named=$(tag_commit "https://github.com/people-post/$repo.git" "$tag")
+  tag_commit "https://github.com/people-post/$repo.git" "$tag"
   [[ -n "$named" ]] || fail "$tag is not a tag of $repo"
   [[ "$named" == "$commit" ]] || fail "$repo $tag names $named, not $commit"
   prefix=$(tr 'a-z-' 'A-Z_' <<< "$repo")

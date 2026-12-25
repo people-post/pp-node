@@ -4,7 +4,8 @@ name: proof
 # and suite as its own runs do them (build-suite.yml: each system, warnings as errors, its tools where it builds them,
 # and the sanitizers), of the commit the library tag names, with each repository of the set at its tag. Every tag must
 # name the commit given for it, before the build and again on what the build fetched. The last job prints the result,
-# the run and the pins every job used, for the app's record.
+# the steps' branch and commit, the run and the pins every job used, for the app's record. Only a run of main's text is
+# a proof: from any other branch the steps are that branch's, and the line says "trial".
 #
 #   gh workflow run proof.yml -f library_tag=lib-v5.2.0 -f library_commit=<40 hex> \
 #     -f set='pp-cpp-core=v9.0.0@<40 hex> pp-cpp-mesh=v16.3.1@<40 hex>'
@@ -25,7 +26,7 @@ on:
         type: string
         default: ''
 
-run-name: proof ${{ inputs.library_tag }}
+run-name: ${{ github.ref == 'refs/heads/main' && 'proof' || 'trial' }} ${{ inputs.library_tag }}
 
 permissions:
   contents: read
@@ -80,6 +81,8 @@ jobs:
           LIBRARY_COMMIT: ${{ inputs.library_commit }}
           PLAN: ${{ needs.plan.result }}
           SUITE: ${{ needs.suite.result }}
+          REF: ${{ github.ref }}
+          STEPS: ${{ github.workflow_sha }}
         run: |
           shopt -s nullglob
           run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
@@ -102,7 +105,10 @@ jobs:
               fi
             done
           fi
-          line="proof $result: pp-node $LIBRARY_TAG $LIBRARY_COMMIT, run $run${why:+ ($why)}"
+          # A proof only when the steps are main's (this file, build-suite.yml, the plan script); else a trial.
+          kind=trial
+          [ "$REF" != refs/heads/main ] || kind=proof
+          line="$kind $result: pp-node $LIBRARY_TAG $LIBRARY_COMMIT, steps ${REF#refs/heads/} $STEPS, run $run${why:+ ($why)}"
           echo "$line"
           [ "${#files[@]}" -eq 0 ] || cat "${files[0]}"
           {
