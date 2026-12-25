@@ -65,8 +65,8 @@ decided 2026-12-25, Hongwei): for its own changes, not to move pins.
 
 - **A lower tag that fails a proof is a release of this library,** whatever its number says: its build (warnings
   included) or a test breaks here, the fix lands here and is tagged. A failed proof comes to this repository's owner.
-- **Until the app's record and check are in place too,** pins move as before: a pins pull request here, tagged as a
-  library release.
+- **In force since 2026-12-25,** when the app's record and check of these proofs came in. Before that, every pin
+  moved by a pins pull request here, tagged as a library release.
 
 ## Release candidate → release
 
