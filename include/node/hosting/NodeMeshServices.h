@@ -39,26 +39,24 @@ void ApplyNodeHosting(mesh::MeshHostConfig& cfg, const core::MeshConfig& mesh, b
 
 /**
  * Amp DHT: participate (and publish relay records per capability, at the host's AdvertisedAddresses)
- * only as a node with `dht`. `query_peer_keys`: none = the mesh's own (MeshHost::QueryPeerKeys: the
- * directory's nodes, then the seeds), kept current as they change; given = those, as they are.
- * `reach_held_down`: the reach record holds a peer down — the DHT neither dials nor keeps it
- * (pp-cpp-mesh docs/DHT.md D5); none = it never does. `derive_query_peers_when_empty` false: no keys means none, not
- * the mesh's (a host that asks nobody it did not name, pp-cpp-mesh v14.6.0). Nothing while Amp is down.
+ * only as a node with `dht`. `query_peer_keys`: unset = the mesh's own (MeshHost::QueryPeerKeys: the
+ * directory's nodes, then the seeds), kept current as they change; set = exactly those, as they are, an empty list
+ * asking nobody (pp-cpp-mesh v16; a braced `{}` argument is unset). `reach_held_down`: the reach record holds a peer
+ * down — the DHT neither dials nor keeps it (pp-cpp-mesh docs/DHT.md D5); none = it never does. Nothing while Amp is
+ * down.
  */
 void ConfigureNodeAmpDht(mesh::MeshHost& mesh, core::IdentityStore& identity, const core::MeshConfig& config,
-                         bool node_role, std::vector<std::string> query_peer_keys,
-                         std::function<bool(const std::string& peer_id)> reach_held_down = {},
-                         bool derive_query_peers_when_empty = true);
+                         bool node_role, std::optional<std::vector<std::string>> query_peer_keys,
+                         std::function<bool(const std::string& peer_id)> reach_held_down = {});
 
 /**
- * Amp directory: query `query_peer_keys` (none = the mesh's own, kept current, as for the DHT); host the directory
- * twin only as a node. Nothing while Amp is down. `choose_query_peers`: which of the keys a list asks
- * (`MeshConnectivity::ChoosePeers`); none = every key. `derive_query_peers_when_empty`: as for the DHT.
+ * Amp directory: query `query_peer_keys` (unset = the mesh's own, kept current; set = exactly those, empty asking
+ * nobody: as for the DHT); host the directory twin only as a node. Nothing while Amp is down. `choose_query_peers`:
+ * which of the keys a list asks (`MeshConnectivity::ChoosePeers`); none = every key.
  */
 void ConfigureNodeAmpDirectory(
-    mesh::MeshHost& mesh, bool node_role, std::vector<std::string> query_peer_keys,
-    std::function<std::vector<std::string>(const std::vector<std::string>&)> choose_query_peers = {},
-    bool derive_query_peers_when_empty = true);
+    mesh::MeshHost& mesh, bool node_role, std::optional<std::vector<std::string>> query_peer_keys,
+    std::function<std::vector<std::string>(const std::vector<std::string>&)> choose_query_peers = {});
 
 /**
  * The account's keys as a directory row carries them (a key card's, pp-cpp-mesh docs/DIRECTORY.md): the account's
