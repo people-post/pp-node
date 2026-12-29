@@ -8,6 +8,7 @@ add_executable(pp_node_store_test
   store_scrubber_test.cpp
   store_db_test.cpp
   store_operator_command_test.cpp
+  store_reach_hint_test.cpp
   store_settings_test.cpp
   store_sweeper_test.cpp)
 target_link_libraries(pp_node_store_test PRIVATE

@@ -33,8 +33,8 @@ using namespace ::pp::core;
  * limits (`offers`' `limits.store`). Its upkeep: the sweeper every 10 minutes, and the scrubber, paced at
  * `scrub_bytes_per_s` so every blob is read back within `scrub_days`.
  *
- * Each account's `usage` carries the reach hint: the mesh's last reachability verdict (direct or mapped: `direct`;
- * relayed: `punch_only`; else `unknown`) and when it was measured, and the relay's end (its provider's end notice).
+ * Each account's `usage` carries the reach hint (the mesh's reachability verdict, read at each call)
+ * and the relay's end (its provider's end notice).
  *
  * Lifecycle: Start after the relay role, before it serves; Stop before it.
  */
@@ -43,7 +43,10 @@ public:
   static constexpr std::chrono::minutes kSweepInterval{10};
   /** How often the scrubber reads a share of `scrub_bytes_per_s` (that rate times this, a run). */
   static constexpr std::chrono::seconds kScrubInterval{10};
-  /** How long the reach hint is kept before the mesh is asked again. */
+  /**
+   * No longer read (lib-v5.4.1): the reach hint reads the mesh's verdict at each call. Kept for the library's
+   * API; it goes at the next major.
+   */
   static constexpr std::chrono::seconds kReachRefresh{10};
 
   struct Options {
@@ -86,7 +89,6 @@ public:
   std::optional<View> Status() const;
 
 private:
-  struct Reach;
   void Sweep();
   void Scrub();
 
@@ -96,7 +98,6 @@ private:
   std::shared_ptr<StoreDb> db_;
   std::shared_ptr<BlobFiles> files_;
   std::unique_ptr<StoreEndpoint> endpoint_;
-  std::shared_ptr<Reach> reach_;
   /** The relay's limits holder, where the store set its own; cleared at Stop. */
   std::shared_ptr<relay::RelayLimitsNow> relay_limits_;
   mesh::MeshRegistration advertised_;

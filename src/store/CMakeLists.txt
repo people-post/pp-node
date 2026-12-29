@@ -13,6 +13,7 @@ pp_node_add_library(pp_node_store
     StoreGate.cpp
     StoreDb.cpp
     StoreOperatorCommand.cpp
+    StoreReachHint.cpp
     StoreScrubber.cpp
     StoreService.cpp
     StoreSettings.cpp
