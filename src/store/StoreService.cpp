@@ -1,5 +1,6 @@
 #include "node/store/StoreService.h"
 
+#include "node/store/StoreReachHint.h"
 #include "node/store/StoreScrubber.h"
 #include "node/store/StoreSweeper.h"
 
@@ -20,47 +21,6 @@ auto Log() {
 }
 
 } // namespace
-
-/**
- * The reach hint (projects/store DESIGN § 7): the mesh's last verdict, kept while a new climb runs. `reach_checked_at`
- * is the time of the last evidence from outside (the verdict's evidence_at_ms: a helper's probe that passed, or a link
- * an outsider opened unasked; projects/home-node HN009), 0 when there has been none; never the time a climb ran or a
- * setting was read, so a node reached by configuration alone is not "checked".
- */
-struct StoreService::Reach {
-  mesh::MeshHost* mesh = nullptr;
-  std::function<int64_t()> clock;
-  std::mutex mu;
-  std::chrono::steady_clock::time_point asked{};
-  std::string reach = "unknown";
-  int64_t checked_at = 0;
-
-  void Fill(StoreUsage& usage) {
-    const auto now = std::chrono::steady_clock::now();
-    const std::lock_guard<std::mutex> lock(mu);
-    if (mesh && (asked == std::chrono::steady_clock::time_point{} || now - asked >= kReachRefresh)) {
-      asked = now;
-      const mesh::ReachVerdict verdict = mesh->OperatorSnapshot().reachability.verdict;
-      if (verdict.path != mesh::ReachPath::Unknown) {
-        checked_at = verdict.evidence_at_ms;
-        switch (verdict.path) {
-          case mesh::ReachPath::Direct:
-          case mesh::ReachPath::Mapped:
-            reach = "direct";
-            break;
-          case mesh::ReachPath::Relayed:
-            reach = "punch_only";
-            break;
-          default:
-            reach = "unknown";
-            break;
-        }
-      }
-    }
-    usage.reach = reach;
-    usage.reach_checked_at = checked_at;
-  }
-};
 
 StoreService::~StoreService() {
   Stop();
@@ -107,9 +67,6 @@ Roe<void> StoreService::Start(relay::RelayService& relay, mesh::MeshHost& mesh, 
     Log().info << "store: deleted the files of " << *orphans << " blob(s) no longer held";
   }
 
-  reach_ = std::make_shared<Reach>();
-  reach_->mesh = &mesh;
-  reach_->clock = options.clock;
   const std::optional<std::string> owner = relay.Owner();
 
   endpoint_ = std::make_unique<StoreEndpoint>(StoreEndpoint::Deps{.db = db_,
@@ -139,8 +96,8 @@ Roe<void> StoreService::Start(relay::RelayService& relay, mesh::MeshHost& mesh, 
       .anyone_by = options.settings.anyone_by,
       .direct = [guest = *guest](pp::amp::LinkHandle link) { return StoreEndpoint::DirectLink(guest, link); },
       .fill_usage =
-          [reach = reach_, relay = &relay](StoreUsage& usage) {
-            reach->Fill(usage);
+          [host = &mesh, relay = &relay](StoreUsage& usage) {
+            FillReachHint(usage, host->ReachabilityOpsStatusJson());
             usage.ends_at = relay->EndsAt().value_or(0);
           },
       .clock = options.clock});
@@ -256,9 +213,9 @@ std::optional<StoreService::View> StoreService::Status() const {
     view.scrub_started_ms = place->cycle_started_ms;
     view.scrub_done_ms = place->cycle_done_ms;
   }
-  if (reach_) {
+  if (mesh_) {
     StoreUsage usage;
-    reach_->Fill(usage);
+    FillReachHint(usage, mesh_->ReachabilityOpsStatusJson());
     view.reach = usage.reach;
   }
   return view;
@@ -279,7 +236,6 @@ void StoreService::Stop() {
   started_ = false;
   endpoint_.reset();
   calls_.reset();
-  reach_.reset();
   files_.reset();
   db_.reset();
   mesh_ = nullptr;

@@ -240,7 +240,9 @@ Unchanged from the earlier draft ([ST012](DECISIONS.md#st012--bytes-move-only-on
   snapshot's `measured_at`, converted from its steady clock, kept while a climb runs and moved only when it changes.
   Climbs run at start, every 30 min (sooner to renew a mapping), and 2.5 s after a local network change. It is a hint:
   it says nothing of a reader's own network, a mapping dropped silently reads `direct` until the next climb, and the
-  link a transfer opens on decides.
+  link a transfer opens on decides. The node reads its mesh's verdict at each call, as the status page does: the mesh
+  keeps its last verdict while a climb runs, and a verdict that changes (a first climb's unreachable becoming relayed
+  once the node parks on a public node) shows at once.
 
 ## 8. Keeping the bytes true
 
