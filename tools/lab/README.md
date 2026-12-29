@@ -78,12 +78,14 @@ before a release candidate.
 [--repeat N] [scenario …]` (needs Docker). `<bin dir>` holds `pp-node`, `pp-node-plus` and `pp-node-lab-client`
 (`build/src/app/node`); `BUILD_DIR` says which build fetched Amp's machinery (default `build/`), or `LAB_LIB` points at
 it. Logs, the nodes' data folders, each NAT router's conntrack table when a run failed, and `summary.json` go in
-`LAB_OUT` (default `./lab-out`). With `--old-node` (a release's unpacked tarball), `--old-client` or `--old-seat`, each
-scenario in `VERSIONS` runs again once per line there, the named processes from the older side (`N1@old-node`,
-`N1@old-a`, `N3@old-seat-b`, …); a run whose older side does not exist is not run, and the log says so. The old seat is
-this commit's client at an older pp-cpp-mesh tag, a device whose mesh is behind the node's: `tools/lab/build_old_seat.sh
-<mesh tag> <build dir>` builds it (the tag cloned into the build folder, every other pin this commit's) and prints its
-path. The version runs need the container on the release's base (`LAB_BASE_IMAGE=ubuntu:24.04` off the hosted runner).
+`LAB_OUT` (default `./lab-out`). One lab a machine at a time: `run.sh` waits for `/tmp/pp-lab.lock` (`LAB_LOCK` for
+another file), as pp-cpp-amp's and pp-cpp-mesh's runners do, holds it until its container is gone, and says whom it
+waits for. With `--old-node` (a release's unpacked tarball), `--old-client` or `--old-seat`, each scenario in `VERSIONS`
+runs again once per line there, the named processes from the older side (`N1@old-node`, `N1@old-a`, `N3@old-seat-b`, …);
+a run whose older side does not exist is not run, and the log says so. The old seat is this commit's client at an older
+pp-cpp-mesh tag, a device whose mesh is behind the node's: `tools/lab/build_old_seat.sh <mesh tag> <build dir>` builds
+it (the tag cloned into the build folder, every other pin this commit's) and prints its path. The version runs need the
+container on the release's base (`LAB_BASE_IMAGE=ubuntu:24.04` off the hosted runner).
 
 | Scenario | Shape | Expect |
 |---|---|---|
