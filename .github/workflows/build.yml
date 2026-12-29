@@ -219,10 +219,12 @@ jobs:
         run: |
           set -euo pipefail
           for edition in node plus; do
-            image="pp-node:ci" services=ledger
-            [ "$edition" = plus ] && image="pp-node-plus:ci" services=ledger,relay,mailbox,store
+            image="pp-node:ci" services=ledger roles=()
+            # pp-node-plus with its relay on, so the relay, its mailbox and its store run, and with the DHT on.
+            [ "$edition" = plus ] && image="pp-node-plus:ci" services=ledger,relay,mailbox,store \
+              roles=(-e PP_NODE_RELAY_ENABLED=1 -e PP_NODE_CAP_DHT=1)
             docker rm -f pp-node-ci-smoke >/dev/null 2>&1 || true
-            docker run -d --name pp-node-ci-smoke \
+            docker run -d --name pp-node-ci-smoke "${roles[@]}" \
               -e PP_PIN=ci-smoke-pin \
               -e PP_NODE_AMP_UDP_PORT=18517 \
               -e PP_NODE_STATUS_ADDR=0.0.0.0:18518 \
@@ -235,8 +237,18 @@ jobs:
               exit 1
             fi
             docker logs pp-node-ci-smoke 2>&1 | grep -E 'pp-node.build|node services' || true
+            if [ "$edition" = plus ] && ! docker logs pp-node-ci-smoke 2>&1 | grep -q 'node services started: relay mailbox store'; then
+              echo "pp-node-plus did not start its relay, mailbox and store" >&2
+              docker logs pp-node-ci-smoke || true
+              exit 1
+            fi
             docker rm -f pp-node-ci-smoke
           done
+
+      # The packaged default binary with the DHT on: two nodes find each other's records. With the smoke above, the
+      # services and the DHT of the released binaries run once on each architecture.
+      - name: DHT smoke (packaged binary)
+        run: PP_NODE_BIN=dist/pp-node/docker/pp-node bash scripts/test/pp_node_dht_smoke.sh
 
       # Any set an operator builds (cmake/PpNodeServices.cmake): no service, and each alone with what it needs (the
       # mailbox and the store need the relay role). The symbol checks hold each binary to exactly its set. Same tree: only main.cpp

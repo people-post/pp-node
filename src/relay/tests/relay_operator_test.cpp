@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 #include <sodium.h>
 
+#include <cctype>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -94,7 +95,17 @@ protected:
 TEST_F(RelayOperatorTest, TheRequestIsACardOfThisNodesKeysSignedByItsSigningKey) {
   ASSERT_EQ(Run({"request", "--name", "home relay"}), 0) << err_.str();
   const std::string text = out_.str();
-  EXPECT_EQ(text.find("seed"), std::string::npos) << "no secret in a request";
+  // No secret in a request: no field named for a seed, and not the signing key's seed itself. (The letters alone are
+  // no test: the keys and signature are random base64 and spell "seed" now and then.)
+  EXPECT_EQ(text.find("\"seed"), std::string::npos) << "no seed field in a request";
+  std::string seed_b64;
+  for (const char c : ReadAll(fs::path(node_.relay_dir) / relay::kRelaySigningSeedFileName)) {
+    if (!std::isspace(static_cast<unsigned char>(c))) {
+      seed_b64 += c;
+    }
+  }
+  ASSERT_FALSE(seed_b64.empty());
+  EXPECT_EQ(text.find(seed_b64), std::string::npos) << "the signing key's seed is not in a request";
   auto read = ReadCardFile(text, kNow);
   ASSERT_TRUE(read) << read.error().message;
   EXPECT_EQ(read->card.name, "home relay");

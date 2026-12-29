@@ -54,6 +54,15 @@ project(pp-node VERSION ${PP_NODE_VERSION} LANGUAGES CXX C)
 if(PROJECT_IS_TOP_LEVEL AND NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
+# A Release build on Linux keeps only the code its binaries reach (the small default binary, projects/node-relay NR001):
+# every function and object in a section of its own, and the linker drops each section nothing refers to. Set before
+# the pins are added, so the libraries' code is in sections too, and for every Linux Release build of this project: the
+# package build, the labs and CI's Release builds and tests link the same way. A Debug build, macOS (no node release
+# is built there) and a project that adds pp-node keep their own.
+if(PROJECT_IS_TOP_LEVEL AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  add_compile_options("$<$<CONFIG:Release>:-ffunction-sections;-fdata-sections>")
+  add_link_options("$<$<CONFIG:Release>:LINKER:--gc-sections>")
+endif()
 # What only this repository's own build needs is on at the top level and off when another project adds pp-node
 # (CS013, CS014): the binaries (which go to a fixed place in the build folder, build/src/app/node, where the scripts and
 # labs look), the tests and the lab's client. Such a project adds pp-node for its libraries (PP_NODE_CAPABILITIES).
