@@ -136,11 +136,12 @@ mesh::MediaRelayTerms MediaRelayTermsFrom(const core::MeshConfig& config);
  * tells every peer what it runs over channel 0 (`node_version` is the build's). `query_peer_keys`: none, the mesh's
  * own (the seeds, and the directory's nodes for what they offer, kept current); given, exactly those, an empty list
  * asking nobody (a node asks only its helpers, projects/home-node HN009). `help`: walking in the DHT for askers
- * (NodeDhtHelp), off by default. Nothing while Amp is down.
+ * (NodeDhtHelp), off by default. `reach_held_down`: the reach record holds a peer down, as for ConfigureNodeAmpDht;
+ * none = it never does. Nothing while Amp is down.
  */
 void StartOrgSeedServices(mesh::MeshHost& mesh, core::IdentityStore& identity, const core::MeshConfig& config,
                           bool node_role, const std::string& node_version,
-                          std::optional<std::vector<std::string>> query_peer_keys = std::nullopt,
-                          NodeDhtHelp help = {});
+                          std::optional<std::vector<std::string>> query_peer_keys = std::nullopt, NodeDhtHelp help = {},
+                          std::function<bool(const std::string& peer_id)> reach_held_down = {});
 
 } // namespace pp::node

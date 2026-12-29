@@ -9,6 +9,8 @@
 #include "app/NodeOutward.h"
 #include "app/NodeReach.h"
 #include "app/NodeReset.h"
+#include "mesh/reach/PeerReachRecord.h"
+#include "mesh/reach/PeerReachSelect.h"
 #include "core/product/DeploymentProfile.h"
 
 #include "core/crypto/CryptoUtil.h"
@@ -353,20 +355,25 @@ Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options) {
       return Error(mesh->AmpLastError().empty() ? "amp stack failed" : mesh->AmpLastError());
     }
     log.info << "amp stack listen=" << ::pp::logging::LogAddress(mesh->AmpListenMultiaddr());
-    // It asks only its helpers to look others up, and nobody without them (home-node HN009).
-    StartOrgSeedServices(*mesh, *identity, config->mesh, ResolveMeshRole(config->mesh) == MeshRole::Node,
-                         AppVersionString(), HelperPeerIds(config->outward),
-                         NodeDhtHelp{.help = config->dht_help.help,
-                                     .limits = config->dht_help.limits,
-                                     .priority = [known = result.known_askers](const std::string& asker) {
-                                       return known->Priority(asker);
-                                     }});
     // The relayed rung parks through this (the mesh parks a serving node only where its owner wired reach): the hop
     // policy names the helpers to park on; the run loop pushes it again as their addresses change.
     result.connectivity = std::make_unique<mesh::MeshConnectivity>();
     result.connectivity->SetDeps({.mesh = [host = mesh.get()]() { return host; }});
     result.connectivity->SetHopPolicy(NodeHopPolicy(mesh->EffectiveSeeds()));
     result.connectivity->Wire();
+    // Before the DHT, which reads its reach record: a peer the record holds down (its dials failed here, until their
+    // retry time) is not dialled by the DHT and leaves its routing table (pp-cpp-mesh docs/DHT.md D5).
+    // It asks only its helpers to look others up, and nobody without them (home-node HN009).
+    StartOrgSeedServices(
+        *mesh, *identity, config->mesh, ResolveMeshRole(config->mesh) == MeshRole::Node, AppVersionString(),
+        HelperPeerIds(config->outward),
+        NodeDhtHelp{
+            .help = config->dht_help.help,
+            .limits = config->dht_help.limits,
+            .priority = [known = result.known_askers](const std::string& asker) { return known->Priority(asker); }},
+        [connectivity = result.connectivity.get()](const std::string& peer_id) {
+          return mesh::ReachHeldDown(connectivity->ReachFacts(peer_id), mesh::PeerReachRecord::NowMs());
+        });
   } else {
     log.warning << "mesh disabled (mesh_enabled=false); peer mesh underlay off";
   }

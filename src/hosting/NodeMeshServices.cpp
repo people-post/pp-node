@@ -166,7 +166,7 @@ void ApplyOrgSeedAdmission(mesh::MeshHost& mesh) {
 
 void StartOrgSeedServices(mesh::MeshHost& mesh, IdentityStore& identity, const MeshConfig& config, const bool node_role,
                           const std::string& node_version, std::optional<std::vector<std::string>> query_peer_keys,
-                          NodeDhtHelp help) {
+                          NodeDhtHelp help, std::function<bool(const std::string& peer_id)> reach_held_down) {
   if (mesh.LocalPeerId().empty()) {
     return; // Amp is down
   }
@@ -175,7 +175,7 @@ void StartOrgSeedServices(mesh::MeshHost& mesh, IdentityStore& identity, const M
   }
   // The seeds' endpoints are the mesh's (MB001): it registered them at its start. The query peers are the mesh's too,
   // unless the host names them.
-  ConfigureNodeAmpDht(mesh, identity, config, node_role, query_peer_keys, {}, std::move(help));
+  ConfigureNodeAmpDht(mesh, identity, config, node_role, query_peer_keys, std::move(reach_held_down), std::move(help));
   ConfigureNodeAmpDirectory(mesh, node_role, std::move(query_peer_keys));
   if (node_role) {
     mesh.SetOwnDirectoryRow(LocalMeshOwnRow(identity, config, node_version));
