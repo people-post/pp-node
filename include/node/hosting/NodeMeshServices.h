@@ -1,5 +1,6 @@
 #pragma once
 
+#include "mesh/dht/DhtTypes.h"
 #include "mesh/host/MeshBootstrap.h"
 #include "mesh/host/MeshHost.h"
 #include "core/people/IdentityStore.h"
@@ -7,8 +8,11 @@
 #include "common/Error.h"
 
 #include <functional>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
+#include <unordered_set>
 #include <vector>
 #include "node/Names.h"
 
@@ -38,17 +42,50 @@ namespace pp::node {
 void ApplyNodeHosting(mesh::MeshHostConfig& cfg, const core::MeshConfig& mesh, bool node_role);
 
 /**
+ * Walking in the DHT for askers that ask it to (pp-cpp-mesh docs/DHT.md § 8.2, § 8.3). Off unless the caller sets it:
+ * a caller that passes nothing configures the DHT as before. Only a node that takes part helps.
+ */
+struct NodeDhtHelp {
+  /** Walk for askers, within `limits`. Ignored unless the node takes part (`dht`). */
+  bool help = false;
+  /** The helper's limits on those walks; unset fields keep the mesh's starting values. */
+  mesh::DhtHelpLimits limits{};
+  /**
+   * Which askers are known (they use the whole of the limits; strangers share the strangers' pool). Called on the
+   * mesh's worker for each helped ask that would start a walk: must not block. Unset: every asker is a stranger.
+   */
+  std::function<mesh::DhtHelpPriority(const std::string& asker)> priority;
+};
+
+/**
+ * The askers a node knows (pp-cpp-mesh docs/DHT.md § 8.3), by PeerId: replaced whole as they change, read by
+ * `Priority` from the DHT's worker without waiting on a rebuild. Empty: every asker is a stranger.
+ */
+class NodeKnownAskers {
+public:
+  void Set(std::vector<std::string> peer_ids);
+  mesh::DhtHelpPriority Priority(const std::string& asker) const;
+  size_t Count() const;
+
+private:
+  mutable std::mutex mu_; // guards the pointer only: a read copies it, Set swaps it
+  std::shared_ptr<const std::unordered_set<std::string>> peer_ids_ =
+      std::make_shared<const std::unordered_set<std::string>>();
+};
+
+/**
  * Amp DHT: participate (and publish relay records per capability, at the host's AdvertisedAddresses)
  * only as a node with `dht`. `query_peer_keys`: unset = the mesh's own (MeshHost::QueryPeerKeys: the
  * directory's nodes, then the seeds), kept current as they change; set = exactly those, as they are, an empty list
  * asking nobody (pp-cpp-mesh v16; a braced `{}` argument is unset). `reach_held_down`: the reach record holds a peer
- * down — the DHT neither dials nor keeps it (pp-cpp-mesh docs/DHT.md D5); none = it never does. Nothing while Amp is
- * down. The self record is signed by the host's device signer (MeshIdentityConfig::device_signer, pp-cpp-mesh
- * v16.1.0); `identity` is no longer read, and goes at this library's next major.
+ * down — the DHT neither dials nor keeps it (pp-cpp-mesh docs/DHT.md D5); none = it never does. `help`: walking for
+ * askers (NodeDhtHelp), off by default. Nothing while Amp is down. The self record is signed by the host's device
+ * signer (MeshIdentityConfig::device_signer, pp-cpp-mesh v16.1.0); `identity` is no longer read, and goes at this
+ * library's next major.
  */
 void ConfigureNodeAmpDht(mesh::MeshHost& mesh, core::IdentityStore& identity, const core::MeshConfig& config,
                          bool node_role, std::optional<std::vector<std::string>> query_peer_keys,
-                         std::function<bool(const std::string& peer_id)> reach_held_down = {});
+                         std::function<bool(const std::string& peer_id)> reach_held_down = {}, NodeDhtHelp help = {});
 
 /**
  * Amp directory: query `query_peer_keys` (unset = the mesh's own, kept current; set = exactly those, empty asking
@@ -98,10 +135,12 @@ mesh::MediaRelayTerms MediaRelayTermsFrom(const core::MeshConfig& config);
  * directory (LocalMeshOwnRow, its addresses current at each request), and open admission. In the node role it also
  * tells every peer what it runs over channel 0 (`node_version` is the build's). `query_peer_keys`: none, the mesh's
  * own (the seeds, and the directory's nodes for what they offer, kept current); given, exactly those, an empty list
- * asking nobody (a node asks only its helpers, projects/home-node HN009). Nothing while Amp is down.
+ * asking nobody (a node asks only its helpers, projects/home-node HN009). `help`: walking in the DHT for askers
+ * (NodeDhtHelp), off by default. Nothing while Amp is down.
  */
 void StartOrgSeedServices(mesh::MeshHost& mesh, core::IdentityStore& identity, const core::MeshConfig& config,
                           bool node_role, const std::string& node_version,
-                          std::optional<std::vector<std::string>> query_peer_keys = std::nullopt);
+                          std::optional<std::vector<std::string>> query_peer_keys = std::nullopt,
+                          NodeDhtHelp help = {});
 
 } // namespace pp::node

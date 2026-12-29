@@ -91,6 +91,11 @@ public:
   bool Revoked(const std::string& account_id) const;
   /** The account's registration while it holds. */
   std::optional<Registration> Find(const std::string& account_id) const;
+  /**
+   * The PeerIds of the devices on the cards of the owner and the members whose registrations hold, not revoked: the
+   * cards as registered (checked then). A registration without a card adds none. Sorted, each once.
+   */
+  Roe<std::vector<std::string>> HeldDevicePeerIds() const;
 
   /**
    * A call only the owner makes (pp-specs OWNER_STATUS.md; `invite-revoke`): `owner_only` (403) when the relay names

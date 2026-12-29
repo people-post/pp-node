@@ -11,9 +11,32 @@
 #include "core/people/CardKeys.h"
 
 #include <algorithm>
+#include <iterator>
 #include <utility>
 
 namespace pp::node {
+
+void NodeKnownAskers::Set(std::vector<std::string> peer_ids) {
+  auto next = std::make_shared<const std::unordered_set<std::string>>(std::make_move_iterator(peer_ids.begin()),
+                                                                      std::make_move_iterator(peer_ids.end()));
+  const std::lock_guard<std::mutex> lock(mu_);
+  peer_ids_ = std::move(next);
+}
+
+mesh::DhtHelpPriority NodeKnownAskers::Priority(const std::string& asker) const {
+  std::shared_ptr<const std::unordered_set<std::string>> peer_ids;
+  {
+    const std::lock_guard<std::mutex> lock(mu_);
+    peer_ids = peer_ids_;
+  }
+  return peer_ids->contains(asker) ? mesh::DhtHelpPriority::Known : mesh::DhtHelpPriority::Stranger;
+}
+
+size_t NodeKnownAskers::Count() const {
+  const std::lock_guard<std::mutex> lock(mu_);
+  return peer_ids_->size();
+}
+
 using namespace ::pp::core;
 
 void ApplyNodeHosting(mesh::MeshHostConfig& cfg, const MeshConfig& mesh, bool node_role) {
@@ -35,7 +58,7 @@ void ApplyNodeHosting(mesh::MeshHostConfig& cfg, const MeshConfig& mesh, bool no
 
 void ConfigureNodeAmpDht(mesh::MeshHost& mesh, IdentityStore& /*identity*/, const MeshConfig& config, bool node_role,
                          std::optional<std::vector<std::string>> query_peer_keys,
-                         std::function<bool(const std::string& peer_id)> reach_held_down) {
+                         std::function<bool(const std::string& peer_id)> reach_held_down, NodeDhtHelp help) {
   const std::string local_peer_id = mesh.LocalPeerId();
   if (local_peer_id.empty()) {
     return; // Amp is down: no DHT to configure
@@ -52,6 +75,10 @@ void ConfigureNodeAmpDht(mesh::MeshHost& mesh, IdentityStore& /*identity*/, cons
   cfg.publish_circuit_relay = participate && config.capabilities.circuit_relay;
   cfg.publish_media_relay = participate && config.capabilities.media_relay;
   cfg.reach_held_down = std::move(reach_held_down);
+  // Walking for askers: only a node that takes part, and only when the caller asks for it (off by default).
+  cfg.help = participate && help.help;
+  cfg.help_limits = help.limits;
+  cfg.help_priority = std::move(help.priority);
   mesh.ConfigureAmpDht(std::move(cfg));
   mesh.RefreshAmpDhtHosting(participate);
 }
@@ -138,7 +165,8 @@ void ApplyOrgSeedAdmission(mesh::MeshHost& mesh) {
 }
 
 void StartOrgSeedServices(mesh::MeshHost& mesh, IdentityStore& identity, const MeshConfig& config, const bool node_role,
-                          const std::string& node_version, std::optional<std::vector<std::string>> query_peer_keys) {
+                          const std::string& node_version, std::optional<std::vector<std::string>> query_peer_keys,
+                          NodeDhtHelp help) {
   if (mesh.LocalPeerId().empty()) {
     return; // Amp is down
   }
@@ -147,7 +175,7 @@ void StartOrgSeedServices(mesh::MeshHost& mesh, IdentityStore& identity, const M
   }
   // The seeds' endpoints are the mesh's (MB001): it registered them at its start. The query peers are the mesh's too,
   // unless the host names them.
-  ConfigureNodeAmpDht(mesh, identity, config, node_role, query_peer_keys);
+  ConfigureNodeAmpDht(mesh, identity, config, node_role, query_peer_keys, {}, std::move(help));
   ConfigureNodeAmpDirectory(mesh, node_role, std::move(query_peer_keys));
   if (node_role) {
     mesh.SetOwnDirectoryRow(LocalMeshOwnRow(identity, config, node_version));

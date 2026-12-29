@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/NodeDhtHelpConfig.h"
 #include "app/NodeOutward.h"
 #include "core/product/MeshConfig.h"
 #include "core/types/ServiceEndpoints.h"
@@ -33,6 +34,11 @@ struct NodeConfig {
    * OpenPpNodeDataDir, after the environment and the mesh's defaults.
    */
   NodeOutward outward;
+  /**
+   * `node.dht.help` and `node.dht.help_limits` (and their environment forms), as they apply: set by OpenPpNodeDataDir
+   * after the capabilities are final (`help` unset follows `capabilities.dht`).
+   */
+  NodeDhtHelpConfig dht_help;
 };
 
 } // namespace pp::node

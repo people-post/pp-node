@@ -23,6 +23,7 @@ NodeKeptPin.cpp
 NodeOwnerStatus.cpp
 NodeMeshPublish.cpp
 NodeOutward.cpp
+NodeDhtHelpConfig.cpp
 NodeParties.cpp
 NodeReach.cpp
 NodeReset.cpp
@@ -94,6 +95,7 @@ tests/node_profile_close_test.cpp
 tests/node_owner_status_test.cpp
 tests/node_mesh_publish_test.cpp
 tests/node_outward_test.cpp
+tests/node_dht_help_config_test.cpp
 tests/node_parties_test.cpp
 tests/node_reach_test.cpp
 tests/node_reset_test.cpp
@@ -105,6 +107,7 @@ NodeKeptPin.cpp
 NodeOwnerStatus.cpp
 NodeMeshPublish.cpp
 NodeOutward.cpp
+NodeDhtHelpConfig.cpp
 NodeParties.cpp
 NodeReach.cpp
 NodeReset.cpp

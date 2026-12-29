@@ -136,6 +136,11 @@ public:
   RelayStanding StandingOf(const std::string& account_id) const;
   /** Accounts registered here, the owner included (the owner's status page, home-node HN006); none until Start. */
   std::optional<int64_t> CountRegistrations() const;
+  /**
+   * RelayRegistrations::HeldDevicePeerIds: empty until Start (or on a relay that is not on); none when the
+   * registrations could not be read.
+   */
+  std::optional<std::vector<std::string>> HeldDevicePeerIds() const;
 
   /**
    * What the relay enforces, for `offers`' `limits` (RP009) and `offer-set`'s check (RP010): each service it serves

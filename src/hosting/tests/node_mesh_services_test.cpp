@@ -279,3 +279,56 @@ TEST(NodeMeshServicesTest, AnUnsetQueryListIsTheMeshsOwnAndAnEmptyOneAsksNobody)
   a.Stop();
   b.Stop();
 }
+
+// Walking for askers (pp-cpp-mesh docs/DHT.md § 8.2): the library call with nothing set does not help (the product's
+// loader chooses its own default); asked to, a node helps only when it takes part in the DHT.
+TEST(NodeMeshServicesTest, ANodeHelpsAskersOnlyWhenToldAndTakingPart) {
+  const std::filesystem::path dir = std::filesystem::temp_directory_path() /
+                                    ("pp_node_hosting_dht_help_test_" + std::to_string(std::random_device{}()));
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  {
+    IdentityStore identity(dir.string(), "node");
+    const auto helps = [&](const MeshConfig& config, const bool node_role, NodeDhtHelp help) -> std::optional<bool> {
+      auto harness = mesh::test::AmpMeshHarness::Create();
+      if (!harness) {
+        return std::nullopt;
+      }
+      MetricsRegistry metrics;
+      mesh::MeshHost host{mesh::MeshExecutors{}, metrics};
+      if (!mesh::test::AttachAmpStack(host, std::move((*harness)->stack_b), (*harness)->ma_b)) {
+        return std::nullopt;
+      }
+      ConfigureNodeAmpDht(host, identity, config, node_role, std::nullopt, {}, std::move(help));
+      auto status = TryParseObject(host.DhtOpsStatusJson());
+      host.Stop();
+      if (!status || !status->contains("inbound_store")) {
+        return std::nullopt; // no DHT status: the host did not take the configuration
+      }
+      return status->getObject("help") != nullptr; // the help counts show while the node helps
+    };
+
+    EXPECT_EQ(helps(AllCapabilities(), /*node_role=*/true, {}), std::optional<bool>(false)) << "nothing set: no help";
+    EXPECT_EQ(helps(AllCapabilities(), /*node_role=*/true, NodeDhtHelp{.help = true}), std::optional<bool>(true));
+    MeshConfig no_dht = AllCapabilities();
+    no_dht.capabilities.dht = false;
+    EXPECT_EQ(helps(no_dht, /*node_role=*/true, NodeDhtHelp{.help = true}), std::optional<bool>(false))
+        << "a node that does not take part does not help";
+    EXPECT_EQ(helps(AllCapabilities(), /*node_role=*/false, NodeDhtHelp{.help = true}), std::optional<bool>(false))
+        << "nor does a client";
+  }
+  std::filesystem::remove_all(dir);
+}
+
+// The known askers are a set replaced whole: an asker in it is known, any other a stranger.
+TEST(NodeMeshServicesTest, KnownAskersAreTheLastSetGiven) {
+  NodeKnownAskers known;
+  EXPECT_EQ(known.Priority("QmA"), mesh::DhtHelpPriority::Stranger) << "empty at first";
+  known.Set({"QmA", "QmB", "QmA"});
+  EXPECT_EQ(known.Count(), 2u);
+  EXPECT_EQ(known.Priority("QmA"), mesh::DhtHelpPriority::Known);
+  EXPECT_EQ(known.Priority("QmC"), mesh::DhtHelpPriority::Stranger);
+  known.Set({"QmC"});
+  EXPECT_EQ(known.Priority("QmA"), mesh::DhtHelpPriority::Stranger) << "replaced, not added to";
+  EXPECT_EQ(known.Priority("QmC"), mesh::DhtHelpPriority::Known);
+}

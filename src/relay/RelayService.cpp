@@ -353,6 +353,17 @@ std::optional<int64_t> RelayService::CountRegistrations() const {
   return count ? std::optional<int64_t>(*count) : std::nullopt;
 }
 
+std::optional<std::vector<std::string>> RelayService::HeldDevicePeerIds() const {
+  if (!started_ || !registrations_) {
+    return std::vector<std::string>{};
+  }
+  auto peer_ids = registrations_->HeldDevicePeerIds();
+  if (!peer_ids) {
+    return std::nullopt;
+  }
+  return std::move(*peer_ids);
+}
+
 std::optional<int64_t> RelayService::EndsAt() const {
   if (!started_ || !offers_) {
     return std::nullopt;

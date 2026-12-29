@@ -531,3 +531,24 @@ TEST_F(RelayReceiptsTest, AMemberRenewsPastTheInviteThatAdmittedIt) {
   EXPECT_EQ(Received(renewed).expires_at, now_ + 7 * kDay);
   EXPECT_EQ(registrations_->Find(friend_.id)->expires_at_ms, now_ + 7 * kDay);
 }
+
+// The devices the DHT knows when it walks for them: those on the cards of the owner and the members that hold; a
+// revoked member's and a registration without a card add none.
+TEST_F(RelayReceiptsTest, TheHeldDevicesAreTheOwnersAndTheMembersOnTheirCards) {
+  const auto device_of = [](const Account& account) {
+    return crypto::PeerIdFromMlDsaPublicKey(account.signing.public_key).value();
+  };
+  ASSERT_TRUE(registrations_->HeldDevicePeerIds()->empty()) << "nobody registered";
+  ASSERT_EQ(RegisterOwner().status, 200);
+  Object friend_extra = WithInvite(friend_, kNow);
+  friend_extra.set("account_card", friend_.Card());
+  ASSERT_EQ(Register(friend_, friend_extra).status, 200);
+  ASSERT_EQ(Register(stranger_, WithInvite(stranger_, kNow)).status, 200) << "no card";
+
+  std::vector<std::string> expected{device_of(owner_), device_of(friend_)};
+  std::sort(expected.begin(), expected.end());
+  EXPECT_EQ(registrations_->HeldDevicePeerIds().value(), expected);
+
+  ASSERT_EQ(RevokeInvite(friend_).status, 200);
+  EXPECT_EQ(registrations_->HeldDevicePeerIds().value(), std::vector<std::string>{device_of(owner_)}) << "revoked";
+}

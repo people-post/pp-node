@@ -752,6 +752,40 @@ Roe<std::vector<RelayRegistrations::Member>> RelayRegistrations::Members(const s
   return members;
 }
 
+Roe<std::vector<std::string>> RelayRegistrations::HeldDevicePeerIds() const {
+  constexpr size_t kPage = 256;
+  std::vector<std::string> peer_ids;
+  std::string after;
+  for (;;) {
+    auto page = Members(after, kPage);
+    if (!page) {
+      return page.error();
+    }
+    for (const Member& member : *page) {
+      const Registration& held = member.registration;
+      if (member.standing == "revoked" || held.account_card.empty()) {
+        continue;
+      }
+      const auto json = TryParseObject(held.account_card);
+      if (!json) {
+        continue;
+      }
+      if (const auto card = AccountCardFromJson(*json)) {
+        for (const auto& device : card->devices) {
+          peer_ids.push_back(device.peer_id);
+        }
+      }
+    }
+    if (page->size() < kPage) {
+      break;
+    }
+    after = page->back().registration.account_id;
+  }
+  std::sort(peer_ids.begin(), peer_ids.end());
+  peer_ids.erase(std::unique(peer_ids.begin(), peer_ids.end()), peer_ids.end());
+  return peer_ids;
+}
+
 std::optional<RelayAnswer> RelayRegistrations::CheckPayer(const std::string& account_id, const Object& body) const {
   return state_->CheckPayer(account_id, body);
 }

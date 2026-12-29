@@ -11,6 +11,7 @@
 #include "common/Error.h"
 #include "mesh/connectivity/MeshConnectivity.h"
 #include "mesh/host/MeshHost.h"
+#include "node/hosting/NodeMeshServices.h"
 
 #include <functional>
 #include <memory>
@@ -61,6 +62,11 @@ struct NodeBootstrapResult {
    * mapping reaches it (the relayed rung, home-node hn5; NodeHopPolicy). After `mesh`, so it goes first.
    */
   std::unique_ptr<mesh::MeshConnectivity> connectivity;
+  /**
+   * The askers the DHT knows when it walks for them (pp-cpp-mesh docs/DHT.md § 8.3): empty at start; the run loop sets
+   * the devices of the relay's owner and members (RelayService::HeldDevicePeerIds) as they change.
+   */
+  std::shared_ptr<NodeKnownAskers> known_askers = std::make_shared<NodeKnownAskers>();
 };
 
 /**

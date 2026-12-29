@@ -192,6 +192,10 @@ Deploy overlays: [CONFIGURATION.md](CONFIGURATION.md#pp-node-deploy-overlays). L
 
 ### Notes owed to the next release
 
+- **A node with the DHT on starts walking for strangers at upgrade** (pp-cpp-mesh v16.6.0, docs/DHT.md § 8.2):
+  `node.dht.help` not set follows `capabilities.dht`, so a node that takes part answers askers that ask it to walk,
+  within the free pool (`node.dht.help_limits`, CONFIGURATION.md). To keep it from helping, set `node.dht.help` (or
+  `PP_NODE_DHT_HELP`) false before the upgrade. Who takes part does not change in this release.
 - **pp-ledger lib-v7.8.0's B040 is a validation change at every height** (a config update can't change the network
   id). Before a network takes a ledger node of this release, its operator checks the network's history as pp-ledger's
   docs/ops/RELEASE.md § Networks and formats says: a node of the new build, started fresh from genesis, reaches the
