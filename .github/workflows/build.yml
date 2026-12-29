@@ -236,10 +236,13 @@ jobs:
               docker logs pp-node-ci-smoke || true
               exit 1
             fi
-            docker logs pp-node-ci-smoke 2>&1 | grep -E 'pp-node.build|node services' || true
-            if [ "$edition" = plus ] && ! docker logs pp-node-ci-smoke 2>&1 | grep -q 'node services started: relay mailbox store'; then
+            # Read once, then searched: grep -q on a pipe ends it early, and pipefail reads the writer's broken pipe as
+            # a failure.
+            logs="$(docker logs pp-node-ci-smoke 2>&1)"
+            grep -E 'pp-node.build|node services' <<<"$logs" || true
+            if [ "$edition" = plus ] && ! grep -q 'node services started: relay mailbox store' <<<"$logs"; then
               echo "pp-node-plus did not start its relay, mailbox and store" >&2
-              docker logs pp-node-ci-smoke || true
+              printf '%s\n' "$logs"
               exit 1
             fi
             docker rm -f pp-node-ci-smoke
