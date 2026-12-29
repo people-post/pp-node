@@ -2,10 +2,12 @@
 
 #include "core/base/EnvRead.h"
 
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <charconv>
 #include <cstdint>
+#include <limits>
 #include <string>
 
 namespace pp::node {
@@ -31,7 +33,14 @@ constexpr std::array<LimitField, 7> kLimitFields{{
     {"asker_per_minute", "PP_NODE_DHT_HELP_ASKER_PER_MINUTE", &mesh::DhtHelpLimits::asker_per_minute},
 }};
 
-/** A count in decimal digits only, up to the most a JSON integer holds; nullopt for anything else. */
+/**
+ * The most a limit may be: what a JSON integer holds, and what a count (size_t) holds on this build, so nothing is cut
+ * on the way in (on a 32-bit build 2^32 would read as 0).
+ */
+constexpr uint64_t kMostCount =
+    std::min<uint64_t>(static_cast<uint64_t>(INT64_MAX), std::numeric_limits<size_t>::max());
+
+/** A count in decimal digits only, up to kMostCount; nullopt for anything else. */
 std::optional<uint64_t> ParseCount(const std::string& text) {
   if (text.empty()) {
     return std::nullopt;
@@ -43,7 +52,7 @@ std::optional<uint64_t> ParseCount(const std::string& text) {
   }
   uint64_t value = 0;
   const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
-  if (ec != std::errc() || end != text.data() + text.size() || value > static_cast<uint64_t>(INT64_MAX)) {
+  if (ec != std::errc() || end != text.data() + text.size() || value > kMostCount) {
     return std::nullopt;
   }
   return value;
@@ -110,14 +119,16 @@ Roe<NodeDhtHelpConfig> ReadNodeDhtHelpConfig(const Object& node_section, const E
     if (Given(value)) {
       const auto parsed = ParseCount(value);
       if (!parsed) {
-        return Error(std::string(f.env) + " must be a count (0 or more), not '" + value + "'");
+        return Error(std::string(f.env) + " must be a count from 0 to " + std::to_string(kMostCount) + ", not '" +
+                     value + "'");
       }
       out.limits.*f.field = static_cast<size_t>(*parsed);
       set[i] = true;
     } else if (limits != nullptr && limits->contains(f.key)) {
       const auto parsed = limits->getNonNegInt(f.key);
-      if (!parsed || *parsed > static_cast<uint64_t>(INT64_MAX)) {
-        return Error(std::string("node.dht.help_limits.") + f.key + " must be a count (0 or more)");
+      if (!parsed || *parsed > kMostCount) {
+        return Error(std::string("node.dht.help_limits.") + f.key + " must be a count from 0 to " +
+                     std::to_string(kMostCount));
       }
       out.limits.*f.field = static_cast<size_t>(*parsed);
       set[i] = true;

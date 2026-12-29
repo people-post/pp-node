@@ -1421,8 +1421,8 @@ int main(int argc, char** argv) {
   // HN007: no new media relay work while the node is reached only through a public node; as configured otherwise.
   auto last_reach_check = last_mesh_publish;
   bool media_relay_serving = boot->config.mesh.capabilities.media_relay;
-  // The askers the DHT knows (pp-cpp-mesh docs/DHT.md § 8.3): the devices of the relay's owner and members, read now
-  // and every minute after; kept as they were when the registrations cannot be read.
+  // The askers the DHT knows (pp-cpp-mesh docs/DHT.md § 8.3): the devices of the relay's owner and members, looked at
+  // now and every minute after (read again only when they changed); kept as they were when they cannot be read.
   std::optional<std::chrono::steady_clock::time_point> last_known_askers;
   // MeshPump drives the mesh (the only driver); this loop only schedules node chores.
   int exit_code = 0;
@@ -1480,12 +1480,9 @@ int main(int argc, char** argv) {
     }
     if (!last_known_askers || now - *last_known_askers >= kKnownAskersEvery) {
       last_known_askers = now;
-      std::optional<std::vector<std::string>> held;
-      {
-        const std::lock_guard<std::timed_mutex> lock(services_mu);
-        held = node_services.HeldDevicePeerIds();
-      }
-      if (held) {
+      // No services_mu: it keeps other threads off the services while this loop restarts them, and only this loop
+      // does. The relay reads its registrations again only when they changed, which can take a while at a large count.
+      if (auto held = node_services.HeldDevicePeerIds()) {
         boot->known_askers->Set(std::move(*held));
       }
     }
