@@ -33,7 +33,7 @@ using namespace ::pp::core;
  * limits (`offers`' `limits.store`). Its upkeep: the sweeper every 10 minutes, and the scrubber, paced at
  * `scrub_bytes_per_s` so every blob is read back within `scrub_days`.
  *
- * Each account's `usage` carries the reach hint (FillReachHint: the mesh's reachability verdict, read at each call)
+ * Each account's `usage` carries the reach hint (the mesh's reachability verdict, read at each call)
  * and the relay's end (its provider's end notice).
  *
  * Lifecycle: Start after the relay role, before it serves; Stop before it.
@@ -44,8 +44,8 @@ public:
   /** How often the scrubber reads a share of `scrub_bytes_per_s` (that rate times this, a run). */
   static constexpr std::chrono::seconds kScrubInterval{10};
   /**
-   * No longer read (lib-v5.5.0): the reach hint reads the mesh's verdict at each call (FillReachHint). Kept for the
-   * library's API; it goes at the next major.
+   * No longer read (lib-v5.4.1): the reach hint reads the mesh's verdict at each call. Kept for the library's
+   * API; it goes at the next major.
    */
   static constexpr std::chrono::seconds kReachRefresh{10};
 

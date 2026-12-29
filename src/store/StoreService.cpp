@@ -1,6 +1,6 @@
 #include "node/store/StoreService.h"
 
-#include "node/store/StoreReachHint.h"
+#include "StoreReachHint.h"
 #include "node/store/StoreScrubber.h"
 #include "node/store/StoreSweeper.h"
 
