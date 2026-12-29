@@ -150,6 +150,10 @@ Roe<void> RelayService::Start(mesh::MeshHost& mesh, Options options) {
   }
   registration_store_ = std::shared_ptr<RegistrationStore>(std::move(*store));
   registrations_ = std::make_shared<RelayRegistrations>(registration_store_, std::move(registration_options));
+  {
+    const std::lock_guard<std::mutex> lock(held_mu_);
+    held_.reset(); // another store's: read afresh
+  }
   // Upkeep: challenges, registrations and receipt revokes past their time go every few minutes, not only at the next
   // start.
   upkeep_.Start(std::chrono::minutes(10), [store = registration_store_]() { (void)store->Expire(); });
@@ -351,6 +355,21 @@ std::optional<int64_t> RelayService::CountRegistrations() const {
   }
   auto count = registration_store_->CountRegistrations();
   return count ? std::optional<int64_t>(*count) : std::nullopt;
+}
+
+std::optional<std::vector<std::string>> RelayService::HeldDevicePeerIds() const {
+  if (!started_ || !registrations_) {
+    return std::vector<std::string>{};
+  }
+  const std::lock_guard<std::mutex> lock(held_mu_);
+  if (!held_ || registrations_->Stale(*held_)) {
+    auto read = registrations_->HeldDevices();
+    if (!read) {
+      return std::nullopt;
+    }
+    held_ = std::move(*read);
+  }
+  return held_->peer_ids;
 }
 
 std::optional<int64_t> RelayService::EndsAt() const {

@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -136,6 +137,12 @@ public:
   RelayStanding StandingOf(const std::string& account_id) const;
   /** Accounts registered here, the owner included (the owner's status page, home-node HN006); none until Start. */
   std::optional<int64_t> CountRegistrations() const;
+  /**
+   * RelayRegistrations::HeldDevices' PeerIds: empty until Start (or on a relay that is not on); none when the
+   * registrations could not be read. Read again only when they changed (RelayRegistrations::Stale): the set read last
+   * is kept, so a call with no change costs no store read.
+   */
+  std::optional<std::vector<std::string>> HeldDevicePeerIds() const;
 
   /**
    * What the relay enforces, for `offers`' `limits` (RP009) and `offer-set`'s check (RP010): each service it serves
@@ -195,6 +202,9 @@ private:
   std::string audience_;
   // Shared: a call still running after Stop holds what it uses (RelayEndpoint).
   std::shared_ptr<RelayRegistrations> registrations_;
+  /** HeldDevicePeerIds' last read, under held_mu_; none: not read since Start. */
+  mutable std::mutex held_mu_;
+  mutable std::optional<RelayRegistrations::HeldDeviceSet> held_;
   std::shared_ptr<RegistrationStore> registration_store_;
   std::shared_ptr<PaymentStore> payment_store_;
   std::shared_ptr<RelayLimitsNow> limits_;

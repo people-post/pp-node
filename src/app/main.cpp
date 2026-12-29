@@ -457,6 +457,18 @@ public:
 #endif
   }
 
+  /**
+   * The devices of the relay's owner and members whose registrations hold (RelayService::HeldDevicePeerIds): empty
+   * without a relay; none when they could not be read.
+   */
+  std::optional<std::vector<std::string>> HeldDevicePeerIds() const {
+#if defined(PP_NODE_HAS_RELAY)
+    return relay_.HeldDevicePeerIds();
+#else
+    return std::vector<std::string>{};
+#endif
+  }
+
   /** The relay's owner (its certificate's), when it has one. */
   std::optional<std::string> Owner() const {
 #if defined(PP_NODE_HAS_RELAY)
@@ -687,6 +699,7 @@ constexpr std::chrono::steady_clock::duration kPublishRetryMax = std::chrono::mi
 constexpr std::chrono::steady_clock::duration kPublishRetryRefused = std::chrono::hours(24);
 /** How often the listing is compared with the one published, and the least time between two publishes of a change. */
 constexpr std::chrono::steady_clock::duration kListingCheckEvery = std::chrono::seconds(5);
+constexpr std::chrono::steady_clock::duration kKnownAskersEvery = std::chrono::minutes(1);
 constexpr std::chrono::steady_clock::duration kListingRepublishMin = std::chrono::minutes(1);
 
 /**
@@ -1408,6 +1421,9 @@ int main(int argc, char** argv) {
   // HN007: no new media relay work while the node is reached only through a public node; as configured otherwise.
   auto last_reach_check = last_mesh_publish;
   bool media_relay_serving = boot->config.mesh.capabilities.media_relay;
+  // The askers the DHT knows (pp-cpp-mesh docs/DHT.md § 8.3): the devices of the relay's owner and members, looked at
+  // now and every minute after (read again only when they changed); kept as they were when they cannot be read.
+  std::optional<std::chrono::steady_clock::time_point> last_known_askers;
   // MeshPump drives the mesh (the only driver); this loop only schedules node chores.
   int exit_code = 0;
   while (!g_stop.load()) {
@@ -1432,6 +1448,7 @@ int main(int argc, char** argv) {
       break;
     } else if (*restarted) {
       root.info << "claimed: the relay now serves as " << node_services.Owner().value_or("?") << "'s";
+      last_known_askers.reset(); // its owner's devices are known from now on
     }
     const auto now = std::chrono::steady_clock::now();
     if (const bool allowed = listed && !upgrade_notice->CallsHeld(); allowed != relay_calls_allowed) {
@@ -1459,6 +1476,14 @@ int main(int argc, char** argv) {
       last_mesh_publish = now;
       if (auto published = publish_listing(); !published) {
         NotePublishFailure(root, "mesh directory renew failed: ", published.error());
+      }
+    }
+    if (!last_known_askers || now - *last_known_askers >= kKnownAskersEvery) {
+      last_known_askers = now;
+      // No services_mu: it keeps other threads off the services while this loop restarts them, and only this loop
+      // does. The relay reads its registrations again only when they changed, which can take a while at a large count.
+      if (auto held = node_services.HeldDevicePeerIds()) {
+        boot->known_askers->Set(std::move(*held));
       }
     }
     if (now - last_reach_check >= kListingCheckEvery) {

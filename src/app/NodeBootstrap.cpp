@@ -100,6 +100,13 @@ Roe<NodeDataDir> OpenPpNodeDataDir(const NodeBootstrapOptions& options) {
   NormalizeMeshConfig(config->mesh);
   FinishNodeOutward(*outward, config->mesh);
   config->outward = std::move(*outward);
+  // Walking in the DHT for askers (pp-cpp-mesh docs/DHT.md § 8.2): unset, a node that takes part helps.
+  auto dht_help = ReadNodeDhtHelpConfig(
+      config->node, [](const char* name) { return std::getenv(name); }, config->mesh.capabilities.dht);
+  if (!dht_help) {
+    return dht_help.error();
+  }
+  config->dht_help = *dht_help;
 
   // A data root of its own by default, never the desktop app's; a deployment names its volume.
   AppPaths::DataDir(config->data_dir.empty()
@@ -348,7 +355,12 @@ Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options) {
     log.info << "amp stack listen=" << ::pp::logging::LogAddress(mesh->AmpListenMultiaddr());
     // It asks only its helpers to look others up, and nobody without them (home-node HN009).
     StartOrgSeedServices(*mesh, *identity, config->mesh, ResolveMeshRole(config->mesh) == MeshRole::Node,
-                         AppVersionString(), HelperPeerIds(config->outward));
+                         AppVersionString(), HelperPeerIds(config->outward),
+                         NodeDhtHelp{.help = config->dht_help.help,
+                                     .limits = config->dht_help.limits,
+                                     .priority = [known = result.known_askers](const std::string& asker) {
+                                       return known->Priority(asker);
+                                     }});
     // The relayed rung parks through this (the mesh parks a serving node only where its owner wired reach): the hop
     // policy names the helpers to park on; the run loop pushes it again as their addresses change.
     result.connectivity = std::make_unique<mesh::MeshConnectivity>();

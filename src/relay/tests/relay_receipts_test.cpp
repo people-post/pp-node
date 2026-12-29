@@ -531,3 +531,57 @@ TEST_F(RelayReceiptsTest, AMemberRenewsPastTheInviteThatAdmittedIt) {
   EXPECT_EQ(Received(renewed).expires_at, now_ + 7 * kDay);
   EXPECT_EQ(registrations_->Find(friend_.id)->expires_at_ms, now_ + 7 * kDay);
 }
+
+// The devices the DHT knows when it walks for them: those on the cards of the owner and the members that hold; a
+// revoked member's and a registration without a card add none. A call that changes them makes the set read out of date,
+// and so does the end of a registration in it.
+TEST_F(RelayReceiptsTest, TheHeldDevicesAreTheOwnersAndTheMembersOnTheirCards) {
+  const auto device_of = [](const Account& account) {
+    return crypto::PeerIdFromMlDsaPublicKey(account.signing.public_key).value();
+  };
+  auto none = registrations_->HeldDevices();
+  ASSERT_TRUE(none) << none.error().message;
+  EXPECT_TRUE(none->peer_ids.empty()) << "nobody registered";
+  EXPECT_FALSE(registrations_->Stale(*none));
+  ASSERT_EQ(RegisterOwner().status, 200);
+  EXPECT_TRUE(registrations_->Stale(*none)) << "a registration since";
+  Object friend_extra = WithInvite(friend_, kNow, 30 * kDay);
+  friend_extra.set("account_card", friend_.Card());
+  ASSERT_EQ(Register(friend_, friend_extra).status, 200);
+  ASSERT_EQ(Register(stranger_, WithInvite(stranger_, kNow)).status, 200) << "no card";
+
+  std::vector<std::string> expected{device_of(owner_), device_of(friend_)};
+  std::sort(expected.begin(), expected.end());
+  auto held = registrations_->HeldDevices();
+  ASSERT_TRUE(held);
+  EXPECT_EQ(held->peer_ids, expected);
+  EXPECT_FALSE(registrations_->Stale(*held));
+  EXPECT_EQ(held->until_ms, registrations_->Find(friend_.id)->expires_at_ms) << "the earliest end read in";
+  now_ = held->until_ms;
+  EXPECT_TRUE(registrations_->Stale(*held)) << "the friend's registration ended";
+  now_ = kNow;
+
+  ASSERT_EQ(RevokeInvite(friend_).status, 200);
+  EXPECT_TRUE(registrations_->Stale(*held));
+  EXPECT_EQ(registrations_->HeldDevices()->peer_ids, std::vector<std::string>{device_of(owner_)}) << "revoked";
+}
+
+// A card holds at most kMaxAccountCardDevices devices (checked at registration); no more of one are taken whatever the
+// store holds, so one member counts for at most that many askers.
+TEST_F(RelayReceiptsTest, NoMoreThanACardsMostDevicesAreTakenFromOne) {
+  ASSERT_EQ(RegisterOwner().status, 200);
+  auto store = relay::RegistrationStore::Open(dir_.string(), [this] { return now_; });
+  ASSERT_TRUE(store) << store.error().message;
+  relay::Registration many = registrations_->Find(owner_.id).value();
+  auto devices = std::make_shared<Array>();
+  for (int i = 0; i < 9; ++i) {
+    auto device = std::make_shared<Object>();
+    device->set("peer_id", "QmDevice" + std::to_string(i));
+    devices->elements.emplace_back(device);
+  }
+  Object card;
+  card.set("devices", devices);
+  many.account_card = DumpJson(card);
+  ASSERT_TRUE((*store)->PutRegistration(many));
+  EXPECT_EQ(registrations_->HeldDevices()->peer_ids.size(), core::kMaxAccountCardDevices);
+}

@@ -16,7 +16,10 @@
 #include <sodium.h>
 
 #include <algorithm>
+#include <atomic>
+#include <functional>
 #include <mutex>
+#include <unordered_map>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -57,6 +60,20 @@ struct RelayRegistrations::State {
   PaidTime paid_time;
   /** The receipt revokes held (the store's, read once), under `mu`. */
   mutable std::vector<core::ProviderReceiptRevoke> revokes;
+  /** Registration calls run, bumped after each (HeldDevices reads again when it moved). */
+  mutable std::atomic<uint64_t> changes{0};
+  /**
+   * HeldDevices' cards as last read, by account: the card's length and hash, and its devices, so an unchanged card is
+   * not parsed again. Two cards of one account that match on both would keep the earlier card's devices, its own and
+   * checked at its registration.
+   */
+  struct CardDevices {
+    size_t size = 0;
+    size_t hash = 0;
+    std::vector<std::string> peer_ids;
+  };
+  mutable std::mutex cards_mu;
+  mutable std::unordered_map<std::string, CardDevices> cards;
 
   int64_t Now() const { return options.clock ? options.clock() : util::NowUnixMs(); }
 
@@ -696,13 +713,25 @@ void RelayRegistrations::AddCalls(RelayCallRouter& router) const {
   const std::shared_ptr<const State> state = state_;
   const CallerKey keys = state->Keys(state);
   router.Add("register_start", [state](const std::string&, const Object& body) { return state->RegisterStart(body); });
-  router.Add("register",
-             [state](const std::string& peer_id, const Object& body) { return state->Register(peer_id, body); });
-  router.Add("revoke", [state, keys](const std::string&, const Object& body) { return state->Revoke(body, keys); });
-  router.Add("invite-revoke",
-             [state, keys](const std::string&, const Object& body) { return state->InviteRevoke(body, keys); });
-  router.Add("receipt", [state, keys](const std::string&, const Object& body) { return state->Renew(body, keys); });
-  router.Add("receipt-revoke", [state](const std::string&, const Object& body) { return state->ReceiptRevoke(body); });
+  // A call that may change a registration counts once it has run, so a read begun before it is read again.
+  const auto counted = [state](RelayAnswer answer) {
+    ++state->changes;
+    return answer;
+  };
+  router.Add("register", [state, counted](const std::string& peer_id, const Object& body) {
+    return counted(state->Register(peer_id, body));
+  });
+  router.Add("revoke", [state, keys, counted](const std::string&, const Object& body) {
+    return counted(state->Revoke(body, keys));
+  });
+  router.Add("invite-revoke", [state, keys, counted](const std::string&, const Object& body) {
+    return counted(state->InviteRevoke(body, keys));
+  });
+  router.Add("receipt", [state, keys, counted](const std::string&, const Object& body) {
+    return counted(state->Renew(body, keys));
+  });
+  router.Add("receipt-revoke",
+             [state, counted](const std::string&, const Object& body) { return counted(state->ReceiptRevoke(body)); });
   router.Add("account_card", [state](const std::string&, const Object& body) { return state->AccountCardOf(body); });
 }
 
@@ -750,6 +779,88 @@ Roe<std::vector<RelayRegistrations::Member>> RelayRegistrations::Members(const s
     members.push_back(std::move(member));
   }
   return members;
+}
+
+namespace {
+
+/**
+ * The devices' PeerIds on a card's JSON, at most kMaxAccountCardDevices. The card was checked whole at registration:
+ * they are read as they are, not checked again.
+ */
+std::vector<std::string> CardDevicePeerIds(const std::string& card_text) {
+  std::vector<std::string> peer_ids;
+  const auto card = TryParseObject(card_text);
+  const Array* devices = card ? card->getArray("devices") : nullptr;
+  if (devices == nullptr) {
+    return peer_ids;
+  }
+  for (const Value& device : devices->elements) {
+    if (peer_ids.size() == core::kMaxAccountCardDevices) {
+      break;
+    }
+    const auto* entry = std::get_if<ObjectPtr>(&device);
+    if (entry == nullptr || *entry == nullptr) {
+      continue;
+    }
+    if (auto peer_id = (*entry)->getString("peer_id"); peer_id && !peer_id->empty()) {
+      peer_ids.push_back(std::move(*peer_id));
+    }
+  }
+  return peer_ids;
+}
+
+} // namespace
+
+Roe<RelayRegistrations::HeldDeviceSet> RelayRegistrations::HeldDevices() const {
+  constexpr size_t kPage = 256;
+  HeldDeviceSet held;
+  held.changes = state_->changes.load();
+  const std::lock_guard<std::mutex> lock(state_->cards_mu); // one read at a time: the cards it keeps are its own
+  auto& cards = state_->cards;
+  std::unordered_map<std::string, State::CardDevices> seen;
+  std::string after;
+  for (;;) {
+    auto page = Members(after, kPage);
+    if (!page) {
+      return page.error();
+    }
+    for (const Member& member : *page) {
+      const Registration& registration = member.registration;
+      if (member.standing == "revoked" || registration.account_card.empty()) {
+        continue;
+      }
+      if (registration.expires_at_ms > 0 && (held.until_ms == 0 || registration.expires_at_ms < held.until_ms)) {
+        held.until_ms = registration.expires_at_ms;
+      }
+      State::CardDevices read;
+      read.size = registration.account_card.size();
+      read.hash = std::hash<std::string>{}(registration.account_card);
+      if (const auto known = cards.find(registration.account_id);
+          known != cards.end() && known->second.size == read.size && known->second.hash == read.hash) {
+        read.peer_ids = known->second.peer_ids;
+      } else {
+        read.peer_ids = CardDevicePeerIds(registration.account_card);
+      }
+      held.peer_ids.insert(held.peer_ids.end(), read.peer_ids.begin(), read.peer_ids.end());
+      seen.emplace(registration.account_id, std::move(read));
+    }
+    if (page->size() < kPage) {
+      break;
+    }
+    after = page->back().registration.account_id;
+  }
+  cards = std::move(seen); // an account no longer read in is dropped
+  std::sort(held.peer_ids.begin(), held.peer_ids.end());
+  held.peer_ids.erase(std::unique(held.peer_ids.begin(), held.peer_ids.end()), held.peer_ids.end());
+  return held;
+}
+
+bool RelayRegistrations::Stale(const HeldDeviceSet& held) const {
+  return held.changes != state_->changes.load() || (held.until_ms != 0 && state_->Now() >= held.until_ms);
+}
+
+uint64_t RelayRegistrations::Changes() const {
+  return state_->changes.load();
 }
 
 std::optional<RelayAnswer> RelayRegistrations::CheckPayer(const std::string& account_id, const Object& body) const {

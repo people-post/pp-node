@@ -91,6 +91,26 @@ public:
   bool Revoked(const std::string& account_id) const;
   /** The account's registration while it holds. */
   std::optional<Registration> Find(const std::string& account_id) const;
+  /** The devices of the accounts whose registrations hold (HeldDevices), as read at one time. */
+  struct HeldDeviceSet {
+    /** Sorted, each once. */
+    std::vector<std::string> peer_ids;
+    /** Changes() when the read began. */
+    uint64_t changes = 0;
+    /** The earliest end of a registration read in (epoch ms); 0: none. Past it, the set is read again. */
+    int64_t until_ms = 0;
+  };
+  /**
+   * The PeerIds of the devices on the cards of the owner and the members whose registrations hold, not revoked: the
+   * cards as registered (each checked then, so at most kMaxAccountCardDevices of a card are taken). A registration
+   * without a card adds none. Admission is the owner's act (its own registration, its invite or a receipt it or this
+   * relay signed), so each account here is one the owner let in.
+   */
+  Roe<HeldDeviceSet> HeldDevices() const;
+  /** `held` is out of date: a registration call has run since it was read, or a registration in it ended. */
+  bool Stale(const HeldDeviceSet& held) const;
+  /** Counts the registration calls run (register, revoke, invite-revoke, receipt, receipt-revoke), success or not. */
+  uint64_t Changes() const;
 
   /**
    * A call only the owner makes (pp-specs OWNER_STATUS.md; `invite-revoke`): `owner_only` (403) when the relay names
