@@ -130,6 +130,48 @@ TEST(NodeConfigTest, TheFileSetsTheUnansweredSendWindow) {
   EXPECT_FALSE(absent->mesh.limits.unanswered_send_window.has_value()) << "absent: the preset";
 }
 
+// `mesh.media_relay_strangers`: pp-node's own key in the shared `mesh` section, `always` when absent; `never` or `always`
+// only, anything else refusing the load and naming the key; the environment's form over the file's, refused the same.
+TEST(NodeConfigTest, MediaRelayStrangersIsReadAndAnythingElseRefused) {
+  EnvGuard config("PP_CONFIG");
+  EnvGuard old_config("PP_BROWSER_CONFIG");
+  const auto load = [](const std::string& json) {
+    pp::node::ResetActiveBackendForTest();
+    const auto path = WriteConfig(json);
+    auto loaded = Load(path);
+    std::filesystem::remove(path);
+    pp::node::ResetActiveBackendForTest();
+    return loaded;
+  };
+  auto absent = load(R"({ "mesh": { "capabilities": { "media_relay": true } } })");
+  ASSERT_TRUE(static_cast<bool>(absent)) << absent.error().message;
+  EXPECT_EQ(absent->media_relay_strangers, pp::mesh::RelayStrangers::Always) << "absent: as before";
+  auto never = load(R"({ "mesh": { "media_relay_strangers": "never" } })");
+  ASSERT_TRUE(static_cast<bool>(never)) << never.error().message;
+  EXPECT_EQ(never->media_relay_strangers, pp::mesh::RelayStrangers::Never);
+  auto always = load(R"({ "mesh": { "media_relay_strangers": "always" } })");
+  ASSERT_TRUE(static_cast<bool>(always)) << always.error().message;
+  EXPECT_EQ(always->media_relay_strangers, pp::mesh::RelayStrangers::Always);
+  for (const char* bad :
+       {R"({ "mesh": { "media_relay_strangers": "sometimes" } })",
+        R"({ "mesh": { "media_relay_strangers": "Never" } })", R"({ "mesh": { "media_relay_strangers": false } })",
+        R"({ "mesh": { "media_relay_strangers": null } })", R"({ "mesh": { "media_relay_strangers": "" } })"}) {
+    auto refused = load(bad);
+    ASSERT_FALSE(static_cast<bool>(refused)) << bad;
+    EXPECT_NE(refused.error().message.find("mesh.media_relay_strangers"), std::string::npos) << refused.error().message;
+  }
+
+  using pp::mesh::RelayStrangers;
+  EXPECT_EQ(pp::node::MediaRelayStrangersWithEnv(RelayStrangers::Never, nullptr).value(), RelayStrangers::Never);
+  EXPECT_EQ(pp::node::MediaRelayStrangersWithEnv(RelayStrangers::Never, "").value(), RelayStrangers::Never)
+      << "empty: not set";
+  EXPECT_EQ(pp::node::MediaRelayStrangersWithEnv(RelayStrangers::Never, "always").value(), RelayStrangers::Always);
+  EXPECT_EQ(pp::node::MediaRelayStrangersWithEnv(RelayStrangers::Always, "never").value(), RelayStrangers::Never);
+  auto refused = pp::node::MediaRelayStrangersWithEnv(RelayStrangers::Never, "off");
+  ASSERT_FALSE(static_cast<bool>(refused)) << "a wrong value is refused, never read as always";
+  EXPECT_NE(refused.error().message.find("PP_NODE_MEDIA_RELAY_STRANGERS"), std::string::npos);
+}
+
 TEST(NodeConfigTest, NoFileNamedIsTheDefaults) {
   EnvGuard config("PP_CONFIG");
   EnvGuard old_config("PP_CONFIG");

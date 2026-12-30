@@ -38,6 +38,59 @@ size_t NodeKnownAskers::Count() const {
   return peer_ids_->size();
 }
 
+std::optional<mesh::RelayStrangers> ParseMediaRelayStrangers(const std::string& text) {
+  if (text == "always") {
+    return mesh::RelayStrangers::Always;
+  }
+  if (text == "never") {
+    return mesh::RelayStrangers::Never;
+  }
+  return std::nullopt;
+}
+
+NodeMediaRelayMembers::NodeMediaRelayMembers(const mesh::RelayStrangers strangers) : strangers_(strangers) {}
+
+std::optional<mesh::MediaRelayAdmissionPolicy> NodeMediaRelayMembers::Next(
+    const std::optional<std::vector<std::string>>& held) const {
+  if (strangers_ != mesh::RelayStrangers::Never || !held) {
+    return std::nullopt; // always: nothing to push; a failed read: the set in place stays
+  }
+  std::unordered_set<std::string> next(held->begin(), held->end());
+  if (in_place_ && *in_place_ == next) {
+    return std::nullopt;
+  }
+  mesh::MediaRelayAdmissionPolicy policy;
+  policy.contact_peer_ids = std::move(next);
+  policy.strangers = mesh::RelayStrangers::Never;
+  return policy;
+}
+
+void NodeMediaRelayMembers::Pushed(const mesh::MediaRelayAdmissionPolicy& policy) {
+  in_place_ = policy.contact_peer_ids;
+}
+
+bool NodeMediaRelayMembers::Ready() const {
+  return strangers_ != mesh::RelayStrangers::Never || in_place_.has_value();
+}
+
+std::optional<size_t> NodeMediaRelayMembers::Count() const {
+  return in_place_ ? std::optional<size_t>(in_place_->size()) : std::nullopt;
+}
+
+bool PushMediaRelayMembers(mesh::MeshHost& mesh, NodeMediaRelayMembers& members,
+                           const std::optional<std::vector<std::string>>& held) {
+  auto policy = members.Next(held);
+  if (!policy) {
+    return false;
+  }
+  const bool was_ready = members.Ready();
+  if (!mesh.SetMediaRelayAdmission(*policy)) {
+    return false; // the media relay is not running: nothing in place, read again next time
+  }
+  members.Pushed(*policy);
+  return !was_ready;
+}
+
 using namespace ::pp::core;
 
 void ApplyNodeHosting(mesh::MeshHostConfig& cfg, const MeshConfig& mesh, bool node_role) {
@@ -170,23 +223,30 @@ mesh::MediaRelayTerms MediaRelayTermsFrom(const MeshConfig& config) {
   return terms;
 }
 
-void ApplyOrgSeedAdmission(mesh::MeshHost& mesh) {
+void ApplyOrgSeedAdmission(mesh::MeshHost& mesh, const mesh::RelayStrangers media_strangers) {
   // Strangers always: an org seed serves everyone, whatever its reachability (no contact list to rely on).
   // Each is false (nothing set) when that relay is not running: this node does not host it.
   mesh::CircuitRelayAdmissionPolicy circuit;
   circuit.strangers = mesh::RelayStrangers::Always;
   (void)mesh.SetCircuitRelayAdmission(std::move(circuit));
+  if (media_strangers == mesh::RelayStrangers::Never) {
+    // No new work first, then the rule: the mesh's default (no rule) would serve everyone. The host turns serving on
+    // once its members are in place (PushMediaRelayMembers).
+    (void)mesh.SetMediaRelayServeInbound(false);
+  }
   mesh::MediaRelayAdmissionPolicy media;
-  media.strangers = mesh::RelayStrangers::Always;
+  media.strangers = media_strangers;
   (void)mesh.SetMediaRelayAdmission(std::move(media));
 }
 
 void StartOrgSeedServices(mesh::MeshHost& mesh, IdentityStore& identity, const MeshConfig& config, const bool node_role,
                           const std::string& node_version, std::optional<std::vector<std::string>> query_peer_keys,
-                          NodeDhtHelp help, NodeDhtReach reach) {
+                          NodeDhtHelp help, NodeDhtReach reach, const mesh::RelayStrangers media_strangers) {
   if (mesh.LocalPeerId().empty()) {
     return; // Amp is down
   }
+  // Who the relays admit first: the media relay took work from the end of Start on the mesh's default (everyone).
+  ApplyOrgSeedAdmission(mesh, media_strangers);
   if (node_role) {
     mesh.SetAdvertisedNodeInfo(node_version, {});
   }
@@ -205,7 +265,6 @@ void StartOrgSeedServices(mesh::MeshHost& mesh, IdentityStore& identity, const M
     mesh.SetOwnDirectoryRow(LocalMeshOwnRow(identity, config, node_version));
   }
   mesh.SetMediaRelayTerms(MediaRelayTermsFrom(config));
-  ApplyOrgSeedAdmission(mesh);
 }
 
 } // namespace pp::node

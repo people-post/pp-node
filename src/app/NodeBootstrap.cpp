@@ -110,6 +110,12 @@ Roe<NodeDataDir> OpenPpNodeDataDir(const NodeBootstrapOptions& options) {
     return dht_help.error();
   }
   config->dht_help = *dht_help;
+  auto media_strangers =
+      MediaRelayStrangersWithEnv(config->media_relay_strangers, std::getenv("PP_NODE_MEDIA_RELAY_STRANGERS"));
+  if (!media_strangers) {
+    return media_strangers.error();
+  }
+  config->media_relay_strangers = *media_strangers;
 
   // A data root of its own by default, never the desktop app's; a deployment names its volume.
   AppPaths::DataDir(config->data_dir.empty()
@@ -372,15 +378,16 @@ Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options) {
     // Before the DHT, which reads its reach record (pp-cpp-mesh docs/DHT.md § 4.2): a peer held down is passed over at
     // the addresses its dials failed at until its retry time, and leaves the routing table once gone.
     // It asks only its helpers to look others up, and nobody without them (home-node HN009).
-    StartOrgSeedServices(*mesh, *identity, config->mesh, ResolveMeshRole(config->mesh) == MeshRole::Node,
-                         AppVersionString(), HelperPeerIds(config->outward),
-                         NodeDhtHelp{.help = config->dht_help.help,
-                                     .limits = config->dht_help.limits,
-                                     .priority = [known = result.known_askers](
-                                                     const std::string& asker) { return known->Priority(asker); }},
-                         NodeDhtReach{.facts = [connectivity = result.connectivity.get()](const std::string& peer_id) {
-                           return connectivity->ReachFacts(peer_id);
-                         }});
+    StartOrgSeedServices(
+        *mesh, *identity, config->mesh, ResolveMeshRole(config->mesh) == MeshRole::Node, AppVersionString(),
+        HelperPeerIds(config->outward),
+        NodeDhtHelp{
+            .help = config->dht_help.help,
+            .limits = config->dht_help.limits,
+            .priority = [known = result.known_askers](const std::string& asker) { return known->Priority(asker); }},
+        NodeDhtReach{.facts = [connectivity = result.connectivity.get()](
+                                  const std::string& peer_id) { return connectivity->ReachFacts(peer_id); }},
+        config->media_relay_strangers);
   } else {
     log.warning << "mesh disabled (mesh_enabled=false); peer mesh underlay off";
   }

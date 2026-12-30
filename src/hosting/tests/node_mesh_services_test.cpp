@@ -7,6 +7,7 @@
 #include "core/crypto/SignedBytes.h"
 #include "core/crypto/TypedBlob.h"
 #include "mesh/discovery/MeshNodeHitCodec.h"
+#include "mesh/l4/media_relay/client/MediaRelayClientCoordinator.h"
 #include "mesh/testing/host_testing.h"
 #include "mesh/testing/mesh_test_harness.h"
 
@@ -404,4 +405,175 @@ TEST(NodeMeshServicesTest, KnownAskersAreTheLastSetGiven) {
   known.Set({"QmC"});
   EXPECT_EQ(known.Priority("QmA"), mesh::DhtHelpPriority::Stranger) << "replaced, not added to";
   EXPECT_EQ(known.Priority("QmC"), mesh::DhtHelpPriority::Known);
+}
+
+// `mesh.media_relay_strangers` takes its two words only: anything else is refused by the caller, never read as one.
+TEST(NodeMeshServicesTest, MediaRelayStrangersIsNeverOrAlways) {
+  EXPECT_EQ(ParseMediaRelayStrangers("always"), std::optional(mesh::RelayStrangers::Always));
+  EXPECT_EQ(ParseMediaRelayStrangers("never"), std::optional(mesh::RelayStrangers::Never));
+  for (const char* other : {"", "Never", "ALWAYS", "unless_unreachable", "no", "false", " never", "never "}) {
+    EXPECT_EQ(ParseMediaRelayStrangers(other), std::nullopt) << "'" << other << "'";
+  }
+}
+
+// Under `never` the members are a set replaced whole when a read gives another one; a failed read keeps the set in
+// place (never emptied, never opened to strangers), and the relay takes no new work until a first set is in place.
+// Under `always` there is nothing to push.
+TEST(NodeMeshServicesTest, TheMediaRelaysMembersAreTheLastSetRead) {
+  NodeMediaRelayMembers always;
+  EXPECT_TRUE(always.Ready());
+  EXPECT_FALSE(always.Next(std::vector<std::string>{"QmA"}).has_value()) << "always: strangers served, nothing pushed";
+  EXPECT_FALSE(always.Count().has_value());
+
+  NodeMediaRelayMembers members(mesh::RelayStrangers::Never);
+  EXPECT_FALSE(members.Ready()) << "no set yet: no new work";
+  EXPECT_FALSE(members.Next(std::nullopt).has_value()) << "a failed first read: still none";
+  EXPECT_FALSE(members.Ready());
+
+  auto first = members.Next(std::vector<std::string>{"QmA", "QmB", "QmA"});
+  ASSERT_TRUE(first.has_value());
+  EXPECT_EQ(first->strangers, std::optional(mesh::RelayStrangers::Never));
+  EXPECT_EQ(first->contact_peer_ids, (std::unordered_set<std::string>{"QmA", "QmB"}));
+  EXPECT_FALSE(members.Ready()) << "ready once the mesh took it";
+  members.Pushed(*first);
+  EXPECT_TRUE(members.Ready());
+  EXPECT_EQ(members.Count(), std::optional<size_t>(2));
+
+  EXPECT_FALSE(members.Next(std::vector<std::string>{"QmB", "QmA"}).has_value()) << "the same set: nothing to push";
+  EXPECT_FALSE(members.Next(std::nullopt).has_value()) << "a failed read keeps the set in place";
+
+  auto removed = members.Next(std::vector<std::string>{"QmB"});
+  ASSERT_TRUE(removed.has_value()) << "a member removed: pushed";
+  EXPECT_EQ(removed->contact_peer_ids, (std::unordered_set<std::string>{"QmB"}));
+  members.Pushed(*removed);
+
+  auto none = members.Next(std::vector<std::string>{});
+  ASSERT_TRUE(none.has_value()) << "the last member gone: an empty set read is pushed, not kept";
+  EXPECT_TRUE(none->contact_peer_ids.empty());
+  EXPECT_EQ(none->strangers, std::optional(mesh::RelayStrangers::Never)) << "still never: empty is nobody, not all";
+  members.Pushed(*none);
+  EXPECT_TRUE(members.Ready());
+  EXPECT_EQ(members.Count(), std::optional<size_t>(0));
+}
+
+namespace {
+
+/**
+ * A device (A, a bare Amp stack) asking the org seed (B, a mesh host on the other stack) for a media relay quote, as a
+ * call does. B is started as pp-node starts it: StartOrgSeedServices with `strangers`, after Start left its media relay
+ * serving.
+ */
+class MediaRelayQuoteRig {
+public:
+  explicit MediaRelayQuoteRig(const mesh::RelayStrangers strangers) : dir_(TempDir()) {
+    EnsureSodiumInit();
+    std::filesystem::create_directories(dir_);
+    identity_ = std::make_unique<IdentityStore>(dir_.string(), "node");
+    auto harness = mesh::test::AmpMeshHarness::Create();
+    if (!harness || !identity_->SetDek(ByteVector(kDataEncryptionKeySize, 7)) || !identity_->LoadOrCreate()) {
+      return;
+    }
+    h_ = std::move(*harness);
+    b_ = std::make_unique<mesh::MeshHost>(mesh::MeshExecutors{}, metrics_);
+    if (!mesh::test::AttachAmpStack(*b_, std::move(h_->stack_b), h_->ma_b) ||
+        !h_->runtime_a->RegisterEndpoint(h_->peer_id_b, h_->ma_b).isOk()) {
+      return;
+    }
+    (void)b_->SetMediaRelayServeInbound(true); // as Start leaves a node that hosts the media relay
+    StartOrgSeedServices(*b_, *identity_, AllCapabilities(), /*node_role=*/true, "9.9.9", std::vector<std::string>{},
+                         {}, {}, strangers);
+    client_ = std::make_unique<mesh::MediaRelayClientCoordinator>(*h_->runtime_a);
+    client_->Start();
+    ready_ = true;
+  }
+
+  ~MediaRelayQuoteRig() {
+    if (client_) {
+      client_->Stop();
+    }
+    client_.reset();
+    if (b_) {
+      b_->Stop();
+    }
+    b_.reset();
+    h_.reset();
+    identity_.reset();
+    std::filesystem::remove_all(dir_);
+  }
+
+  bool Ready() const { return ready_; }
+  mesh::MeshHost& B() { return *b_; }
+  const std::string& DeviceA() const { return h_->peer_id_a; }
+
+  /** Whether B quotes A a session: none when no answer came. */
+  std::optional<bool> Quoted() {
+    auto done = std::make_shared<std::optional<bool>>();
+    mesh::MediaRelayQuoteRequest request;
+    request.session_id = "call-" + std::to_string(++calls_);
+    request.participants = 2;
+    (void)client_->StartQuote(h_->peer_id_b, request,
+                              [done](mesh::MediaRelayRoe<mesh::MediaRelayQuote> quote) { *done = quote && quote->ok; });
+    for (int i = 0; i < 3000 && !done->has_value(); ++i) {
+      b_->Tick();
+      if (h_->stack_a) {
+        h_->stack_a->Pump();
+        h_->stack_a->Tick();
+      }
+      h_->clock->Advance(10);
+    }
+    return *done;
+  }
+
+private:
+  static std::filesystem::path TempDir() {
+    return std::filesystem::temp_directory_path() /
+           ("pp_node_hosting_media_members_test_" + std::to_string(std::random_device{}()));
+  }
+
+  std::filesystem::path dir_;
+  MetricsRegistry metrics_;
+  std::unique_ptr<IdentityStore> identity_;
+  std::unique_ptr<mesh::test::AmpMeshHarness> h_;
+  std::unique_ptr<mesh::MeshHost> b_;
+  std::unique_ptr<mesh::MediaRelayClientCoordinator> client_;
+  bool ready_ = false;
+  int calls_ = 0;
+};
+
+} // namespace
+
+// Unset (`always`), the org seed's media relay quotes a stranger, as it always has.
+TEST(NodeMeshServicesTest, AnOrgSeedsMediaRelayQuotesAStrangerUnderAlways) {
+  MediaRelayQuoteRig rig(mesh::RelayStrangers::Always);
+  ASSERT_TRUE(rig.Ready());
+  EXPECT_TRUE(rig.B().Serving().media_relay);
+  EXPECT_EQ(rig.Quoted(), std::optional<bool>(true));
+}
+
+// Under `never`: no new work from the start until the members are in place (not the mesh's default, which serves all);
+// then a member's device is quoted and a stranger is not; a failed read keeps the member; a member removed is refused.
+TEST(NodeMeshServicesTest, UnderNeverTheMediaRelayQuotesMembersOnly) {
+  MediaRelayQuoteRig rig(mesh::RelayStrangers::Never);
+  ASSERT_TRUE(rig.Ready());
+  EXPECT_FALSE(rig.B().Serving().media_relay) << "no new work before the first set";
+  EXPECT_EQ(rig.Quoted(), std::optional<bool>(false)) << "nobody quoted before the first set";
+
+  NodeMediaRelayMembers members(mesh::RelayStrangers::Never);
+  EXPECT_TRUE(PushMediaRelayMembers(rig.B(), members, std::vector<std::string>{"QmSomeoneElse"}))
+      << "the first set in place: the caller turns serving on";
+  ASSERT_TRUE(rig.B().SetMediaRelayServeInbound(true));
+  EXPECT_EQ(rig.Quoted(), std::optional<bool>(false)) << "a stranger is refused";
+
+  EXPECT_FALSE(PushMediaRelayMembers(rig.B(), members, std::vector<std::string>{"QmSomeoneElse", rig.DeviceA()}))
+      << "already ready";
+  EXPECT_EQ(rig.Quoted(), std::optional<bool>(true)) << "a member's device is quoted";
+
+  EXPECT_FALSE(PushMediaRelayMembers(rig.B(), members, std::nullopt));
+  EXPECT_EQ(rig.Quoted(), std::optional<bool>(true)) << "a failed read keeps the member";
+
+  EXPECT_FALSE(PushMediaRelayMembers(rig.B(), members, std::vector<std::string>{"QmSomeoneElse"}));
+  EXPECT_EQ(rig.Quoted(), std::optional<bool>(false)) << "a member removed is refused from the next quote";
+
+  EXPECT_FALSE(PushMediaRelayMembers(rig.B(), members, std::vector<std::string>{}));
+  EXPECT_EQ(rig.Quoted(), std::optional<bool>(false)) << "no members: nobody, never everyone";
 }

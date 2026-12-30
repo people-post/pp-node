@@ -10,6 +10,7 @@
 #include "core/product/MeshRole.h"
 #include "core/product/BackendTable.h"
 #include "core/product/DeploymentProfile.h"
+#include "node/hosting/NodeMeshServices.h"
 
 #include <cstdlib>
 #include <cstring>
@@ -38,6 +39,17 @@ Object MergedSection(Object defaults, const Object& file, const char* key) {
 }
 
 } // namespace
+
+Roe<mesh::RelayStrangers> MediaRelayStrangersWithEnv(const mesh::RelayStrangers from_file, const char* env) {
+  if (env == nullptr || *env == '\0') {
+    return from_file;
+  }
+  const auto parsed = ParseMediaRelayStrangers(env);
+  if (!parsed) {
+    return Error(std::string("PP_NODE_MEDIA_RELAY_STRANGERS must be never or always, not '") + env + "'");
+  }
+  return *parsed;
+}
 
 std::string NodeConfigPath(int argc, char** argv) {
   for (int i = 1; i < argc; ++i) {
@@ -125,6 +137,14 @@ Roe<NodeConfig> LoadNodeConfig(int argc, char** argv) {
   }
   if (const Object* node = root->getObject("node")) {
     config.node = *node;
+  }
+  if (const Object* mesh = root->getObject("mesh"); mesh && mesh->contains("media_relay_strangers")) {
+    const auto text = mesh->getString("media_relay_strangers");
+    const auto strangers = text ? ParseMediaRelayStrangers(*text) : std::nullopt;
+    if (!strangers) {
+      return Error("mesh.media_relay_strangers in " + path + " must be \"never\" or \"always\"");
+    }
+    config.media_relay_strangers = *strangers;
   }
 
   // A built-in backend's registration is its own (the file's runs on a custom backend only).
