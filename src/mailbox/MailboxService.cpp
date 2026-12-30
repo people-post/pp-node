@@ -31,7 +31,9 @@ Roe<void> MailboxService::Start(relay::RelayService& relay, Options options) {
         .store = store_, .registrations = *registrations, .audience = relay.Audience(), .clock = options.clock});
     calls_->AddTo(relay.Calls());
     // The registrations keep the hook as long as they live, and the calls hold the registrations: the hook holds the
-    // store weakly, so neither keeps the other past this service.
+    // store weakly, so neither keeps the other past the relay. The relay's call router holds the calls, and with them
+    // the store, until the relay stops (after this service, NodeServicesSlot::Stop): while the relay can take a revoke,
+    // the hook finds the store.
     registrations->AddOnInviteRevoked(
         [store = std::weak_ptr<MailboxStore>(store_)](const std::string& invitee, const bool delete_mail) {
           if (const auto held = store.lock(); held && delete_mail) {
