@@ -369,16 +369,15 @@ Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options) {
     // Before the DHT, which reads its reach record (pp-cpp-mesh docs/DHT.md § 4.2): a peer held down is passed over at
     // the addresses its dials failed at until its retry time, and leaves the routing table once gone.
     // It asks only its helpers to look others up, and nobody without them (home-node HN009).
-    StartOrgSeedServices(
-        *mesh, *identity, config->mesh, ResolveMeshRole(config->mesh) == MeshRole::Node, AppVersionString(),
-        HelperPeerIds(config->outward),
-        NodeDhtHelp{
-            .help = config->dht_help.help,
-            .limits = config->dht_help.limits,
-            .priority = [known = result.known_askers](const std::string& asker) { return known->Priority(asker); }},
-        NodeDhtReach{.facts = [connectivity = result.connectivity.get()](const std::string& peer_id) {
-          return connectivity->ReachFacts(peer_id);
-        }});
+    StartOrgSeedServices(*mesh, *identity, config->mesh, ResolveMeshRole(config->mesh) == MeshRole::Node,
+                         AppVersionString(), HelperPeerIds(config->outward),
+                         NodeDhtHelp{.help = config->dht_help.help,
+                                     .limits = config->dht_help.limits,
+                                     .priority = [known = result.known_askers](
+                                                     const std::string& asker) { return known->Priority(asker); }},
+                         NodeDhtReach{.facts = [connectivity = result.connectivity.get()](const std::string& peer_id) {
+                           return connectivity->ReachFacts(peer_id);
+                         }});
   } else {
     log.warning << "mesh disabled (mesh_enabled=false); peer mesh underlay off";
   }

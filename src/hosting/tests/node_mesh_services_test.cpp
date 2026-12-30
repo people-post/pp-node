@@ -273,8 +273,8 @@ TEST(NodeMeshServicesTest, TheOrgSeedsDhtStillAsksAQueryPeerTheReachRecordHoldsD
           return facts;
         };
       }
-      StartOrgSeedServices(a, identity, AllCapabilities(), /*node_role=*/true, "9.9.9", std::vector<std::string>{peer_b},
-                           {}, std::move(reach));
+      StartOrgSeedServices(a, identity, AllCapabilities(), /*node_role=*/true, "9.9.9",
+                           std::vector<std::string>{peer_b}, {}, std::move(reach));
       auto done = std::make_shared<std::optional<mesh::MeshHost::PeerRecordRoe>>();
       a.FindPeerRecord(peer_b, [done](mesh::MeshHost::PeerRecordRoe found) { *done = std::move(found); });
       for (int i = 0; i < 3000 && !done->has_value(); ++i) {
