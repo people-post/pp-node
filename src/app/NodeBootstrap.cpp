@@ -90,6 +90,9 @@ Roe<NodeDataDir> OpenPpNodeDataDir(const NodeBootstrapOptions& options) {
   for (const std::string& warning : outward_warnings) {
     logging::getLogger("pp-node").warning << warning;
   }
+  for (const std::string& error : outward->errors) {
+    logging::getLogger("pp-node").error << error;
+  }
   // The relay it registers at proves the relay id its address names: the compiled prod relay's.
   DefaultNodeRegistrationRelayId(config->registration, BackendRelayBaseUrlFor(CompiledDefaultOrigin()),
                                  CompiledDefaultRelayId());
