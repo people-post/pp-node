@@ -23,8 +23,25 @@ namespace pp::node {
  * nothing a parent writes is acted on. It reads the descriptor itself, never through stdio, whose lock on the stream
  * would hold the process's exit while the read waits. The thread is detached, since a read that never ends must not
  * hold the node's own stop; `ended` must stay callable until the process ends.
+ *
+ * `overdue`, when given, runs on the same thread `bound` after `ended` returned, unless the process ended first: what a
+ * stop that has not finished by then does (under `--child`, EndOverdueStop).
  */
-void WatchParentPipe(int fd, std::function<void()> ended);
+void WatchParentPipe(int fd, std::function<void()> ended, std::chrono::milliseconds bound = {},
+                     std::function<void()> overdue = {});
+
+/** How long a stop after the input's end may take under `--child` before EndOverdueStop ends the process. */
+inline constexpr std::chrono::seconds kChildStopBound{20};
+/** The exit code of a process EndOverdueStop ended (docs/CHILD.md). */
+inline constexpr int kChildOverdueExitCode = 3;
+
+/**
+ * Ends the process at once with kChildOverdueExitCode, its stop unfinished: the data folder's lock goes with it, so the
+ * parent's next start is not refused as `in_use`. It tries one line on standard error first, from a thread of its own
+ * and without waiting on it (a standard error nobody reads may be what held the stop). What the node keeps survives
+ * this: its files are written whole or not at all, and its stores are databases that survive a kill.
+ */
+[[noreturn]] void EndOverdueStop();
 
 /**
  * The child's standard output, written on a thread of its own so that a parent that does not read (a full pipe) never

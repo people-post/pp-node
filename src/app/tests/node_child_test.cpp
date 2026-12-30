@@ -112,6 +112,29 @@ TEST(NodeChildTest, ANonBlockingInputWithNothingToReadIsNotItsEnd) {
   ::close(fds[0]);
 }
 
+// Under --child a stop is bounded: `overdue` runs `bound` after the input's end, not before.
+TEST(NodeChildTest, AStopPastItsBoundIsOverdue) {
+  int fds[2];
+  ASSERT_EQ(::pipe(fds), 0);
+  auto ended = std::make_shared<Flag>();
+  auto overdue = std::make_shared<Flag>();
+  WatchParentPipe(fds[0], [ended] { ended->Set(); }, 600ms, [overdue] { overdue->Set(); });
+  EXPECT_FALSE(overdue->WaitFor(300ms)) << "the input has not ended";
+  const auto closed_at = std::chrono::steady_clock::now();
+  ::close(fds[1]);
+  ASSERT_TRUE(ended->WaitFor(5s));
+  EXPECT_FALSE(overdue->WaitFor(300ms)) << "not before its bound";
+  ASSERT_TRUE(overdue->WaitFor(5s));
+  EXPECT_GE(std::chrono::steady_clock::now() - closed_at, 600ms);
+  ::close(fds[0]);
+}
+
+// What an overdue stop does: the process ends at once with its own code, and says why on standard error.
+TEST(NodeChildTest, AnOverdueStopEndsTheProcessWithItsCode) {
+  GTEST_FLAG_SET(death_test_style, "threadsafe");
+  EXPECT_EXIT(EndOverdueStop(), ::testing::ExitedWithCode(kChildOverdueExitCode), "did not end within the bound");
+}
+
 TEST(NodeChildTest, EachLineGoesOutWholeAndAtOnce) {
   int fds[2];
   ASSERT_EQ(::pipe(fds), 0);
