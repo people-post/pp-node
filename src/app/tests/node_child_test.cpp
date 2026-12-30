@@ -1,5 +1,7 @@
 #include "app/NodeChild.h"
 
+#include "core/error/AppError.h"
+
 #include <gtest/gtest.h>
 
 #include <atomic>
@@ -179,6 +181,13 @@ TEST(NodeChildTest, ARefusalKeepsItsKindThroughAnErrorAndSaysItOnALine) {
   EXPECT_EQ(line->getString("message").value_or(""), "another pp-node is running on \"x\"");
   EXPECT_EQ(std::string(NodeStartRefusalName(NodeStartRefusal::kStart)), "start");
   EXPECT_EQ(std::string(NodeStartRefusalName(NodeStartRefusal::kStatusPort)), "status_port");
+}
+
+TEST(NodeChildTest, OnlyTheVaultsWrongPinIsAPinRefusal) {
+  EXPECT_TRUE(IsWrongPinError(core::AppError::Pin(core::Err::Pin::Generic, "Incorrect PIN or corrupt vault")));
+  EXPECT_FALSE(IsWrongPinError(Error("vault: cannot read /data/vault.bin"))) << "a vault it cannot read";
+  EXPECT_FALSE(IsWrongPinError(core::AppError::Storage(core::Err::Storage::Generic, "vault: bad header")));
+  EXPECT_FALSE(IsWrongPinError(core::AppError::Internal("key derivation failed: out of memory")));
 }
 
 } // namespace

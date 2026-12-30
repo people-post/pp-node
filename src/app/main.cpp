@@ -1248,7 +1248,8 @@ int main(int argc, char** argv) {
 
   auto boot = pp::node::BootstrapPpNode(options);
   if (!boot) {
-    if (g_stop.load()) {
+    if (g_stop.load() && first_run) {
+      // The first-run wait for a PIN is the one step a stop cuts short: a failure of any other step is its own.
       root.info << "pp-node stopped: " << boot.error().message;
       return 0;
     }

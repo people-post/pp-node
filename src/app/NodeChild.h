@@ -108,6 +108,12 @@ const char* NodeStartRefusalName(NodeStartRefusal refusal);
 /** `error` marked as `refusal`, its message kept. */
 Error MarkStartRefusal(NodeStartRefusal refusal, Error error);
 
+/**
+ * The vault's own "this PIN does not open it" (pp-cpp-core's Err::Pin::Generic), the one unlock error that is the PIN's:
+ * a vault it cannot read, a bad header or a key derivation that failed are not (they are kStart, with their message).
+ */
+bool IsWrongPinError(const Error& error);
+
 /** The refusal an error was marked with; kStart when it was not marked. */
 NodeStartRefusal StartRefusalOf(const Error& error);
 

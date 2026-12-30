@@ -1,5 +1,7 @@
 #include "app/NodeChild.h"
 
+#include "core/error/AppError.h"
+
 #include <array>
 #include <cerrno>
 #include <condition_variable>
@@ -186,6 +188,11 @@ Error MarkStartRefusal(const NodeStartRefusal refusal, Error error) {
   error.category = kStartRefusalCategory;
   error.code = static_cast<int32_t>(refusal);
   return error;
+}
+
+bool IsWrongPinError(const Error& error) {
+  return core::AppError::CategoryOf(error) == core::ErrorCategory::Pin &&
+         error.code == static_cast<int32_t>(core::Err::Pin::Generic);
 }
 
 NodeStartRefusal StartRefusalOf(const Error& error) {

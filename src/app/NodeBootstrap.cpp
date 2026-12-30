@@ -225,7 +225,9 @@ Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options) 
 
   if (pin) {
     if (auto unlocked = secrets->Unlock(*pin); !unlocked) {
-      return MarkStartRefusal(NodeStartRefusal::kPin, unlocked.error());
+      // Only the vault's "wrong PIN" is the PIN's: a vault it cannot read is not one to answer with the PIN again.
+      return IsWrongPinError(unlocked.error()) ? MarkStartRefusal(NodeStartRefusal::kPin, unlocked.error())
+                                               : unlocked.error();
     }
   } else {
     // First-run mode. Kept before the vault opens with it: a new vault is made with this PIN, so a PIN that could not

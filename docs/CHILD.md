@@ -18,6 +18,8 @@ The node reads its standard input only to see it end. At end of file, or a read 
 stop, exit code 0. End of file comes when the parent closes its end of the pipe, or ends and the system closes it; the
 same on Linux, macOS and Windows.
 
+- End of file comes only when every copy of the pipe's write end is closed: a parent keeps its end out of its other
+  children (close-on-exec on Linux and macOS, not inheritable on Windows), or the node never sees it.
 - What the parent writes is read and thrown away: nothing written is acted on.
 - An input already at its end (`/dev/null`, or a service that starts the node with `--child` and no pipe) stops the node
   as soon as its start is done. Its log on standard error says why: `pp-node stopping: its standard input ended`. That is
@@ -51,7 +53,7 @@ once. A reader skips keys and lines it does not know: keys and kinds of line may
 | `usage` | An argument or value the node does not take: the parent's own mistake |
 | `config` | The config file, or a setting, cannot be read or is not valid |
 | `in_use` | Another node runs on the same data folder: stop it first |
-| `pin` | No PIN given, or a PIN the node's data does not open with |
+| `pin` | No PIN given, or a PIN the node's data does not open with (a vault it cannot read is `start`) |
 | `status_port` | The status server could not start: its port taken, or an address it cannot bind |
 | `start` | Any other failure; `message` says which |
 

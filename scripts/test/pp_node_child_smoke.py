@@ -7,6 +7,7 @@
 4. A child whose standard input is already at its end stops cleanly once its start is done.
 5. SIGTERM stops a child cleanly while its standard input is still open.
 6. --pin and --status-token are refused with --child (usage).
+7. The same data with another PIN refuses with a `pin` line.
 
 Usage: pp_node_child_smoke.py <pp-node-plus>
 """
@@ -159,6 +160,18 @@ def main():
             print(f"stopped at its input's end: exit 0, {len(first.lines)} line(s), all JSON")
         finally:
             first.end()
+
+        # 7. The same data with another PIN: the vault's wrong PIN, kind `pin`.
+        env = node_env(data_dir)
+        env["PP_PIN"] = "not-the-child-smoke-pin"
+        proc = subprocess.run([binary, "--child"], stdin=subprocess.PIPE, capture_output=True, env=env,
+                              timeout=START_S)
+        out = proc.stdout.decode("utf-8", "replace").splitlines()
+        line = json.loads(out[-1]) if out else {}
+        if proc.returncode == 0 or line.get("error") != "pin":
+            print(proc.stderr.decode("utf-8", "replace")[-3000:], file=sys.stderr)
+            fail(f"another PIN: exit {proc.returncode}, output {out}")
+        print("another PIN: refused (pin)")
 
         # 4. An input already at its end.
         with open(os.devnull, "rb") as devnull:
