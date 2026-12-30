@@ -13,6 +13,7 @@
 #include <thread>
 #include <vector>
 
+#include <fcntl.h>
 #include <unistd.h>
 
 namespace pp::node {
@@ -110,11 +111,23 @@ TEST(NodeChildTest, AParentGoneFromTheOutputNeitherEndsNorHoldsTheNode) {
   ::close(fds[1]);
 }
 
+/** Fills the pipe's buffer through `fd` with whole `{"fill":…}` lines, until one more would not fit. */
+void FillPipe(int fd) {
+  const int flags = ::fcntl(fd, F_GETFL);
+  ASSERT_EQ(::fcntl(fd, F_SETFL, flags | O_NONBLOCK), 0);
+  const std::string line =
+      "{\"fill\":\"" + std::string(990, 'f') + "\"}\n"; // under PIPE_BUF: written whole or not at all
+  while (::write(fd, line.data(), line.size()) == static_cast<ssize_t>(line.size())) {
+  }
+  ASSERT_EQ(::fcntl(fd, F_SETFL, flags), 0);
+}
+
 TEST(NodeChildTest, AParentThatDoesNotReadNeverHoldsAPutAndGetsTheNewestLine) {
   int fds[2];
   ASSERT_EQ(::pipe(fds), 0);
+  FillPipe(fds[1]); // the parent has read nothing: the pipe is full before the first line
   ChildOutput out(fds[1]);
-  const std::string pad(10000, 'p'); // a few lines fill a pipe's buffer
+  const std::string pad(10000, 'p');
   const auto before = std::chrono::steady_clock::now();
   for (int i = 0; i < 1000; ++i) {
     out.Put("{\"n\":" + std::to_string(i) + ",\"pad\":\"" + pad + "\"}");
@@ -129,6 +142,9 @@ TEST(NodeChildTest, AParentThatDoesNotReadNeverHoldsAPutAndGetsTheNewestLine) {
   EXPECT_LT(lines.size(), 1000u) << "lines not written yet were replaced by newer ones";
   int64_t previous = -1;
   for (const std::string& line : lines) {
+    if (line.rfind("{\"fill\"", 0) == 0) {
+      continue; // what filled the pipe
+    }
     const auto parsed = TryParseObject(line);
     ASSERT_TRUE(parsed) << "a whole line: " << line.substr(0, 40);
     const int64_t n = ObjectInt64(*parsed, "n").value_or(-1);
