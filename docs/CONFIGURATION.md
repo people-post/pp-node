@@ -23,6 +23,7 @@ standard output.
 | `PP_NODE_BOOTSTRAP_PEERS` | `mesh.bootstrap_peers` | **The old name of the helpers**, read when `node.helpers` / `PP_NODE_HELPERS` are not set (an empty list keeps the default, as before). With both set the new name is used, and the start logs a WARNING naming both |
 | `PP_NODE_CAP_CIRCUIT_RELAY` | `capabilities.circuit_relay` | `true`/`1`/`yes`/`on` or `false`/`0`/`no`/`off` |
 | `PP_NODE_CAP_MEDIA_RELAY` | `capabilities.media_relay` | Same bool forms |
+| `PP_NODE_MEDIA_RELAY_STRANGERS` | `mesh.media_relay_strangers` | `never` or `always`. Whom the media relay serves beyond the relay's members; see **Who the media relay serves** below. Not set: `always`. Any other value refuses the start |
 | `PP_NODE_CAP_DHT` | `capabilities.dht` | Same bool forms (Node DHT participation; default off) |
 | `PP_NODE_DHT_K` | `dht.k_bucket_size` | 1–20 (default 20). Labs only: a small k makes lookups walk |
 | `PP_NODE_DHT_HELP` | `node.dht.help` | Same bool forms. Walk the DHT for askers that ask it to (pp-cpp-mesh docs/DHT.md § 8.2), within the limits below. Not set: as `capabilities.dht` (a node that takes part helps); a node that does not take part never helps. Askers the node knows use the whole of the limits; any other asker shares the strangers' pool. The known askers are the devices on the cards of the accounts registered at its relay, not revoked: the owner, and those the owner let in (its invite, or a receipt the owner or the relay signed); a node without the relay role knows none. A card lists at most 5 devices, so one member holds at most 5 × `asker_in_flight` walks in flight and 5 × `asker_per_minute` a minute (5 of 8 and 30 of 120 at the starting values). The owner who finds one member taking too much revokes its invite: its devices are strangers again within a minute. `/status` → `dht_stats.help` shows the counts while it helps |
@@ -287,5 +288,23 @@ JSON remains the durable seed profile (caps, budgets, pricing). Env is for secre
 - Any of these unset or `0` keeps the mesh's default (500 kbit/s up and 2 Mbit/s down per participant, 4 and 8 Mbit/s per session). `node_capacity_up_bps` / `_down_bps` are not read.
 
 Before pp-node lib-v2.10 (MB005) none of these reached a quote: every relay quoted volunteer, rate 0, at the defaults.
+
+**Who the media relay serves** (`mesh.media_relay_strangers`, `PP_NODE_MEDIA_RELAY_STRANGERS` over it): the media
+relay carries group calls; this says whom it takes new calls from.
+- `always` (the default, and what a node that does not set it does): everyone it can reach, as before.
+- `never`: the devices of the relay's owner and members (the accounts registered at its relay and not revoked, each
+  with the devices its card lists while its registration holds), and the people in a call it already carries, who join
+  that call through it. Nobody else is quoted. A node without the relay role has no members: under `never` its media
+  relay takes no new calls.
+- The node reads its members at start and once a minute after: a member added is served within a minute, and one
+  removed is refused from its next quote within a minute; a call already under way goes on. A failed read keeps the
+  members as they were (it never opens the relay to everyone, nor empties it). A device dropped from a member's card may
+  still be served while that member's registration holds.
+- Under `never`, from the mesh's start until the node applies this setting (a short moment while it starts its
+  services) the media relay runs on the mesh's default and may take a new call from anyone; from then until its members
+  are first read, a few seconds, it takes no new calls. While it takes none it refuses each quote, but the node's DHT
+  record and its directory row still list the media relay, so devices may still ask it.
+- Any other value refuses the start, naming the setting. `/status` says whether the media relay is serving (`media_relay`);
+  the log says how many member devices it serves each time that changes.
 
 **Initiation floor:** top-level `initiation_floor` (integer `pp_credit` minor units, default `0`) seeds `LocalIdentity.initiation_floor` when the identity value is still `0`. No Me UI yet — set in `config.json` for testing. It is published in the account card (version 3), which the relay takes at registration and reads strangers' price from; a sibling device's newer card sets it too.

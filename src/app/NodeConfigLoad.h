@@ -19,6 +19,12 @@ using namespace ::pp::core;
  */
 Roe<NodeConfig> LoadNodeConfig(int argc, char** argv);
 
+/**
+ * `mesh.media_relay_strangers` as it applies: `env` (PP_NODE_MEDIA_RELAY_STRANGERS; null or empty: not set) over
+ * `from_file` (LoadNodeConfig's). An error names the variable when it is neither `never` nor `always`.
+ */
+Roe<mesh::RelayStrangers> MediaRelayStrangersWithEnv(mesh::RelayStrangers from_file, const char* env);
+
 /** The file LoadNodeConfig reads: `--config <path>`, else PP_CONFIG; empty when none is named. */
 std::string NodeConfigPath(int argc, char** argv);
 

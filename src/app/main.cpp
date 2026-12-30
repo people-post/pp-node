@@ -1500,9 +1500,15 @@ int main(int argc, char** argv) {
   auto last_listing_check = last_mesh_publish;
   // HN007: no new media relay work while the node is reached only through a public node; as configured otherwise.
   auto last_reach_check = last_mesh_publish;
-  bool media_relay_serving = boot->config.mesh.capabilities.media_relay;
-  // The askers the DHT knows (pp-cpp-mesh docs/DHT.md § 8.3): the devices of the relay's owner and members, looked at
-  // now and every minute after (read again only when they changed); kept as they were when they cannot be read.
+  // Under `mesh.media_relay_strangers` never, the media relay admits the devices of the relay's owner and members, and
+  // takes no new work until the first set is in place (StartOrgSeedServices left it so).
+  pp::node::NodeMediaRelayMembers media_relay_members(boot->config.media_relay_strangers);
+  bool media_relay_serving = boot->config.mesh.capabilities.media_relay && media_relay_members.Ready();
+  bool reach_check_now = false;
+  std::optional<size_t> media_relay_members_logged;
+  // The askers the DHT knows (pp-cpp-mesh docs/DHT.md § 8.3) and the media relay's members: the devices of the relay's
+  // owner and members, looked at now and every minute after (read again only when they changed); kept as they were
+  // when they cannot be read.
   std::optional<std::chrono::steady_clock::time_point> last_known_askers;
   // MeshPump drives the mesh (the only driver); this loop only schedules node chores.
   // `--child`: the claim code on standard output while the relay can be claimed, read once a second (docs/CHILD.md).
@@ -1577,21 +1583,35 @@ int main(int argc, char** argv) {
       last_known_askers = now;
       // No services_mu: it keeps other threads off the services while this loop restarts them, and only this loop
       // does. The relay reads its registrations again only when they changed, which can take a while at a large count.
-      if (auto held = node_services.HeldDevicePeerIds()) {
+      auto held = node_services.HeldDevicePeerIds();
+      // Only where the media relay is served: the mesh builds its server whenever Amp is up, and a set pushed there
+      // would say members on a node that serves no calls.
+      if (boot->mesh && boot->config.mesh.capabilities.media_relay &&
+          pp::node::PushMediaRelayMembers(*boot->mesh, media_relay_members, held)) {
+        reach_check_now = true; // the first set is in place: serve from now, as reach allows
+      }
+      if (const auto count = media_relay_members.Count(); count && *count != media_relay_members_logged) {
+        media_relay_members_logged = *count;
+        root.info << "media relay: serves " << *count
+                  << " member device(s) and the people in their calls (mesh.media_relay_strangers never)";
+      }
+      if (held) {
         boot->known_askers->Set(std::move(*held));
       }
     }
-    if (now - last_reach_check >= kListingCheckEvery) {
+    if (reach_check_now || now - last_reach_check >= kListingCheckEvery) {
+      reach_check_now = false;
       last_reach_check = now;
       if (boot->connectivity) { // the helpers the relayed rung parks on, at their current addresses
         boot->connectivity->SetHopPolicy(pp::node::NodeHopPolicy(boot->mesh->EffectiveSeeds()));
       }
       const pp::node::mesh::ReachPath path = boot->mesh->OperatorSnapshot().reachability.verdict.path;
-      const bool serve =
-          pp::node::MediaRelayServesOn(boot->config.mesh.capabilities.media_relay, pp::node::mesh::ReachPathKey(path));
+      const bool serve = pp::node::MediaRelayServesOn(boot->config.mesh.capabilities.media_relay,
+                                                      pp::node::mesh::ReachPathKey(path)) &&
+                         media_relay_members.Ready();
       if (serve != media_relay_serving && boot->mesh->SetMediaRelayServeInbound(serve)) {
         media_relay_serving = serve;
-        root.info << (serve ? "media relay: serving again (reached directly)"
+        root.info << (serve ? "media relay: serving new sessions (reached directly)"
                             : "media relay: no new sessions while reached only through a public node (HN007)");
       }
     }

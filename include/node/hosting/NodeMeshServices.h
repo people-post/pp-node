@@ -3,6 +3,8 @@
 #include "mesh/dht/DhtTypes.h"
 #include "mesh/host/MeshBootstrap.h"
 #include "mesh/host/MeshHost.h"
+#include "mesh/l4/media_relay/MediaRelayTypes.h"
+#include "mesh/l4/shared/RelayAdmission.h"
 #include "mesh/reach/PeerReachRecord.h"
 #include "core/people/IdentityStore.h"
 #include "core/product/MeshConfig.h"
@@ -85,6 +87,50 @@ private:
 };
 
 /**
+ * Whom the media relay serves beyond its contacts, as the operator says (`mesh.media_relay_strangers`): `always` (unset)
+ * or `never`; none for any other text. Its `never` serves only contacts: a node's are the devices of the relay's owner
+ * and members whose registrations hold (NodeMediaRelayMembers), and the mesh adds the people in a call it carries.
+ */
+std::optional<mesh::RelayStrangers> ParseMediaRelayStrangers(const std::string& text);
+
+/**
+ * The media relay's members under `never` (pp-cpp-mesh MediaRelayAdmissionPolicy: contacts = the devices of the relay's
+ * owner and members whose registrations hold, strangers Never), as the host reads them: each read gives the policy to
+ * push when the set changed. A read that failed keeps the set in place: it neither empties it nor opens the relay to
+ * strangers. Until the first read, there is no set to admit by, so the relay takes no new work (`Ready`). Under `always`
+ * there is nothing to push and it is always ready: strangers are served, as without this.
+ */
+class NodeMediaRelayMembers {
+public:
+  explicit NodeMediaRelayMembers(mesh::RelayStrangers strangers = mesh::RelayStrangers::Always);
+
+  mesh::RelayStrangers Strangers() const { return strangers_; }
+  /**
+   * The policy to push after a read: `held` the devices read now (none: the read failed). None when nothing is to
+   * change: under `always`, after a failed read, or for the set in place. Call Pushed once the mesh took it.
+   */
+  std::optional<mesh::MediaRelayAdmissionPolicy> Next(const std::optional<std::vector<std::string>>& held) const;
+  /** The mesh took `policy` (one Next gave): the set in place from now. */
+  void Pushed(const mesh::MediaRelayAdmissionPolicy& policy);
+  /** Whether the media relay may take new work: under `always`, yes; under `never`, once a set is in place. */
+  bool Ready() const;
+  /** How many devices the set in place names; none before the first. */
+  std::optional<size_t> Count() const;
+
+private:
+  mesh::RelayStrangers strangers_;
+  std::optional<std::unordered_set<std::string>> in_place_;
+};
+
+/**
+ * Reads the members with `read` and pushes them to `mesh`'s media relay when they changed (NodeMediaRelayMembers):
+ * whether the relay became ready by it (a first set in place), so the caller turns its serving on now. The policy is in
+ * place before the relay takes new work, since the caller turns it on only after this.
+ */
+bool PushMediaRelayMembers(mesh::MeshHost& mesh, NodeMediaRelayMembers& members,
+                           const std::optional<std::vector<std::string>>& held);
+
+/**
  * Amp DHT: participate (and publish relay records per capability, at the host's AdvertisedAddresses)
  * only as a node with `dht`. `query_peer_keys`: unset = the mesh's own (MeshHost::QueryPeerKeys: the
  * directory's nodes, then the seeds), kept current as they change; set = exactly those, as they are, an empty list
@@ -129,8 +175,13 @@ Roe<DirectoryRowKeys> LocalDirectoryRowKeys(core::IdentityStore& identity);
 mesh::MeshOwnRow LocalMeshOwnRow(core::IdentityStore& identity, const core::MeshConfig& config,
                                  const std::string& node_version);
 
-/** Org seed: its circuit and media relays serve strangers always, whatever its reachability (RelayStrangers::Always). */
-void ApplyOrgSeedAdmission(mesh::MeshHost& mesh);
+/**
+ * Org seed: its circuit relay serves strangers always, whatever its reachability (RelayStrangers::Always), and its media
+ * relay as `media_strangers` says. Under `Never` the media relay takes no new work from here, admitting only contacts
+ * (none yet), until the host pushes the members (PushMediaRelayMembers) and turns its serving on: no stranger is served
+ * on the mesh's default, and no member is refused on an empty set.
+ */
+void ApplyOrgSeedAdmission(mesh::MeshHost& mesh, mesh::RelayStrangers media_strangers = mesh::RelayStrangers::Always);
 
 /**
  * The media relay's terms from the operator's config (pp-specs mesh-node-boundary MB005), for
@@ -143,16 +194,16 @@ mesh::MediaRelayTerms MediaRelayTermsFrom(const core::MeshConfig& config);
 
 /**
  * Org seed (`pp-node`) after the Amp stack is up: the DHT and directory on their query peers, its own row in the
- * directory (LocalMeshOwnRow, its addresses current at each request), and open admission. In the node role it also
+ * directory (LocalMeshOwnRow, its addresses current at each request), and its admission (ApplyOrgSeedAdmission). In the node role it also
  * tells every peer what it runs over channel 0 (`node_version` is the build's). `query_peer_keys`: none, the mesh's
  * own (the seeds, and the directory's nodes for what they offer, kept current); given, exactly those, an empty list
  * asking nobody (a node asks only its helpers, projects/home-node HN009). `help`: walking in the DHT for askers
  * (NodeDhtHelp), off by default. `reach`: the reach record its DHT reads (NodeDhtReach); unset, nobody is held down.
- * Nothing while Amp is down.
+ * `media_strangers`: whom its media relay serves beyond its contacts (ApplyOrgSeedAdmission). Nothing while Amp is down.
  */
 void StartOrgSeedServices(mesh::MeshHost& mesh, core::IdentityStore& identity, const core::MeshConfig& config,
                           bool node_role, const std::string& node_version,
                           std::optional<std::vector<std::string>> query_peer_keys = std::nullopt, NodeDhtHelp help = {},
-                          NodeDhtReach reach = {});
+                          NodeDhtReach reach = {}, mesh::RelayStrangers media_strangers = mesh::RelayStrangers::Always);
 
 } // namespace pp::node

@@ -8,7 +8,8 @@
 5. SIGTERM stops a child cleanly while its standard input is still open.
 6. --pin and --status-token are refused with --child (usage).
 7. The same data with another PIN refuses with a `pin` line.
-8. A status port already taken refuses with a `status_port` line; a config file that is not JSON, with `config`.
+8. A status port already taken refuses with a `status_port` line; a config file that is not JSON, with `config`; a
+   setting with a value it does not take, from the environment or the file, with `config`.
 
 Usage: pp_node_child_smoke.py <pp-node-plus>
 """
@@ -234,6 +235,19 @@ def main():
         if kind != "config":
             fail(f"config not JSON: output {out}")
         print("config not JSON: refused (config)")
+        env = node_env(os.path.join(root, "data-strangers-env"))
+        env["PP_NODE_MEDIA_RELAY_STRANGERS"] = "sometimes"
+        kind, out = refused_kind([], env)
+        if kind != "config":
+            fail(f"a setting's value not taken, from the environment: output {out}")
+        print("a setting's value not taken, from the environment: refused (config)")
+        bad_value = os.path.join(root, "strangers-sometimes.json")
+        with open(bad_value, "w", encoding="utf-8") as f:
+            json.dump({"mesh": {"media_relay_strangers": "sometimes"}}, f)
+        kind, out = refused_kind(["--config", bad_value], node_env(os.path.join(root, "data-strangers-file")))
+        if kind != "config":
+            fail(f"a setting's value not taken, from the file: output {out}")
+        print("a setting's value not taken, from the file: refused (config)")
 
         # 5. SIGTERM while its parent's pipe is still open: the read that waits on the pipe does not hold the exit.
         termed = Child(binary, os.path.join(root, "data-term"))

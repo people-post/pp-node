@@ -5,6 +5,7 @@
 #include "core/product/MeshConfig.h"
 #include "core/types/ServiceEndpoints.h"
 #include "common/Value.h"
+#include "mesh/l4/shared/RelayAdmission.h"
 
 #include <string>
 #include "node/Names.h"
@@ -39,6 +40,12 @@ struct NodeConfig {
    * after the capabilities are final (`help` unset follows `capabilities.dht`).
    */
   NodeDhtHelpConfig dht_help;
+  /**
+   * `mesh.media_relay_strangers` (`PP_NODE_MEDIA_RELAY_STRANGERS` over it): whom the media relay serves beyond the
+   * devices of the relay's owner and members, `always` (unset) or `never` (ParseMediaRelayStrangers). pp-node's own key
+   * in the shared `mesh` section: the file's is read by LoadNodeConfig, the environment's by OpenPpNodeDataDir.
+   */
+  mesh::RelayStrangers media_relay_strangers = mesh::RelayStrangers::Always;
 };
 
 } // namespace pp::node
