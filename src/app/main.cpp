@@ -1090,6 +1090,7 @@ int main(int argc, char** argv) {
   std::string ledger_role = EnvOrEmpty("PP_NODE_LEDGER_ROLE");
   std::string ledger_dir = EnvOrEmpty("PP_NODE_LEDGER_DIR");
   bool child = false;
+  const char* secret_on_command_line = nullptr; // --pin or --status-token, which other users of the computer can read
   for (int i = 1; i < argc; ++i) {
     child = child || std::strcmp(argv[i], "--child") == 0;
   }
@@ -1122,8 +1123,10 @@ int main(int argc, char** argv) {
       status_addr_spec = argv[++i];
     } else if (std::strcmp(argv[i], "--status-token") == 0 && i + 1 < argc) {
       status_token = argv[++i];
+      secret_on_command_line = "--status-token";
     } else if (std::strcmp(argv[i], "--pin") == 0 && i + 1 < argc) {
       pin = argv[++i];
+      secret_on_command_line = "--pin";
     } else if (std::strcmp(argv[i], "--log-level") == 0 && i + 1 < argc) {
       log_level = argv[++i];
     } else if (std::strcmp(argv[i], "--ledger-role") == 0 && i + 1 < argc) {
@@ -1142,6 +1145,14 @@ int main(int argc, char** argv) {
     }
   }
 
+  if (child && secret_on_command_line) {
+    // A program as parent gives its secrets in the environment (PP_PIN, PP_NODE_STATUS_TOKEN; docs/CHILD.md).
+    const std::string said = std::string("--child does not take ") + secret_on_command_line +
+                             ": a command line can be read by the computer's other users; give it in the environment";
+    std::cerr << said << "\n";
+    RefuseToParent(pp::node::NodeStartRefusal::kUsage, said);
+    return 2;
+  }
   if (child && print_status) {
     std::cerr << "--child does not go with --status: its standard output carries the child's lines only\n";
     RefuseToParent(pp::node::NodeStartRefusal::kUsage, "--child does not go with --status");

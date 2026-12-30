@@ -6,9 +6,11 @@ applies: the node reads nothing from its standard input and prints nothing on it
 
 ## What the parent gives
 
-As for any start (docs/CONFIGURATION.md): `--config`, `--profile`, `--status-addr` and `--status-token` on the command
-line, and the PIN in `PP_PIN` or the kept PIN file. Not `--pin`: a command line can be read by the computer's other
-users. `--child` does not go with `--status`.
+As for any start (docs/CONFIGURATION.md): `--config`, `--profile` and `--status-addr` on the command line; the PIN in
+`PP_PIN` (or the kept PIN file) and the status token in `PP_NODE_STATUS_TOKEN`. A command line can be read by the
+computer's other users, so `--child` refuses `--pin` and `--status-token` (`usage`). `--child` goes with a plain run
+only: it does not go with `--status`, and `--third-party-notices` and the `operator` commands print plain text on
+standard output whatever the flags.
 
 ## Standard input: the node's life
 

@@ -6,6 +6,7 @@
 3. A second child on the same data folder refuses with an `in_use` line and a non-zero exit.
 4. A child whose standard input is already at its end stops cleanly once its start is done.
 5. SIGTERM stops a child cleanly while its standard input is still open.
+6. --pin and --status-token are refused with --child (usage).
 
 Usage: pp_node_child_smoke.py <pp-node-plus>
 """
@@ -171,6 +172,18 @@ def main():
             if code != 0 or "its standard input ended" not in closed.log() or closed.bad:
                 fail(f"input at its end: exit {code}, bad lines {closed.bad[:3]}", closed)
             print("input at its end at the start: stopped cleanly")
+
+        # 6. Secrets on the command line, which the computer's other users can read: refused.
+        for flag in ("--pin", "--status-token"):
+            env = node_env(os.path.join(root, "data-flag"))
+            proc = subprocess.run([binary, "--child", flag, "x"], stdin=subprocess.DEVNULL, capture_output=True,
+                                  env=env, timeout=STOP_S)
+            out = proc.stdout.decode("utf-8", "replace").splitlines()
+            line = json.loads(out[-1]) if out else {}
+            if proc.returncode == 0 or line.get("error") != "usage" or len(out) != 1:
+                print(proc.stderr.decode("utf-8", "replace"), file=sys.stderr)
+                fail(f"--child {flag}: exit {proc.returncode}, output {out}")
+            print(f"--child {flag}: refused (usage)")
 
         # 5. SIGTERM while its parent's pipe is still open: the read that waits on the pipe does not hold the exit.
         termed = Child(binary, os.path.join(root, "data-term"))

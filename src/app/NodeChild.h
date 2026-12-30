@@ -29,7 +29,9 @@ void WatchParentPipe(int fd, std::function<void()> ended);
 /**
  * The child's standard output, written on a thread of its own so that a parent that does not read (a full pipe) never
  * holds the node: Put returns at once, and a line not written yet is replaced by a newer one (the newest line is the
- * one a parent uses). Each line goes out whole, at once (no buffer between). Once a write fails (the parent closed its
+ * one a parent uses). One slot serves every line: right while the claim code is the only line a running node
+ * writes (a refusal is the last line, before the exit). A second kind of line written while the node runs needs the
+ * newest kept per kind, or one kind's line would drop the other's. Each line goes out whole, at once (no buffer between). Once a write fails (the parent closed its
  * end), nothing more is written; the node runs on, and stops by WatchParentPipe's rule only. On Linux and macOS the
  * writing thread blocks SIGPIPE, so such a write fails with EPIPE in place of ending the process.
  */
