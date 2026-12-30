@@ -7,6 +7,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <csignal>
 #include <cstdio>
 #include <mutex>
 #include <string>
@@ -114,6 +115,9 @@ TEST(NodeChildTest, EachLineGoesOutWholeAndAtOnce) {
 }
 
 TEST(NodeChildTest, AParentGoneFromTheOutputNeitherEndsNorHoldsTheNode) {
+  // As pp-node runs under --child: SIGPIPE ignored. On macOS a failed write raises it for the whole process, so the
+  // writing thread's block alone would leave this test's other threads to take it.
+  const auto previous = std::signal(SIGPIPE, SIG_IGN);
   int fds[2];
   ASSERT_EQ(::pipe(fds), 0);
   ::close(fds[0]); // the parent closed only its read end
@@ -126,6 +130,7 @@ TEST(NodeChildTest, AParentGoneFromTheOutputNeitherEndsNorHoldsTheNode) {
   EXPECT_TRUE(out.Drain(5s));
   EXPECT_LT(std::chrono::steady_clock::now() - before, 1s) << "nothing more is written once closed";
   ::close(fds[1]);
+  std::signal(SIGPIPE, previous);
 }
 
 /** Fills the pipe's buffer through `fd` with whole `{"fill":…}` lines, until one more would not fit. */

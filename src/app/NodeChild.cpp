@@ -101,7 +101,8 @@ bool WriteAll(const int fd, const std::string& text) {
 
 void WriteLines(const std::shared_ptr<ChildOutput::State>& state) {
 #if !defined(_WIN32)
-  // A write to a pipe whose reader is gone fails with EPIPE on this thread, in place of SIGPIPE ending the process.
+  // A write to a pipe whose reader is gone fails with EPIPE in place of SIGPIPE ending the process. On Linux the signal
+  // goes to this thread, so blocking it here is enough; on macOS it goes to the process, which ignores it (--child).
   sigset_t pipe_signal;
   sigemptyset(&pipe_signal);
   sigaddset(&pipe_signal, SIGPIPE);

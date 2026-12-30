@@ -32,8 +32,9 @@ void WatchParentPipe(int fd, std::function<void()> ended);
  * one a parent uses). One slot serves every line: right while the claim code is the only line a running node
  * writes (a refusal is the last line, before the exit). A second kind of line written while the node runs needs the
  * newest kept per kind, or one kind's line would drop the other's. Each line goes out whole, at once (no buffer between). Once a write fails (the parent closed its
- * end), nothing more is written; the node runs on, and stops by WatchParentPipe's rule only. On Linux and macOS the
- * writing thread blocks SIGPIPE, so such a write fails with EPIPE in place of ending the process.
+ * end), nothing more is written; the node runs on, and stops by WatchParentPipe's rule only. Such a write fails with
+ * EPIPE in place of SIGPIPE ending the process when the process ignores SIGPIPE, as pp-node does under `--child`: on
+ * macOS a write raises it for the whole process. On Linux it goes to the writing thread, which blocks it as well.
  */
 class ChildOutput {
 public:
