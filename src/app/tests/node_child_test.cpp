@@ -15,6 +15,7 @@
 #include <vector>
 
 #include <fcntl.h>
+#include <limits.h>
 #include <poll.h>
 #include <unistd.h>
 
@@ -40,7 +41,6 @@ struct Flag {
   }
 };
 
-/** Reads `fd` until a line equal to `last` was read (or end of file); the lines read, without their ends. */
 /**
  * The lines read from `fd` up to `last`, its end, or `within` (then what came so far): a test that waits on a line
  * fails by name instead of holding the run.
@@ -145,19 +145,23 @@ TEST(NodeChildTest, AParentGoneFromTheOutputNeitherEndsNorHoldsTheNode) {
   std::signal(SIGPIPE, previous);
 }
 
-/** Fills the pipe's buffer through `fd` with whole `{"fill":…}` lines, until one more would not fit. */
+/**
+ * Fills the pipe's buffer through `fd` with whole `{"fill":…}` lines, until one more would not fit. Each line is at
+ * most PIPE_BUF bytes (512 on macOS, 4096 on Linux), so it is written whole or not at all: a longer one may be written
+ * in part, and a part of a line left in the pipe would join the next line written.
+ */
 void FillPipe(int fd) {
   const int flags = ::fcntl(fd, F_GETFL);
   ASSERT_EQ(::fcntl(fd, F_SETFL, flags | O_NONBLOCK), 0);
-  const std::string line =
-      "{\"fill\":\"" + std::string(990, 'f') + "\"}\n"; // under PIPE_BUF: written whole or not at all
+  const std::string line = "{\"fill\":\"" + std::string(PIPE_BUF - 12, 'f') + "\"}\n";
+  static_assert(PIPE_BUF >= 512);
   while (::write(fd, line.data(), line.size()) == static_cast<ssize_t>(line.size())) {
   }
   ASSERT_EQ(::fcntl(fd, F_SETFL, flags), 0);
 }
 
 // A non-blocking output with no room for now is not a closed one: the line goes out once the parent reads. Fifty
-// rounds of full-then-emptied, each with its own limit, so that a writer left asleep fails a round by name.
+// rounds of full-then-emptied, each with its own limit, so that a line that does not come fails its round by name.
 TEST(NodeChildTest, ANonBlockingOutputFullForAMomentStillGetsItsLine) {
   // As pp-node runs under --child: SIGPIPE ignored. A failed round closes the read end under its writer (on macOS a
   // failed write raises it for the whole process).
@@ -181,7 +185,8 @@ TEST(NodeChildTest, ANonBlockingOutputFullForAMomentStillGetsItsLine) {
       EXPECT_FALSE(out.Closed()) << "no room for now is not the reader gone";
       const std::vector<std::string> lines = ReadLinesUntil(fds[0], line, 5s);
       const bool came = !lines.empty() && lines.back() == line;
-      EXPECT_TRUE(came) << "the line was not written within 5 s of the pipe being emptied: its writer was not woken";
+      EXPECT_TRUE(came)
+          << "the line did not come out whole, as a line of its own, within 5 s of the pipe being emptied";
       ::close(fds[0]); // in a failed round this wakes the writer (EPIPE) before its end is closed below
       EXPECT_TRUE(out.Drain(came ? 5s : 1s));
       if (came) {
