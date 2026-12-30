@@ -1489,7 +1489,10 @@ int main(int argc, char** argv) {
       // No services_mu: it keeps other threads off the services while this loop restarts them, and only this loop
       // does. The relay reads its registrations again only when they changed, which can take a while at a large count.
       auto held = node_services.HeldDevicePeerIds();
-      if (boot->mesh && pp::node::PushMediaRelayMembers(*boot->mesh, media_relay_members, held)) {
+      // Only where the media relay is served: the mesh builds its server whenever Amp is up, and a set pushed there
+      // would say members on a node that serves no calls.
+      if (boot->mesh && boot->config.mesh.capabilities.media_relay &&
+          pp::node::PushMediaRelayMembers(*boot->mesh, media_relay_members, held)) {
         reach_check_now = true; // the first set is in place: serve from now, as reach allows
       }
       if (const auto count = media_relay_members.Count(); count && *count != media_relay_members_logged) {
