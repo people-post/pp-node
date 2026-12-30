@@ -14,6 +14,7 @@ pp_node_third_party(qrcodegen)
 # The node app's sources but main: both editions link them (projects/node-relay NR001).
 add_library(pp_app_node STATIC
 NodeBootstrap.cpp
+NodeChild.cpp
 NodeConfigLoad.cpp
 NodeEnvOverlay.cpp
 NodeServiceAsks.cpp
@@ -99,6 +100,7 @@ tests/node_dht_help_config_test.cpp
 tests/node_parties_test.cpp
 tests/node_reach_test.cpp
 tests/node_reset_test.cpp
+tests/node_child_test.cpp
 tests/node_third_party_notices_test.cpp
 ${CMAKE_CURRENT_BINARY_DIR}/NodeThirdPartyNotices.cpp
 NodeHeartbeat.cpp
@@ -118,6 +120,7 @@ NodeConfigLoad.cpp
 NodeEnvOverlay.cpp
 NodeServiceAsks.cpp
 NodeBootstrap.cpp
+NodeChild.cpp
   )
   target_include_directories(pp_node_test PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/..
@@ -147,6 +150,13 @@ NodeBootstrap.cpp
   add_test(NAME pp_node_third_party_notices_flag COMMAND pp-node --third-party-notices)
   set_tests_properties(pp_node_third_party_notices_flag PROPERTIES
     PASS_REGULAR_EXPRESSION "# Third-party notices: pp-node\n.*# Third-party notices: pp-cpp-crypto\n")
+  # The node as a parent process's child (docs/CHILD.md), run whole: its lines, its stop with its input, a refusal.
+  find_package(Python3 COMPONENTS Interpreter)
+  if(TARGET pp-node-plus AND Python3_Interpreter_FOUND AND NOT WIN32)
+    add_test(NAME pp_node_child_smoke
+      COMMAND ${Python3_EXECUTABLE} ${PP_NODE_ROOT}/scripts/test/pp_node_child_smoke.py $<TARGET_FILE:pp-node-plus>)
+    set_tests_properties(pp_node_child_smoke PROPERTIES TIMEOUT 300)
+  endif()
 
   # The relay's payment ledgers (NodePaymentLedgers.h) and its operator command: where the relay and the ledger
   # capability are both built, on pp-ledger's in-process test chain.

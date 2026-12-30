@@ -1,5 +1,6 @@
 #include "core/base/ProductIdentity.h"
 #include "app/NodeBootstrap.h"
+#include "app/NodeChild.h"
 #include "app/NodeEnvOverlay.h"
 #include "app/NodeHeartbeat.h"
 #include "app/NodeMetrics.h"
@@ -80,6 +81,17 @@
 namespace {
 
 std::atomic<bool> g_stop{false};
+// `--child` (docs/CHILD.md): its standard output, and whether the stop came from its standard input's end.
+std::unique_ptr<pp::node::ChildOutput> g_child_output;
+std::atomic<bool> g_parent_gone{false};
+
+/** With `--child`, the line that says why the node does not start, written before it exits; nothing otherwise. */
+void RefuseToParent(const pp::node::NodeStartRefusal refusal, const std::string& message) {
+  if (g_child_output) {
+    g_child_output->Put(pp::node::ChildRefusalLine(refusal, message));
+    g_child_output->Drain(std::chrono::seconds(2));
+  }
+}
 
 // Which build this is (projects/node-relay NR001; cmake/PpNodeServices.cmake): its edition (node, plus or custom), the
 // services built in, and every service a node can have.
@@ -166,6 +178,8 @@ void PrintUsage(const char* argv0) {
             << "  --profile <label>     Profile label (or PP_NODE_PROFILE)\n"
             << "  --log-level <level>   debug|info|warning|error (or PP_NODE_LOG_LEVEL; default info)\n"
             << "  --debug               Verbose logging (--log-level debug)\n"
+            << "  --child               Run as a parent process's child (docs/CHILD.md): stop when standard\n"
+            << "                        input ends; standard output carries JSON lines only (the claim code)\n"
             << "  --third-party-notices Print the notices of the third-party code in this build and exit\n"
             << "                        (also THIRD_PARTY_NOTICES.md in its package)\n"
             << "  --help                Show this help\n"
@@ -443,8 +457,7 @@ public:
     return false;
   }
 
-  /** The claim code while the relay can be claimed (home-node HN005); none otherwise, or in a build without it. */
-  /** The claim code in both forms while the relay can be claimed (CLAIM.md). */
+  /** The claim code in both forms while the relay can be claimed (CLAIM.md); none otherwise, or in a build without it. */
   std::optional<pp::node::NodeHomePage::ClaimCodes> ClaimCodes() {
 #if defined(PP_NODE_HAS_RELAY)
     auto text = relay_.ClaimCode(pp::core::RelayLinkForm::kText);
@@ -452,6 +465,19 @@ public:
       return std::nullopt;
     }
     return pp::node::NodeHomePage::ClaimCodes{*text, relay_.ClaimCode(pp::core::RelayLinkForm::kQr).value_or("")};
+#else
+    return std::nullopt;
+#endif
+  }
+
+  /** The claim code's text form and when its secret ends, for `--child`'s line; as ClaimCodes, none otherwise. */
+  std::optional<pp::node::ChildClaimCode> ChildClaimCode() {
+#if defined(PP_NODE_HAS_RELAY)
+    auto text = relay_.ClaimCode(pp::core::RelayLinkForm::kText);
+    if (!text) {
+      return std::nullopt;
+    }
+    return pp::node::ChildClaimCode{std::move(*text), relay_.ClaimCodeEnds()};
 #else
     return std::nullopt;
 #endif
@@ -1063,6 +1089,18 @@ int main(int argc, char** argv) {
   std::string log_level = EnvOrEmpty("PP_NODE_LOG_LEVEL");
   std::string ledger_role = EnvOrEmpty("PP_NODE_LEDGER_ROLE");
   std::string ledger_dir = EnvOrEmpty("PP_NODE_LEDGER_DIR");
+  bool child = false;
+  const char* secret_on_command_line = nullptr; // --pin or --status-token, which other users of the computer can read
+  for (int i = 1; i < argc; ++i) {
+    child = child || std::strcmp(argv[i], "--child") == 0;
+  }
+  if (child) {
+    // Standard output is the parent's: lines from its own thread, never holding the node (ChildOutput).
+    g_child_output = std::make_unique<pp::node::ChildOutput>(1);
+#if !defined(_WIN32)
+    std::signal(SIGPIPE, SIG_IGN); // a parent gone from its end of the output does not end the node
+#endif
+  }
 
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "--help") == 0 || std::strcmp(argv[i], "-h") == 0) {
@@ -1075,6 +1113,8 @@ int main(int argc, char** argv) {
     }
     if (std::strcmp(argv[i], "--debug") == 0) {
       debug_mode = true;
+    } else if (std::strcmp(argv[i], "--child") == 0) {
+      // read above
     } else if (std::strcmp(argv[i], "--status") == 0) {
       print_status = true;
     } else if (std::strcmp(argv[i], "--first-run") == 0) {
@@ -1083,8 +1123,10 @@ int main(int argc, char** argv) {
       status_addr_spec = argv[++i];
     } else if (std::strcmp(argv[i], "--status-token") == 0 && i + 1 < argc) {
       status_token = argv[++i];
+      secret_on_command_line = "--status-token";
     } else if (std::strcmp(argv[i], "--pin") == 0 && i + 1 < argc) {
       pin = argv[++i];
+      secret_on_command_line = "--pin";
     } else if (std::strcmp(argv[i], "--log-level") == 0 && i + 1 < argc) {
       log_level = argv[++i];
     } else if (std::strcmp(argv[i], "--ledger-role") == 0 && i + 1 < argc) {
@@ -1097,19 +1139,35 @@ int main(int argc, char** argv) {
       ++i; // LoadNodeConfig reads --config from argv
     } else {
       std::cerr << "Unknown argument: " << argv[i] << "\n";
+      RefuseToParent(pp::node::NodeStartRefusal::kUsage, std::string("unknown argument: ") + argv[i]);
       PrintUsage(argv[0]);
       return 2;
     }
   }
 
+  if (child && secret_on_command_line) {
+    // A program as parent gives its secrets in the environment (PP_PIN, PP_NODE_STATUS_TOKEN; docs/CHILD.md).
+    const std::string said = std::string("--child does not take ") + secret_on_command_line +
+                             ": a command line can be read by the computer's other users; give it in the environment";
+    std::cerr << said << "\n";
+    RefuseToParent(pp::node::NodeStartRefusal::kUsage, said);
+    return 2;
+  }
+  if (child && print_status) {
+    std::cerr << "--child does not go with --status: its standard output carries the child's lines only\n";
+    RefuseToParent(pp::node::NodeStartRefusal::kUsage, "--child does not go with --status");
+    return 2;
+  }
   const auto level = NodeLogLevel(log_level, debug_mode);
   if (!level) {
     std::cerr << "--log-level must be debug, info, warning or error\n";
+    RefuseToParent(pp::node::NodeStartRefusal::kUsage, "--log-level must be debug, info, warning or error");
     return 2;
   }
   LedgerRoleSlot ledger;
   if (auto configured = ledger.Configure(ledger_role, ledger_dir); !configured) {
     std::cerr << configured.error().message << "\n";
+    RefuseToParent(pp::node::NodeStartRefusal::kConfig, configured.error().message);
     return 2;
   }
 
@@ -1119,6 +1177,13 @@ int main(int argc, char** argv) {
 
   std::signal(SIGINT, OnSignal);
   std::signal(SIGTERM, OnSignal);
+  if (child) {
+    // The parent's pipe: its end (the parent closed it, or ended) stops the node as SIGTERM does.
+    pp::node::WatchParentPipe(0, [] {
+      g_parent_gone.store(true);
+      g_stop.store(true);
+    });
+  }
 
   // Which build this is, so a node's log names it. Local only:
   // the relay still gets node_version alone (frozen wire).
@@ -1150,6 +1215,7 @@ int main(int argc, char** argv) {
     const auto bind = pp::core::ParseStatusHttpBind(status_addr_spec);
     if (!bind) {
       root.error << "--first-run needs the status server: set --status-addr (e.g. 0.0.0.0:18518)";
+      RefuseToParent(pp::node::NodeStartRefusal::kUsage, "--first-run needs the status server (--status-addr)");
       return 2;
     }
     options.ask_pin =
@@ -1182,12 +1248,20 @@ int main(int argc, char** argv) {
 
   auto boot = pp::node::BootstrapPpNode(options);
   if (!boot) {
-    if (g_stop.load()) {
+    if (g_stop.load() && first_run) {
+      // The first-run wait for a PIN is the one step a stop cuts short: a failure of any other step is its own.
       root.info << "pp-node stopped: " << boot.error().message;
       return 0;
     }
     root.error << "pp-node bootstrap failed: " << boot.error().message;
+    RefuseToParent(pp::node::StartRefusalOf(boot.error()), boot.error().message);
     return 1;
+  }
+  if (g_parent_gone.load()) {
+    // Standard input had ended by now (a service started it with --child, or its input is /dev/null): not a crash.
+    root.info << "pp-node stopping: its standard input ended (--child: the parent closed its pipe, or ended)";
+    ShutdownNode(*boot);
+    return 0;
   }
   if (first_run) {
     pp::node::NodeBootstrapResult* booted = &(*boot);
@@ -1212,6 +1286,7 @@ int main(int argc, char** argv) {
   auto asks = pp::node::CheckPpNodeServiceAsks(boot->config, g_services, known_services);
   if (!asks) {
     root.error << asks.error().message;
+    RefuseToParent(pp::node::NodeStartRefusal::kConfig, asks.error().message);
     ShutdownNode(*boot);
     return 2;
   }
@@ -1324,11 +1399,13 @@ int main(int argc, char** argv) {
             first_run ? pp::core::StatusHttpServer::PageFn(page) : pp::core::StatusHttpServer::PageFn{});
         !started) {
       root.error << "status HTTP failed: " << started.error().message;
+      RefuseToParent(pp::node::NodeStartRefusal::kStatusPort, "status HTTP failed: " + started.error().message);
       ShutdownNode(*boot);
       return 1;
     }
   } else if (!status_addr_spec.empty()) {
     root.error << "invalid --status-addr (use host:port, or empty to disable)";
+    RefuseToParent(pp::node::NodeStartRefusal::kUsage, "invalid --status-addr (use host:port, or empty to disable)");
     ShutdownNode(*boot);
     return 2;
   }
@@ -1336,6 +1413,7 @@ int main(int argc, char** argv) {
   // Each service advertises the protocols it serves itself (MeshHost::AdvertiseProtocols; node-services SV007).
   if (auto started = ledger.Start(*boot); !started) {
     root.error << "ledger role failed to start: " << started.error().message;
+    RefuseToParent(pp::node::NodeStartRefusal::kStart, "ledger role failed to start: " + started.error().message);
     status_http.Stop();
     node_metrics.Reset();
     ShutdownNode(*boot);
@@ -1356,6 +1434,8 @@ int main(int argc, char** argv) {
   });
   if (auto started = node_services.Start(*boot); !started) {
     root.error << "node service failed to start: " << started.error().message;
+    RefuseToParent(pp::node::StartRefusalOf(started.error()),
+                   "node service failed to start: " + started.error().message);
     ledger.Stop();
     status_http.Stop();
     node_metrics.Reset();
@@ -1425,6 +1505,17 @@ int main(int argc, char** argv) {
   // now and every minute after (read again only when they changed); kept as they were when they cannot be read.
   std::optional<std::chrono::steady_clock::time_point> last_known_askers;
   // MeshPump drives the mesh (the only driver); this loop only schedules node chores.
+  // `--child`: the claim code on standard output while the relay can be claimed, read once a second (docs/CHILD.md).
+  std::optional<pp::node::ChildClaimCodeLines> claim_lines;
+  if (g_child_output) {
+    claim_lines.emplace(
+        [&]() {
+          const std::lock_guard<std::timed_mutex> lock(services_mu);
+          return node_services.ChildClaimCode();
+        },
+        [](std::string line) { g_child_output->Put(std::move(line)); });
+  }
+  std::optional<std::chrono::steady_clock::time_point> last_claim_poll;
   int exit_code = 0;
   while (!g_stop.load()) {
     if (const auto failed = ledger.Failure()) {
@@ -1451,6 +1542,10 @@ int main(int argc, char** argv) {
       last_known_askers.reset(); // its owner's devices are known from now on
     }
     const auto now = std::chrono::steady_clock::now();
+    if (claim_lines && (!last_claim_poll || now - *last_claim_poll >= std::chrono::seconds(1))) {
+      last_claim_poll = now;
+      claim_lines->Poll();
+    }
     if (const bool allowed = listed && !upgrade_notice->CallsHeld(); allowed != relay_calls_allowed) {
       relay_calls_allowed = allowed;
       if (allowed) { // a day after a 426: one more try now
@@ -1521,6 +1616,9 @@ int main(int argc, char** argv) {
   root.info << "pp-node shutting down";
   if (heartbeat && relay_calls_allowed) {
     heartbeat->SendFinal(); // before the mesh stops; bounded by a short timeout
+  }
+  if (g_parent_gone.load()) {
+    root.info << "pp-node stopping: its standard input ended (--child: the parent closed its pipe, or ended)";
   }
   owner_status->SetServices({}); // the status server may still read it: not from stopped services
   {
