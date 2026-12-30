@@ -47,6 +47,16 @@ while [ $# -gt 0 ]; do
       ;;
   esac
 done
+# One lab on a machine at a time: a lab's network namespaces going down make the machine's interface listing wait, which
+# would show in another lab's timings. Every lab runner takes this lock (LAB_LOCK to name another file; pp-cpp-amp's
+# and pp-cpp-mesh's take the same) and holds it until its container is gone (docker run below inherits it).
+lock="${LAB_LOCK:-/tmp/pp-lab.lock}"
+exec 9>>"${lock}"
+if ! flock -n 9; then
+  echo "lab: waiting for the lab running now: $(cat "${lock}.who" 2>/dev/null || echo "(it did not say)")" >&2
+  flock 9
+fi
+echo "pid $$, node ${bin}, from ${PWD}, since $(date -u +%Y-%m-%dT%H:%M:%SZ)" >"${lock}.who"
 base="${LAB_BASE_IMAGE:-$(. /etc/os-release && echo "${ID}:${VERSION_ID}")}"
 docker build -q -t pp-lab --build-arg "BASE=${base}" "${lib}" >/dev/null
 out="${LAB_OUT:-${PWD}/lab-out}"
