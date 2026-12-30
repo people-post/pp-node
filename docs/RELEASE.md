@@ -74,7 +74,8 @@ decided 2026-12-25, Hongwei): for its own changes, not to move pins.
 2. Tag a candidate on it: `git tag -a v10.1.0-rc.1 <commit> -m "pp-node 10.1.0-rc.1" && git push origin v10.1.0-rc.1`.
    The workflow builds it once, with its final version `10.1.0`, pushes `ghcr.io/<owner>/pp-node:10.1.0-rc.1` and
    `ghcr.io/<owner>/pp-node-plus:10.1.0-rc.1` (and `:v10.1.0-rc.1`), runs the L0 smoke on each image and architecture
-   and makes the GitHub prerelease `pp-node 10.1.0-rc.1` with the packages.
+   and makes the draft GitHub release `pp-node 10.1.0-rc.1` with the packages. A candidate publishes no release page
+   and no packages: a draft is seen only by the repository's writers. Its images are pushed as for any build.
 3. Test the candidate. A fix lands on main, is backported to `release/10.1`, and gets the next candidate (`-rc.2`).
 4. Release the candidate that passed by tagging **its commit**: `git tag -a v10.1.0 <commit of v10.1.0-rc.N> -m
    "pp-node 10.1.0" && git push origin v10.1.0`. Nothing is rebuilt: the `promote` job re-tags both images
@@ -105,7 +106,7 @@ date, `n` the next free that day). No GitHub Release.
   and given the L0 HTTP smoke ([IMAGE_SMOKE.md](../packaging/pp-node/IMAGE_SMOKE.md))
 - `images`: one manifest per edition for both architectures, `ghcr.io/<owner>/pp-node[-plus]:<tag version>` and
   `:v<tag version>`
-- Candidate: GitHub prerelease `pp-node X.Y.Z-rc.<n>` with the packages. Internal build: the `node-internal/…` tag
+- Candidate: a draft GitHub release `pp-node X.Y.Z-rc.<n>` with the packages (not published). Internal build: the `node-internal/…` tag
 
 For a release (`vX.Y.Z`) only `guard` and `promote` run.
 
@@ -227,7 +228,7 @@ new formats, the third-party notices.)
 
 ### Release (`vX.Y.Z`)
 
-- [ ] The candidate that passed is tagged on **this commit** and its GitHub prerelease exists
+- [ ] The candidate that passed is tagged on **this commit** and its draft GitHub release exists
 
 ## Deferred
 
