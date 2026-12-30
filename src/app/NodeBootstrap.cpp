@@ -115,7 +115,7 @@ Roe<NodeDataDir> OpenPpNodeDataDir(const NodeBootstrapOptions& options) {
   auto media_strangers =
       MediaRelayStrangersWithEnv(config->media_relay_strangers, std::getenv("PP_NODE_MEDIA_RELAY_STRANGERS"));
   if (!media_strangers) {
-    return media_strangers.error();
+    return MarkStartRefusal(NodeStartRefusal::kConfig, media_strangers.error());
   }
   config->media_relay_strangers = *media_strangers;
 
