@@ -67,6 +67,16 @@ struct NodeBootstrapResult {
    * the devices of the relay's owner and members (RelayService::HeldDevicePeerIds) as they change.
    */
   std::shared_ptr<NodeKnownAskers> known_askers = std::make_shared<NodeKnownAskers>();
+
+  NodeBootstrapResult() = default;
+  /**
+   * A result let go without ShutdownNode stops `mesh` while `connectivity` is still there: the mesh's DHT reads the
+   * connectivity's reach record on its lane (NodeDhtReach), and the members go in reverse order, the connectivity
+   * first. After ShutdownNode, nothing is left to stop.
+   */
+  ~NodeBootstrapResult();
+  NodeBootstrapResult(NodeBootstrapResult&&) = default;
+  NodeBootstrapResult& operator=(NodeBootstrapResult&&) = default;
 };
 
 /**

@@ -282,6 +282,13 @@ void ReleaseProfileKeys(ProfileSecretsEngine* secrets, IdentityStore* identity) 
   }
 }
 
+NodeBootstrapResult::~NodeBootstrapResult() {
+  if (mesh && connectivity) { // as ShutdownNode: the connectivity's callbacks read the mesh
+    connectivity->InvalidateAsyncOps();
+    mesh->Stop();
+  }
+}
+
 void CloseNodeProfile(NodeBootstrapResult& opened) {
   if (opened.identity) {
     opened.identity->Flush();
