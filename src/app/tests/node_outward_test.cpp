@@ -20,8 +20,9 @@ namespace {
 constexpr char kHelper[] = "/ip4/203.0.113.10/udp/443/adp/2/p2p/QmZyhSEd95N31Az5Fvr9ZJ9Ugarzy5B1pbFfuUXtxEC9Cv";
 constexpr char kOther[] = "/ip4/203.0.113.20/udp/443/adp/2/p2p/Qmc1TDTb6K4ymGNKMBHG6c45kxu7qA7TtCXdDfZxupStTj";
 // kOther's PeerId, reached through kHelper's node: not an address a helper can be dialled at.
-constexpr char kRelayed[] = "/ip4/203.0.113.10/udp/443/adp/2/p2p/QmZyhSEd95N31Az5Fvr9ZJ9Ugarzy5B1pbFfuUXtxEC9Cv/"
-                            "p2p-circuit/p2p/Qmc1TDTb6K4ymGNKMBHG6c45kxu7qA7TtCXdDfZxupStTj";
+constexpr char kRelayed[] =
+    "/ip4/203.0.113.10/udp/443/adp/2/p2p/QmZyhSEd95N31Az5Fvr9ZJ9Ugarzy5B1pbFfuUXtxEC9Cv/"
+    "p2p-circuit/p2p/Qmc1TDTb6K4ymGNKMBHG6c45kxu7qA7TtCXdDfZxupStTj";
 
 Object NodeSection(const char* json_key, Value value) {
   Object node;
@@ -125,7 +126,9 @@ TEST(NodeOutwardTest, AHelperThatIsNotADirectAddressIsNotUsedAndSaysSo) {
   ASSERT_EQ(warnings.size(), 1u);
   EXPECT_NE(warnings.front().find(kRelayed), std::string::npos) << warnings.front();
   EXPECT_NE(warnings.front().find("/ip4/203.0.113.30/udp/443/adp/2"), std::string::npos) << "no PeerId";
-  EXPECT_EQ(warnings.front().find(kHelper + std::string(",")), std::string::npos) << "the direct one is used";
+  EXPECT_EQ(warnings.front().find(kHelper + std::string(" (")), std::string::npos) << "the direct one is used";
+  EXPECT_NE(warnings.front().find("expected 8 components"), std::string::npos) << "each with the parser's reason";
+  EXPECT_TRUE(outward->errors.empty());
   NormalizeMeshConfig(mesh);
   FinishNodeOutward(*outward, mesh);
   EXPECT_EQ(outward->helpers_from, NodeOutward::HelpersFrom::Set);
@@ -133,6 +136,25 @@ TEST(NodeOutwardTest, AHelperThatIsNotADirectAddressIsNotUsedAndSaysSo) {
   EXPECT_EQ(mesh.bootstrap_peers, std::vector<std::string>{kHelper});
   EXPECT_EQ(HelperPeerIds(*outward), std::vector<std::string>{"QmZyhSEd95N31Az5Fvr9ZJ9Ugarzy5B1pbFfuUXtxEC9Cv"})
       << "the relayed one's PeerId is no helper";
+}
+
+// A direct address with a slip in it is not usable either, and the line says what is wrong with it.
+TEST(NodeOutwardTest, ADirectAddressWithASlipIsNotUsedAndSaysWhy) {
+  const std::string octet = "/ip4/203.0.113.300/udp/443/adp/2/p2p/Qmc1TDTb6K4ymGNKMBHG6c45kxu7qA7TtCXdDfZxupStTj";
+  const std::string wire = "/ip4/203.0.113.20/udp/443/adp/3/p2p/Qmc1TDTb6K4ymGNKMBHG6c45kxu7qA7TtCXdDfZxupStTj";
+  const std::string named = std::string(kHelper) + "," + octet + "," + wire;
+  auto ask = ReadNodeOutwardAsk(Object{}, named.c_str(), nullptr);
+  ASSERT_TRUE(ask);
+  MeshConfig mesh;
+  std::vector<std::string> warnings;
+  auto outward = ApplyNodeOutward(*ask, mesh, false, warnings);
+  ASSERT_TRUE(outward) << outward.error().message;
+  ASSERT_EQ(warnings.size(), 1u);
+  EXPECT_NE(warnings.front().find("not usable direct addresses"), std::string::npos) << warnings.front();
+  EXPECT_NE(warnings.front().find(octet + " ("), std::string::npos) << warnings.front();
+  EXPECT_NE(warnings.front().find(wire + " (amp addr: wire v3, not ours)"), std::string::npos) << warnings.front();
+  FinishNodeOutward(*outward, mesh);
+  EXPECT_EQ(outward->helpers, std::vector<std::string>{kHelper});
 }
 
 TEST(NodeOutwardTest, TheOldListsRelayedEntriesAreNotUsedEither) {
@@ -147,23 +169,30 @@ TEST(NodeOutwardTest, TheOldListsRelayedEntriesAreNotUsedEither) {
   EXPECT_EQ(outward->helpers, std::vector<std::string>{kOther});
 }
 
-// An empty list would mean the default helpers: a list with no direct address is refused, not read as that.
-TEST(NodeOutwardTest, HelpersWithNoDirectAddressAreRefused) {
+// An empty list would mean the default helpers: a list with no usable direct address runs with none, not the
+// default ones, and says so at ERROR with how to fix it. The node still starts.
+TEST(NodeOutwardTest, HelpersWithNoUsableDirectAddressRunWithNoneAndSaySo) {
   for (const bool from_env : {true, false}) {
     auto ask = from_env ? ReadNodeOutwardAsk(Object{}, kRelayed, nullptr)
                         : ReadNodeOutwardAsk(NodeSection("helpers", Strings({kRelayed})), nullptr, nullptr);
     ASSERT_TRUE(ask);
     MeshConfig mesh;
-    std::vector<std::string> warnings;
-    auto outward = ApplyNodeOutward(*ask, mesh, false, warnings);
-    ASSERT_FALSE(outward) << (from_env ? "env" : "file");
-    EXPECT_NE(outward.error().message.find(kRelayed), std::string::npos) << outward.error().message;
-    EXPECT_NE(outward.error().message.find("direct address"), std::string::npos) << outward.error().message;
+    const NodeOutward outward = Resolve(*ask, mesh);
+    const std::string where = from_env ? "env" : "file";
+    EXPECT_EQ(outward.helpers_from, NodeOutward::HelpersFrom::None) << where;
+    EXPECT_TRUE(outward.helpers.empty()) << where;
+    EXPECT_TRUE(mesh.bootstrap_peers.empty()) << where << ": not the default helpers";
+    ASSERT_EQ(outward.errors.size(), 1u) << where;
+    EXPECT_NE(outward.errors.front().find(kRelayed), std::string::npos) << outward.errors.front();
+    EXPECT_NE(outward.errors.front().find("usable direct address"), std::string::npos) << outward.errors.front();
+    EXPECT_NE(outward.errors.front().find("the relay's own address"), std::string::npos) << "says how to fix it";
   }
   MeshConfig old_list;
   old_list.bootstrap_peers = {kRelayed};
-  std::vector<std::string> warnings;
-  EXPECT_FALSE(ApplyNodeOutward(NodeOutwardAsk{}, old_list, false, warnings)) << "the old name too";
+  const NodeOutward outward = Resolve(NodeOutwardAsk{}, old_list);
+  EXPECT_EQ(outward.helpers_from, NodeOutward::HelpersFrom::None) << "the old name too";
+  EXPECT_TRUE(old_list.bootstrap_peers.empty()) << "the old name too";
+  EXPECT_EQ(outward.errors.size(), 1u) << "the old name too";
 }
 
 TEST(NodeOutwardTest, TheEnvironmentWinsOverTheFile) {

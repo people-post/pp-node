@@ -28,7 +28,7 @@ struct NodeOutward {
     Default,
     /** Set by the operator (`node.helpers`, `PP_NODE_HELPERS`, or the old `mesh.bootstrap_peers`). */
     Set,
-    /** Set empty (`[]`, `PP_NODE_HELPERS=none`): no helpers. */
+    /** Set empty (`[]`, `PP_NODE_HELPERS=none`), or set with no usable direct address: no helpers. */
     None,
   };
   HelpersFrom helpers_from = HelpersFrom::Default;
@@ -37,6 +37,8 @@ struct NodeOutward {
   bool listed = false;
   /** Listed was set (`node.listed`, `PP_NODE_LISTED`, or the old `mesh.mesh_publish` / `PP_NODE_MESH_PUBLISH`). */
   bool listed_set = false;
+  /** What was set and is not in effect, for the start to log at ERROR (a helper list with no usable entry). */
+  std::vector<std::string> errors;
 };
 
 /** `default`, `set`, `none`: the status's `helpers.source`. */

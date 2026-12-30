@@ -14,31 +14,39 @@ bool Given(const char* value) {
   return value != nullptr && value[0] != '\0';
 }
 
-// A helper is dialled at its address, never through another node: only a direct address is one. A list of none would
-// be no helper at all, and an empty list means the default helpers, so a list with nothing direct is refused.
-Roe<void> KeepDirectHelpers(std::vector<std::string>& helpers, std::vector<std::string>& warnings) {
+constexpr const char* kDirectForm = "/ip4|ip6|dns/<host>/udp/<port>/adp/<version>/p2p/<PeerId>";
+
+// A helper is dialled at its address, never through another node: only a usable direct address is one. The others are
+// not used, each named with the parser's reason. A list with none left runs with no helpers (an empty list would mean
+// the default ones) and says so at ERROR: the node keeps serving at its own address, as it did with such a list.
+bool KeepDirectHelpers(std::vector<std::string>& helpers, std::vector<std::string>& warnings,
+                       std::vector<std::string>& errors) {
   std::vector<std::string> direct;
-  std::vector<std::string> not_direct;
-  for (std::string& helper : helpers) {
-    (amp::ParseAdpMultiaddr(helper) ? direct : not_direct).push_back(std::move(helper));
-  }
-  if (not_direct.empty()) {
-    helpers = std::move(direct);
-    return {};
-  }
   std::string named;
-  for (const std::string& helper : not_direct) {
-    named += (named.empty() ? "" : ", ") + helper;
+  for (std::string& helper : helpers) {
+    if (auto parsed = amp::ParseAdpMultiaddr(helper); parsed) {
+      direct.push_back(std::move(helper));
+    } else {
+      named += (named.empty() ? "" : "; ") + helper + " (" + parsed.error().message + ")";
+    }
   }
-  if (direct.empty()) {
-    return Error("no helper (node.helpers, PP_NODE_HELPERS or PP_NODE_BOOTSTRAP_PEERS) is a direct address "
-                 "(/ip4|ip6|dns/<host>/udp/<port>/adp/<version>/p2p/<PeerId>); a helper is dialled there, never "
-                 "through a relay: " + named);
-  }
-  warnings.push_back("not used as helpers, not direct addresses (/ip4|ip6|dns/<host>/udp/<port>/adp/<version>/p2p/"
-                     "<PeerId>; a helper is dialled there, never through a relay): " + named);
   helpers = std::move(direct);
-  return {};
+  if (named.empty()) {
+    return true;
+  }
+  if (helpers.empty()) {
+    errors.push_back(std::string("no helper (node.helpers, PP_NODE_HELPERS or PP_NODE_BOOTSTRAP_PEERS) is a usable "
+                                 "direct address (") +
+                     kDirectForm +
+                     "; a helper is dialled there, never through a relay), so the node runs with no helpers: name a "
+                     "relay it parks on by the relay's own address, give `none` for no helpers, or leave it unset for "
+                     "the default ones. Not used: " +
+                     named);
+    return false;
+  }
+  warnings.push_back(std::string("not used as helpers, not usable direct addresses (") + kDirectForm +
+                     "; a helper is dialled there, never through a relay): " + named);
+  return true;
 }
 
 } // namespace
@@ -108,10 +116,9 @@ Roe<NodeOutward> ApplyNodeOutward(const NodeOutwardAsk& ask, MeshConfig& mesh, c
     outward.helpers_from =
         mesh.bootstrap_peers.empty() ? NodeOutward::HelpersFrom::Default : NodeOutward::HelpersFrom::Set;
   }
-  if (outward.helpers_from == NodeOutward::HelpersFrom::Set) {
-    if (auto kept = KeepDirectHelpers(mesh.bootstrap_peers, warnings); !kept) {
-      return kept.error();
-    }
+  if (outward.helpers_from == NodeOutward::HelpersFrom::Set &&
+      !KeepDirectHelpers(mesh.bootstrap_peers, warnings, outward.errors)) {
+    outward.helpers_from = NodeOutward::HelpersFrom::None;
   }
   if (ask.listed) {
     if (!*ask.listed && mesh.capabilities.dht) {
