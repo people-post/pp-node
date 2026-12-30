@@ -30,12 +30,14 @@ Roe<void> MailboxService::Start(relay::RelayService& relay, Options options) {
     calls_ = std::make_unique<MailboxCalls>(MailboxCalls::Deps{
         .store = store_, .registrations = *registrations, .audience = relay.Audience(), .clock = options.clock});
     calls_->AddTo(relay.Calls());
-    // A copy shares the calls' state, so the hook stays valid however long the relay keeps it.
-    registrations->AddOnInviteRevoked([calls = *calls_](const std::string& invitee, const bool delete_mail) {
-      if (delete_mail) {
-        calls.DeleteMailOf(invitee);
-      }
-    });
+    // The registrations keep the hook as long as they live, and the calls hold the registrations: the hook holds the
+    // store weakly, so neither keeps the other past this service.
+    registrations->AddOnInviteRevoked(
+        [store = std::weak_ptr<MailboxStore>(store_)](const std::string& invitee, const bool delete_mail) {
+          if (const auto held = store.lock(); held && delete_mail) {
+            (void)held->DeleteMailbox(invitee);
+          }
+        });
   }
   // What it enforces, for `offers`' `limits` and the check of what an offer promises (relay-payment RP009, RP010).
   relay_limits_ = relay.Limits();
