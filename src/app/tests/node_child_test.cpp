@@ -15,6 +15,7 @@
 #include <vector>
 
 #include <fcntl.h>
+#include <poll.h>
 #include <unistd.h>
 
 namespace pp::node {
@@ -40,11 +41,22 @@ struct Flag {
 };
 
 /** Reads `fd` until a line equal to `last` was read (or end of file); the lines read, without their ends. */
-std::vector<std::string> ReadLinesUntil(int fd, const std::string& last) {
+/**
+ * The lines read from `fd` up to `last`, its end, or `within` (then what came so far): a test that waits on a line
+ * fails by name instead of holding the run.
+ */
+std::vector<std::string> ReadLinesUntil(int fd, const std::string& last,
+                                        const std::chrono::milliseconds within = std::chrono::seconds(10)) {
+  const auto by = std::chrono::steady_clock::now() + within;
   std::vector<std::string> lines;
   std::string partial;
   char buffer[4096];
   for (;;) {
+    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(by - std::chrono::steady_clock::now());
+    pollfd ready{fd, POLLIN, 0};
+    if (left.count() <= 0 || ::poll(&ready, 1, static_cast<int>(left.count())) <= 0) {
+      return lines;
+    }
     const ssize_t got = ::read(fd, buffer, sizeof(buffer));
     if (got <= 0) {
       return lines;
@@ -144,25 +156,40 @@ void FillPipe(int fd) {
   ASSERT_EQ(::fcntl(fd, F_SETFL, flags), 0);
 }
 
-// A non-blocking output with no room for now is not a closed one: the line goes out once the parent reads.
+// A non-blocking output with no room for now is not a closed one: the line goes out once the parent reads. Fifty
+// rounds of full-then-emptied, each with its own limit, so that a writer left asleep fails a round by name.
 TEST(NodeChildTest, ANonBlockingOutputFullForAMomentStillGetsItsLine) {
-  int fds[2];
-  ASSERT_EQ(::pipe(fds), 0);
-  FillPipe(fds[1]);
-  ASSERT_EQ(::fcntl(fds[1], F_SETFL, ::fcntl(fds[1], F_GETFL) | O_NONBLOCK), 0);
-  while (::write(fds[1], "\n", 1) == 1) { // the last bytes of room, as empty lines
+  // As pp-node runs under --child: SIGPIPE ignored. A failed round closes the read end under its writer (on macOS a
+  // failed write raises it for the whole process).
+  struct IgnoreSigpipe {
+    void (*previous)(int) = std::signal(SIGPIPE, SIG_IGN);
+    ~IgnoreSigpipe() { std::signal(SIGPIPE, previous); }
+  } ignore_sigpipe;
+  for (int round = 0; round < 50 && !::testing::Test::HasFailure(); ++round) {
+    SCOPED_TRACE("round " + std::to_string(round));
+    int fds[2];
+    ASSERT_EQ(::pipe(fds), 0);
+    FillPipe(fds[1]);
+    ASSERT_EQ(::fcntl(fds[1], F_SETFL, ::fcntl(fds[1], F_GETFL) | O_NONBLOCK), 0);
+    while (::write(fds[1], "\n", 1) == 1) { // the last bytes of room, as empty lines
+    }
+    {
+      ChildOutput out(fds[1]);
+      const std::string line = "{\"round\":" + std::to_string(round) + "}";
+      out.Put(line);
+      EXPECT_FALSE(out.Drain(round == 0 ? 300ms : 20ms)) << "no room yet";
+      EXPECT_FALSE(out.Closed()) << "no room for now is not the reader gone";
+      const std::vector<std::string> lines = ReadLinesUntil(fds[0], line, 5s);
+      const bool came = !lines.empty() && lines.back() == line;
+      EXPECT_TRUE(came) << "the line was not written within 5 s of the pipe being emptied: its writer was not woken";
+      ::close(fds[0]); // in a failed round this wakes the writer (EPIPE) before its end is closed below
+      EXPECT_TRUE(out.Drain(came ? 5s : 1s));
+      if (came) {
+        EXPECT_FALSE(out.Closed());
+      }
+    }
+    ::close(fds[1]);
   }
-  ChildOutput out(fds[1]);
-  out.Put("{\"a\":1}");
-  EXPECT_FALSE(out.Drain(300ms)) << "no room yet";
-  EXPECT_FALSE(out.Closed()) << "no room for now is not the reader gone";
-  const std::vector<std::string> lines = ReadLinesUntil(fds[0], "{\"a\":1}");
-  ASSERT_FALSE(lines.empty());
-  EXPECT_EQ(lines.back(), "{\"a\":1}");
-  EXPECT_TRUE(out.Drain(5s));
-  EXPECT_FALSE(out.Closed());
-  ::close(fds[0]);
-  ::close(fds[1]);
 }
 
 TEST(NodeChildTest, AParentThatDoesNotReadNeverHoldsAPutAndGetsTheNewestLine) {
