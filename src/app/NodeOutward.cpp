@@ -1,5 +1,6 @@
 #include "app/NodeOutward.h"
 
+#include "amp/link/AdpMultiaddr.h"
 #include "amp/link/PeerId.h"
 #include "app/NodeEnvOverlay.h"
 #include "core/base/EnvRead.h"
@@ -11,6 +12,33 @@ namespace {
 
 bool Given(const char* value) {
   return value != nullptr && value[0] != '\0';
+}
+
+// A helper is dialled at its address, never through another node: only a direct address is one. A list of none would
+// be no helper at all, and an empty list means the default helpers, so a list with nothing direct is refused.
+Roe<void> KeepDirectHelpers(std::vector<std::string>& helpers, std::vector<std::string>& warnings) {
+  std::vector<std::string> direct;
+  std::vector<std::string> not_direct;
+  for (std::string& helper : helpers) {
+    (amp::ParseAdpMultiaddr(helper) ? direct : not_direct).push_back(std::move(helper));
+  }
+  if (not_direct.empty()) {
+    helpers = std::move(direct);
+    return {};
+  }
+  std::string named;
+  for (const std::string& helper : not_direct) {
+    named += (named.empty() ? "" : ", ") + helper;
+  }
+  if (direct.empty()) {
+    return Error("no helper (node.helpers, PP_NODE_HELPERS or PP_NODE_BOOTSTRAP_PEERS) is a direct address "
+                 "(/ip4|ip6|dns/<host>/udp/<port>/adp/<version>/p2p/<PeerId>); a helper is dialled there, never "
+                 "through a relay: " + named);
+  }
+  warnings.push_back("not used as helpers, not direct addresses (/ip4|ip6|dns/<host>/udp/<port>/adp/<version>/p2p/"
+                     "<PeerId>; a helper is dialled there, never through a relay): " + named);
+  helpers = std::move(direct);
+  return {};
 }
 
 } // namespace
@@ -79,6 +107,11 @@ Roe<NodeOutward> ApplyNodeOutward(const NodeOutwardAsk& ask, MeshConfig& mesh, c
     // The old name: a list replaces the default, and an empty one keeps it (as since release 1).
     outward.helpers_from =
         mesh.bootstrap_peers.empty() ? NodeOutward::HelpersFrom::Default : NodeOutward::HelpersFrom::Set;
+  }
+  if (outward.helpers_from == NodeOutward::HelpersFrom::Set) {
+    if (auto kept = KeepDirectHelpers(mesh.bootstrap_peers, warnings); !kept) {
+      return kept.error();
+    }
   }
   if (ask.listed) {
     if (!*ask.listed && mesh.capabilities.dht) {
