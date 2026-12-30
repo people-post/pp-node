@@ -225,9 +225,10 @@ TEST(NodeMeshServicesTest, TheOrgSeedsRowIsWhatItSaysWithTheMeshsAddresses) {
   std::filesystem::remove_all(dir);
 }
 
-// The org seed's DHT reads the reach record it is given (pp-cpp-mesh docs/DHT.md D5): a peer the record holds down is
-// not asked, even its only query peer; with nothing held down, the same lookup asks it.
-TEST(NodeMeshServicesTest, ThePeerTheReachRecordHoldsDownIsNotAsked) {
+// The org seed's DHT takes the reach record it is given (NodeDhtReach, pp-cpp-mesh docs/DHT.md § 4.2), and a query
+// peer is never held down by it: B, A's only query peer, is asked by A's lookup even while the record holds it down
+// and calls it gone, as with no record at all. In A's own outage the query peers are what bring it back.
+TEST(NodeMeshServicesTest, TheOrgSeedsDhtStillAsksAQueryPeerTheReachRecordHoldsDown) {
   const std::filesystem::path dir = std::filesystem::temp_directory_path() /
                                     ("pp_node_hosting_held_down_test_" + std::to_string(std::random_device{}()));
   std::filesystem::remove_all(dir);
@@ -237,8 +238,9 @@ TEST(NodeMeshServicesTest, ThePeerTheReachRecordHoldsDownIsNotAsked) {
     IdentityStore identity(dir.string(), "node");
     ASSERT_TRUE(identity.SetDek(ByteVector(kDataEncryptionKeySize, 7)));
     ASSERT_TRUE(identity.LoadOrCreate());
-    // Whether B, A's only query peer, was asked by A's lookup for it.
-    const auto asked = [&](const bool held_down) -> std::optional<bool> {
+    // Whether B, A's only query peer, was asked by A's lookup for it, with the reach record `wired` (or none) holding
+    // B down and gone.
+    const auto asked = [&](const bool wired) -> std::optional<bool> {
       auto harness = mesh::test::AmpMeshHarness::Create();
       if (!harness) {
         return std::nullopt;
@@ -256,9 +258,23 @@ TEST(NodeMeshServicesTest, ThePeerTheReachRecordHoldsDownIsNotAsked) {
         return std::nullopt;
       }
       const std::string peer_b = h.peer_id_b;
-      StartOrgSeedServices(a, identity, AllCapabilities(), /*node_role=*/true, "9.9.9",
-                           std::vector<std::string>{peer_b}, {},
-                           [held_down, peer_b](const std::string& peer_id) { return held_down && peer_id == peer_b; });
+      NodeDhtReach reach;
+      if (wired) {
+        reach.facts = [peer_b](const std::string& peer_id) {
+          mesh::PeerReachFacts facts;
+          if (peer_id == peer_b) {
+            const int64_t now = mesh::PeerReachRecord::NowMs();
+            facts.state = mesh::PeerReachState::Down;
+            facts.fails_in_row = 2;
+            facts.down_since_ms = now - 2 * 60 * 1000;
+            facts.last_fail_ms = now - 1000;
+            facts.retry_at_ms = now + 30 * 60 * 1000;
+          }
+          return facts;
+        };
+      }
+      StartOrgSeedServices(a, identity, AllCapabilities(), /*node_role=*/true, "9.9.9", std::vector<std::string>{peer_b},
+                           {}, std::move(reach));
       auto done = std::make_shared<std::optional<mesh::MeshHost::PeerRecordRoe>>();
       a.FindPeerRecord(peer_b, [done](mesh::MeshHost::PeerRecordRoe found) { *done = std::move(found); });
       for (int i = 0; i < 3000 && !done->has_value(); ++i) {
@@ -275,8 +291,9 @@ TEST(NodeMeshServicesTest, ThePeerTheReachRecordHoldsDownIsNotAsked) {
       return status->getNonNegInt("inbound_find_peer").value_or(0) > 0;
     };
 
-    EXPECT_EQ(asked(/*held_down=*/false), std::optional<bool>(true)) << "nothing held down: B is asked";
-    EXPECT_EQ(asked(/*held_down=*/true), std::optional<bool>(false)) << "held down: B is not asked";
+    EXPECT_EQ(asked(/*wired=*/false), std::optional<bool>(true)) << "no record: B is asked";
+    EXPECT_EQ(asked(/*wired=*/true), std::optional<bool>(true))
+        << "held down and gone, B is still asked: a query peer is never held down";
   }
   std::filesystem::remove_all(dir);
 }

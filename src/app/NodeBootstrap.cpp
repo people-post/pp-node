@@ -9,8 +9,6 @@
 #include "app/NodeOutward.h"
 #include "app/NodeReach.h"
 #include "app/NodeReset.h"
-#include "mesh/reach/PeerReachRecord.h"
-#include "mesh/reach/PeerReachSelect.h"
 #include "core/product/DeploymentProfile.h"
 
 #include "core/crypto/CryptoUtil.h"
@@ -361,8 +359,8 @@ Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options) {
     result.connectivity->SetDeps({.mesh = [host = mesh.get()]() { return host; }});
     result.connectivity->SetHopPolicy(NodeHopPolicy(mesh->EffectiveSeeds()));
     result.connectivity->Wire();
-    // Before the DHT, which reads its reach record: a peer the record holds down (its dials failed here, until their
-    // retry time) is not dialled by the DHT and leaves its routing table (pp-cpp-mesh docs/DHT.md D5).
+    // Before the DHT, which reads its reach record (pp-cpp-mesh docs/DHT.md § 4.2): a peer held down is passed over at
+    // the addresses its dials failed at until its retry time, and leaves the routing table once gone.
     // It asks only its helpers to look others up, and nobody without them (home-node HN009).
     StartOrgSeedServices(
         *mesh, *identity, config->mesh, ResolveMeshRole(config->mesh) == MeshRole::Node, AppVersionString(),
@@ -371,9 +369,9 @@ Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options) {
             .help = config->dht_help.help,
             .limits = config->dht_help.limits,
             .priority = [known = result.known_askers](const std::string& asker) { return known->Priority(asker); }},
-        [connectivity = result.connectivity.get()](const std::string& peer_id) {
-          return mesh::ReachHeldDown(connectivity->ReachFacts(peer_id), mesh::PeerReachRecord::NowMs());
-        });
+        NodeDhtReach{.facts = [connectivity = result.connectivity.get()](const std::string& peer_id) {
+          return connectivity->ReachFacts(peer_id);
+        }});
   } else {
     log.warning << "mesh disabled (mesh_enabled=false); peer mesh underlay off";
   }
