@@ -8,6 +8,9 @@
 
 **CLI flags → environment → config file → defaults**
 
+Run by a parent process (`--child`): [CHILD.md](CHILD.md), its life on its standard input and its claim code on its
+standard output.
+
 | Variable | Maps to | Notes |
 |----------|---------|--------|
 | `PP_PIN` | profile unlock | Required (or `--pin`). Secret — never bake into images. Was `PP_BROWSER_PIN`: still read, with a warning, for one release |
