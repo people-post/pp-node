@@ -297,7 +297,10 @@ relay carries group calls; this says whom it takes new calls from.
   removed is refused from its next quote within a minute; a call already under way goes on. A failed read keeps the
   members as they were (it never opens the relay to everyone, nor empties it). A device dropped from a member's card may
   still be served while that member's registration holds.
-- Under `never` the media relay takes no new calls from its start until its members are first read, a few seconds.
+- Under `never`, from the mesh's start until the node applies this setting (a short moment while it starts its
+  services) the media relay runs on the mesh's default and may take a new call from anyone; from then until its members
+  are first read, a few seconds, it takes no new calls. While it takes none it refuses each quote, but the node's DHT
+  record and its directory row still list the media relay, so devices may still ask it.
 - Any other value refuses the start, naming the setting. `/status` says whether the media relay is serving (`media_relay`);
   the log says how many member devices it serves each time that changes.
 
