@@ -27,7 +27,9 @@ enum class PipeWay { kRead, kWrite };
 /**
  * Whether a failed read or write on `fd` is only "not now": the end is non-blocking (a parent may hand one) and has
  * nothing to read, or no room, at this moment. Then it waits until the end is ready that `way` (or the other side is
- * gone, which the next call says) and says so; neither end of file nor a lasting error.
+ * gone, which the next call says), at most kNonBlockingRetry, and says so; neither end of file nor a lasting error.
+ * The wait is bounded because readiness is not always reported: on macOS a pipe emptied by its reader left a writer
+ * asleep in poll for good. The caller tries again either way.
  */
 bool WaitedOnNonBlocking(const int fd, const PipeWay way) {
 #if defined(_WIN32)
@@ -38,9 +40,10 @@ bool WaitedOnNonBlocking(const int fd, const PipeWay way) {
   if (errno != EAGAIN && errno != EWOULDBLOCK) {
     return false;
   }
+  // How long it waits for readiness before its read or write is tried again.
+  constexpr std::chrono::milliseconds kNonBlockingRetry{50};
   pollfd ready{fd, static_cast<short>(way == PipeWay::kRead ? POLLIN : POLLOUT), 0};
-  while (::poll(&ready, 1, -1) < 0 && errno == EINTR) {
-  }
+  (void)::poll(&ready, 1, static_cast<int>(kNonBlockingRetry.count())); // EINTR too: the caller tries again
   return true;
 #endif
 }
