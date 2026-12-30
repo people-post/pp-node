@@ -4,6 +4,7 @@
 #include "mesh/types/MediaChannel.h"
 #include "mesh/dht/DhtTypes.h"
 #include "mesh/discovery/AmpDirectoryProtocol.h"
+#include "mesh/reach/PeerReachSelect.h"
 #include "mesh/l4/circuit/CircuitRelayTypes.h"
 #include "mesh/l4/media_relay/MediaRelayTypes.h"
 #include "mesh/types/DialWorthyMultiaddrs.h"
@@ -56,9 +57,12 @@ void ApplyNodeHosting(mesh::MeshHostConfig& cfg, const MeshConfig& mesh, bool no
   cfg.media_relay_video.strict = mesh.media_relay_video.strict;
 }
 
-void ConfigureNodeAmpDht(mesh::MeshHost& mesh, IdentityStore& /*identity*/, const MeshConfig& config, bool node_role,
-                         std::optional<std::vector<std::string>> query_peer_keys,
-                         std::function<bool(const std::string& peer_id)> reach_held_down, NodeDhtHelp help) {
+namespace {
+
+/** ConfigureNodeAmpDht's work, the reach record wired by `wire_reach` (none: nobody held down). */
+void ConfigureDht(mesh::MeshHost& mesh, const MeshConfig& config, const bool node_role,
+                  std::optional<std::vector<std::string>> query_peer_keys,
+                  const std::function<void(mesh::AmpDhtProtocolConfig&)>& wire_reach, NodeDhtHelp help) {
   const std::string local_peer_id = mesh.LocalPeerId();
   if (local_peer_id.empty()) {
     return; // Amp is down: no DHT to configure
@@ -74,13 +78,26 @@ void ConfigureNodeAmpDht(mesh::MeshHost& mesh, IdentityStore& /*identity*/, cons
   cfg.participate = participate;
   cfg.publish_circuit_relay = participate && config.capabilities.circuit_relay;
   cfg.publish_media_relay = participate && config.capabilities.media_relay;
-  cfg.reach_held_down = std::move(reach_held_down);
+  if (wire_reach) {
+    wire_reach(cfg);
+  }
   // Walking for askers: only a node that takes part, and only when the caller asks for it (off by default).
   cfg.help = participate && help.help;
   cfg.help_limits = help.limits;
   cfg.help_priority = std::move(help.priority);
   mesh.ConfigureAmpDht(std::move(cfg));
   mesh.RefreshAmpDhtHosting(participate);
+}
+
+} // namespace
+
+void ConfigureNodeAmpDht(mesh::MeshHost& mesh, IdentityStore& /*identity*/, const MeshConfig& config, bool node_role,
+                         std::optional<std::vector<std::string>> query_peer_keys,
+                         std::function<bool(const std::string& peer_id)> reach_held_down, NodeDhtHelp help) {
+  ConfigureDht(
+      mesh, config, node_role, std::move(query_peer_keys),
+      [&reach_held_down](mesh::AmpDhtProtocolConfig& cfg) { cfg.reach_held_down = std::move(reach_held_down); },
+      std::move(help));
 }
 
 void ConfigureNodeAmpDirectory(
@@ -166,7 +183,7 @@ void ApplyOrgSeedAdmission(mesh::MeshHost& mesh) {
 
 void StartOrgSeedServices(mesh::MeshHost& mesh, IdentityStore& identity, const MeshConfig& config, const bool node_role,
                           const std::string& node_version, std::optional<std::vector<std::string>> query_peer_keys,
-                          NodeDhtHelp help) {
+                          NodeDhtHelp help, NodeDhtReach reach) {
   if (mesh.LocalPeerId().empty()) {
     return; // Amp is down
   }
@@ -175,7 +192,14 @@ void StartOrgSeedServices(mesh::MeshHost& mesh, IdentityStore& identity, const M
   }
   // The seeds' endpoints are the mesh's (MB001): it registered them at its start. The query peers are the mesh's too,
   // unless the host names them.
-  ConfigureNodeAmpDht(mesh, identity, config, node_role, query_peer_keys, {}, std::move(help));
+  ConfigureDht(
+      mesh, config, node_role, query_peer_keys,
+      [&reach](mesh::AmpDhtProtocolConfig& cfg) {
+        if (reach.facts) {
+          mesh::WireDhtReach(cfg, std::move(reach.facts));
+        }
+      },
+      std::move(help));
   ConfigureNodeAmpDirectory(mesh, node_role, std::move(query_peer_keys));
   if (node_role) {
     mesh.SetOwnDirectoryRow(LocalMeshOwnRow(identity, config, node_version));

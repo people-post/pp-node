@@ -198,6 +198,13 @@ Deploy overlays: [CONFIGURATION.md](CONFIGURATION.md#pp-node-deploy-overlays). L
   within the free pool (`node.dht.help_limits`, CONFIGURATION.md). That includes an org seed that takes part: its
   deploy's `capabilities.dht` and `node.dht.help` are settled with the release. To keep a node from helping, set
   `node.dht.help` (or `PP_NODE_DHT_HELP`) false before the upgrade. Who takes part does not change in this release.
+- **A node's DHT reads its reach record** (pp-cpp-mesh v16.14.0, docs/DHT.md § 4.2, docs/PEER_REACH.md § 4): a peer
+  the node's dials failed to reach is held down. Its DHT work passes it over at the addresses those dials failed at,
+  until its retry time (5 min, doubling to 30 min); it stays in the routing table. The node's own lookups still ask
+  it at another address that a signed record it holds names, as for a peer that moved. Held down and failed again
+  at least 60 s after it went down, it is gone and leaves the table for a replacement. A query peer is never held
+  down. A peer this node does not reach but others do stays in their tables, and a link it opens to this node
+  counts as up.
 - **pp-ledger lib-v7.8.0's B040 is a validation change at every height** (a config update can't change the network
   id). Before a network takes a ledger node of this release, its operator checks the network's history as pp-ledger's
   docs/ops/RELEASE.md § Networks and formats says: a node of the new build, started fresh from genesis, reaches the

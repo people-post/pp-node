@@ -3,6 +3,7 @@
 #include "mesh/dht/DhtTypes.h"
 #include "mesh/host/MeshBootstrap.h"
 #include "mesh/host/MeshHost.h"
+#include "mesh/reach/PeerReachRecord.h"
 #include "core/people/IdentityStore.h"
 #include "core/product/MeshConfig.h"
 #include "common/Error.h"
@@ -55,6 +56,16 @@ struct NodeDhtHelp {
    * mesh's worker for each helped ask that would start a walk: must not block. Unset: every asker is a stranger.
    */
   std::function<mesh::DhtHelpPriority(const std::string& asker)> priority;
+};
+
+/**
+ * The reach record the DHT reads (pp-cpp-mesh docs/DHT.md § 4.2, Liveness): `facts`, a peer's facts as
+ * `MeshConnectivity::ReachFacts` gives them. The DHT passes over a peer held down at the addresses it failed at, asks a
+ * peer that moved where a hint or a held record names it, and lets an entry go once gone (a second failure in a row a
+ * minute after the first); a query peer is never held down. Unset: nobody is held down.
+ */
+struct NodeDhtReach {
+  std::function<mesh::PeerReachFacts(const std::string& peer_id)> facts;
 };
 
 /**
@@ -136,11 +147,12 @@ mesh::MediaRelayTerms MediaRelayTermsFrom(const core::MeshConfig& config);
  * tells every peer what it runs over channel 0 (`node_version` is the build's). `query_peer_keys`: none, the mesh's
  * own (the seeds, and the directory's nodes for what they offer, kept current); given, exactly those, an empty list
  * asking nobody (a node asks only its helpers, projects/home-node HN009). `help`: walking in the DHT for askers
- * (NodeDhtHelp), off by default. Nothing while Amp is down.
+ * (NodeDhtHelp), off by default. `reach`: the reach record its DHT reads (NodeDhtReach); unset, nobody is held down.
+ * Nothing while Amp is down.
  */
 void StartOrgSeedServices(mesh::MeshHost& mesh, core::IdentityStore& identity, const core::MeshConfig& config,
                           bool node_role, const std::string& node_version,
-                          std::optional<std::vector<std::string>> query_peer_keys = std::nullopt,
-                          NodeDhtHelp help = {});
+                          std::optional<std::vector<std::string>> query_peer_keys = std::nullopt, NodeDhtHelp help = {},
+                          NodeDhtReach reach = {});
 
 } // namespace pp::node
