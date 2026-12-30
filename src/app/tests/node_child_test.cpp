@@ -70,7 +70,8 @@ TEST(NodeChildTest, WhatTheParentWritesChangesNothingAndItsEndStopsTheWatch) {
   EXPECT_FALSE(ended->WaitFor(300ms)) << "bytes from the parent are thrown away, not read as a stop";
 
   ::close(fds[1]);
-  EXPECT_TRUE(ended->WaitFor(5s)) << "the parent's end of the pipe closed";
+  ASSERT_TRUE(ended->WaitFor(5s)) << "the parent's end of the pipe closed";
+  ::close(fds[0]); // the watch has ended: nothing reads it any more
 }
 
 TEST(NodeChildTest, AnInputAlreadyAtItsEndStopsTheWatchAtOnce) {
@@ -79,7 +80,23 @@ TEST(NodeChildTest, AnInputAlreadyAtItsEndStopsTheWatchAtOnce) {
   ::close(fds[1]);
   auto ended = std::make_shared<Flag>();
   WatchParentPipe(fds[0], [ended] { ended->Set(); });
-  EXPECT_TRUE(ended->WaitFor(5s));
+  ASSERT_TRUE(ended->WaitFor(5s));
+  ::close(fds[0]);
+}
+
+// A parent may hand a non-blocking end: nothing to read for now is neither its end nor an error.
+TEST(NodeChildTest, ANonBlockingInputWithNothingToReadIsNotItsEnd) {
+  int fds[2];
+  ASSERT_EQ(::pipe(fds), 0);
+  ASSERT_EQ(::fcntl(fds[0], F_SETFL, ::fcntl(fds[0], F_GETFL) | O_NONBLOCK), 0);
+  auto ended = std::make_shared<Flag>();
+  WatchParentPipe(fds[0], [ended] { ended->Set(); });
+  EXPECT_FALSE(ended->WaitFor(300ms)) << "an empty non-blocking end is not the parent gone";
+  ASSERT_EQ(::write(fds[1], "x\n", 2), 2);
+  EXPECT_FALSE(ended->WaitFor(300ms)) << "read and thrown away, then waiting again";
+  ::close(fds[1]);
+  ASSERT_TRUE(ended->WaitFor(5s)) << "its end is still its end";
+  ::close(fds[0]);
 }
 
 TEST(NodeChildTest, EachLineGoesOutWholeAndAtOnce) {
@@ -120,6 +137,27 @@ void FillPipe(int fd) {
   while (::write(fd, line.data(), line.size()) == static_cast<ssize_t>(line.size())) {
   }
   ASSERT_EQ(::fcntl(fd, F_SETFL, flags), 0);
+}
+
+// A non-blocking output with no room for now is not a closed one: the line goes out once the parent reads.
+TEST(NodeChildTest, ANonBlockingOutputFullForAMomentStillGetsItsLine) {
+  int fds[2];
+  ASSERT_EQ(::pipe(fds), 0);
+  FillPipe(fds[1]);
+  ASSERT_EQ(::fcntl(fds[1], F_SETFL, ::fcntl(fds[1], F_GETFL) | O_NONBLOCK), 0);
+  while (::write(fds[1], "\n", 1) == 1) { // the last bytes of room, as empty lines
+  }
+  ChildOutput out(fds[1]);
+  out.Put("{\"a\":1}");
+  EXPECT_FALSE(out.Drain(300ms)) << "no room yet";
+  EXPECT_FALSE(out.Closed()) << "no room for now is not the reader gone";
+  const std::vector<std::string> lines = ReadLinesUntil(fds[0], "{\"a\":1}");
+  ASSERT_FALSE(lines.empty());
+  EXPECT_EQ(lines.back(), "{\"a\":1}");
+  EXPECT_TRUE(out.Drain(5s));
+  EXPECT_FALSE(out.Closed());
+  ::close(fds[0]);
+  ::close(fds[1]);
 }
 
 TEST(NodeChildTest, AParentThatDoesNotReadNeverHoldsAPutAndGetsTheNewestLine) {

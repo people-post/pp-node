@@ -14,11 +14,38 @@
 #include <io.h>
 #else
 #include <csignal>
+#include <poll.h>
 #include <pthread.h>
 #include <unistd.h>
 #endif
 
 namespace pp::node {
+namespace {
+
+enum class PipeWay { kRead, kWrite };
+
+/**
+ * Whether a failed read or write on `fd` is only "not now": the end is non-blocking (a parent may hand one) and has
+ * nothing to read, or no room, at this moment. Then it waits until the end is ready that `way` (or the other side is
+ * gone, which the next call says) and says so; neither end of file nor a lasting error.
+ */
+bool WaitedOnNonBlocking(const int fd, const PipeWay way) {
+#if defined(_WIN32)
+  (void)fd;
+  (void)way;
+  return false; // an anonymous pipe's end is blocking there
+#else
+  if (errno != EAGAIN && errno != EWOULDBLOCK) {
+    return false;
+  }
+  pollfd ready{fd, static_cast<short>(way == PipeWay::kRead ? POLLIN : POLLOUT), 0};
+  while (::poll(&ready, 1, -1) < 0 && errno == EINTR) {
+  }
+  return true;
+#endif
+}
+
+} // namespace
 
 void WatchParentPipe(const int fd, std::function<void()> ended) {
   std::thread([fd, ended = std::move(ended)]() {
@@ -29,7 +56,7 @@ void WatchParentPipe(const int fd, std::function<void()> ended) {
 #else
       const ssize_t got = ::read(fd, buffer.data(), buffer.size());
 #endif
-      if (got < 0 && errno == EINTR) {
+      if (got < 0 && (errno == EINTR || WaitedOnNonBlocking(fd, PipeWay::kRead))) {
         continue;
       }
       if (got <= 0) {
@@ -61,7 +88,7 @@ bool WriteAll(const int fd, const std::string& text) {
 #else
     const ssize_t wrote = ::write(fd, text.data() + done, text.size() - done);
 #endif
-    if (wrote < 0 && errno == EINTR) {
+    if (wrote < 0 && (errno == EINTR || WaitedOnNonBlocking(fd, PipeWay::kWrite))) {
       continue;
     }
     if (wrote <= 0) {

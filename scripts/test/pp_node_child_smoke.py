@@ -8,6 +8,7 @@
 5. SIGTERM stops a child cleanly while its standard input is still open.
 6. --pin and --status-token are refused with --child (usage).
 7. The same data with another PIN refuses with a `pin` line.
+8. A status port already taken refuses with a `status_port` line; a config file that is not JSON, with `config`.
 
 Usage: pp_node_child_smoke.py <pp-node-plus>
 """
@@ -52,14 +53,15 @@ def node_env(data_dir):
 class Child:
     """A child with its standard output read line by line on a thread, every line checked as JSON."""
 
-    def __init__(self, binary, data_dir, stdin=subprocess.PIPE, env=None):
+    def __init__(self, binary, data_dir, stdin=subprocess.PIPE, env=None, args=()):
         self.env = env or node_env(data_dir)
-        self.proc = subprocess.Popen([binary, "--child"], stdin=stdin, stdout=subprocess.PIPE,
+        self.proc = subprocess.Popen([binary, "--child", *args], stdin=stdin, stdout=subprocess.PIPE,
                                      stderr=subprocess.PIPE, env=self.env)
         self.lines = []
         self.bad = []
         self.err = []
         self.changed = threading.Condition()
+        self.out_done = False  # its output's end read: no more lines come
         threading.Thread(target=self._read_out, daemon=True).start()
         threading.Thread(target=self._read_err, daemon=True).start()
 
@@ -75,6 +77,9 @@ class Child:
                 except ValueError:
                     self.bad.append(text)
                 self.changed.notify_all()
+        with self.changed:
+            self.out_done = True
+            self.changed.notify_all()
 
     def _read_err(self):
         for raw in self.proc.stderr:
@@ -88,8 +93,8 @@ class Child:
                     if key in obj:
                         return obj
                 left = deadline - time.monotonic()
-                if left <= 0 or self.proc.poll() is not None:
-                    return None
+                if left <= 0 or self.out_done:
+                    return None  # no more lines: the reader took them all
                 self.changed.wait(min(left, 0.5))
 
     def log(self):
@@ -197,6 +202,38 @@ def main():
                 print(proc.stderr.decode("utf-8", "replace"), file=sys.stderr)
                 fail(f"--child {flag}: exit {proc.returncode}, output {out}")
             print(f"--child {flag}: refused (usage)")
+
+        # 8. A status port taken, and a config file that cannot be read: each its own kind.
+        def refused_kind(args, env):
+            # Its input stays open: a node whose input ends stops before its status server starts.
+            child = Child(binary, None, env=env, args=args)
+            try:
+                child.proc.wait(timeout=START_S)
+            except subprocess.TimeoutExpired:
+                child.end()
+                fail(f"--child {args}: not refused within {START_S} s", child)
+            line = child.wait_line("error", 5)
+            if child.proc.returncode == 0 or line is None or child.bad:
+                fail(f"--child {args}: exit {child.proc.returncode}, line {line}, bad {child.bad[:3]}", child)
+            child.end()
+            return line.get("error"), child.lines
+
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as taken:
+            taken.bind(("127.0.0.1", 0))
+            taken.listen(1)
+            env = node_env(os.path.join(root, "data-port"))
+            env["PP_NODE_STATUS_ADDR"] = f"127.0.0.1:{taken.getsockname()[1]}"
+            kind, out = refused_kind([], env)
+            if kind != "status_port":
+                fail(f"status port taken: output {out}")
+            print("status port taken: refused (status_port)")
+        bad_config = os.path.join(root, "not-json.json")
+        with open(bad_config, "w", encoding="utf-8") as f:
+            f.write("{ this is not json")
+        kind, out = refused_kind(["--config", bad_config], node_env(os.path.join(root, "data-config")))
+        if kind != "config":
+            fail(f"config not JSON: output {out}")
+        print("config not JSON: refused (config)")
 
         # 5. SIGTERM while its parent's pipe is still open: the read that waits on the pipe does not hold the exit.
         termed = Child(binary, os.path.join(root, "data-term"))

@@ -21,6 +21,7 @@ same on Linux, macOS and Windows.
 - End of file comes only when every copy of the pipe's write end is closed: a parent keeps its end out of its other
   children (close-on-exec on Linux and macOS, not inheritable on Windows), or the node never sees it.
 - What the parent writes is read and thrown away: nothing written is acted on.
+- A non-blocking end is fine: having nothing to read for now is not its end.
 - An input already at its end (`/dev/null`, or a service that starts the node with `--child` and no pipe) stops the node
   as soon as its start is done. Its log on standard error says why: `pp-node stopping: its standard input ended`. That is
   not a crash.
@@ -53,7 +54,7 @@ once. A reader skips keys and lines it does not know: keys and kinds of line may
 | `usage` | An argument or value the node does not take: the parent's own mistake |
 | `config` | The config file, or a setting, cannot be read or is not valid |
 | `in_use` | Another node runs on the same data folder: stop it first |
-| `pin` | No PIN given, or a PIN the node's data does not open with (a vault it cannot read is `start`) |
+| `pin` | No PIN given, or a PIN the node's data does not open with. The vault cannot tell a wrong PIN from a damaged vault body, so a damaged body reads as `pin` too; only a vault whose header cannot be read is `start` |
 | `status_port` | The status server could not start: its port taken, or an address it cannot bind |
 | `start` | Any other failure; `message` says which |
 
@@ -64,4 +65,11 @@ its exit code and its log say why.
 
 The output is written on a thread of its own. A parent that stops reading never holds the node: a line not written yet
 is replaced by a newer one, and the node runs on. A parent that closes its read end stops the lines (on Linux and macOS
-the write fails in place of ending the process); the node still stops only when its standard input ends.
+the write fails in place of ending the process); the node still stops only when its standard input ends. A non-blocking
+output that is full for a moment is not closed: the line goes out once there is room.
+
+## Standard error: the parent drains it
+
+The log is written to standard error as it happens, from the thread that logs, and that write waits while there is no
+room. A parent that pipes standard error and does not read it stalls the node's threads once the pipe fills; then even
+its input's end no longer stops it. The parent reads standard error, or sends it to a file or the null device.
