@@ -8,7 +8,7 @@ name: release
 # edition (ghcr.io/<owner>/pp-node, ghcr.io/<owner>/pp-node-plus).
 #
 # - vX.Y.Z-rc.<n> on release/X.Y: a release candidate. Built once, with its final version X.Y.Z; images
-#   :X.Y.Z-rc.<n> and a GitHub prerelease with the packages.
+#   :X.Y.Z-rc.<n> and a draft GitHub release with the packages: a candidate publishes no release page and no packages.
 # - vX.Y.Z on the same commit as a candidate: the release. Nothing is rebuilt: the candidate's images get the
 #   X.Y.Z / vX.Y.Z (and, for the newest release, latest) tags and the GitHub release gets its packages.
 # - Run workflow (by hand) on a commit on main: an internal build, images X.Y.Z-dev.<sha> (X.Y.Z: PP_NODE_VERSION in CMakeLists.txt); tagged
@@ -128,10 +128,6 @@ jobs:
               done < <(git tag --points-at "$commit")
               if [[ -z "$candidate" ]]; then
                 echo "::error::${tag}: no release candidate v${version}-rc.<n> points at ${commit}. A release is never built: tag a candidate, let it build and pass, then tag ${tag} on the same commit."
-                exit 1
-              fi
-              if ! gh release view "$candidate" --repo "$GITHUB_REPOSITORY" --json tagName >/dev/null; then
-                echo "::error::${tag}: candidate ${candidate} has no GitHub release, so its build did not finish. Fix it and tag a new candidate."
                 exit 1
               fi
               kind="release"
@@ -356,8 +352,8 @@ jobs:
             echo "Pushed \`${image}:${IMAGE_VERSION}\` (linux/amd64, linux/arm64)" >> "$GITHUB_STEP_SUMMARY"
           done
 
-  # A candidate's GitHub prerelease, only once its images passed the smoke: a release promotes only a candidate that
-  # has one.
+  # A candidate's draft GitHub release, only once its images passed the smoke: a release promotes only a candidate that
+  # has one. A draft is seen only by the repository's writers: a candidate publishes no release page and no packages.
   release:
     needs: [guard, images]
     if: needs.guard.outputs.kind == 'candidate'
@@ -372,11 +368,11 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Create GitHub prerelease
+      - name: Create the candidate's draft release
         uses: softprops/action-gh-release@v3
         with:
           name: pp-node ${{ needs.guard.outputs.image_version }}
-          draft: false
+          draft: true
           prerelease: true
           generate_release_notes: true
           files: |
@@ -445,6 +441,20 @@ jobs:
       contents: write
       packages: write
     steps:
+      # Before anything is tagged. A draft is seen with a write token only, so this is here and not in guard.
+      - name: The candidate has its release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          CANDIDATE: ${{ needs.guard.outputs.candidate }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$CANDIDATE" --repo "$GITHUB_REPOSITORY" --json tagName >/dev/null; then
+            echo "::error::${TAG}: candidate ${CANDIDATE} has no release (a draft), so its build did not finish. Fix it and tag a new candidate."
+            exit 1
+          fi
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
@@ -490,7 +500,7 @@ jobs:
           shopt -s nullglob
           files=(dist/*.tar.gz dist/*.deb)
           if (( ${#files[@]} == 0 )); then
-            echo "::error::candidate ${CANDIDATE}'s GitHub release has no packages"
+            echo "::error::candidate ${CANDIDATE}'s release has no packages"
             exit 1
           fi
           {
