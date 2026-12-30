@@ -1,0 +1,185 @@
+#include "app/NodeChild.h"
+
+#include <gtest/gtest.h>
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <unistd.h>
+
+namespace pp::node {
+namespace {
+
+using namespace std::chrono_literals;
+
+/** A flag a thread sets, waited for with a bound. */
+struct Flag {
+  std::mutex mu;
+  std::condition_variable set_cv;
+  bool set = false;
+
+  void Set() {
+    const std::lock_guard<std::mutex> lock(mu);
+    set = true;
+    set_cv.notify_all();
+  }
+  bool WaitFor(std::chrono::milliseconds within) {
+    std::unique_lock<std::mutex> lock(mu);
+    return set_cv.wait_for(lock, within, [&] { return set; });
+  }
+};
+
+/** Reads `fd` until a line equal to `last` was read (or end of file); the lines read, without their ends. */
+std::vector<std::string> ReadLinesUntil(int fd, const std::string& last) {
+  std::vector<std::string> lines;
+  std::string partial;
+  char buffer[4096];
+  for (;;) {
+    const ssize_t got = ::read(fd, buffer, sizeof(buffer));
+    if (got <= 0) {
+      return lines;
+    }
+    partial.append(buffer, static_cast<size_t>(got));
+    for (size_t end = partial.find('\n'); end != std::string::npos; end = partial.find('\n')) {
+      lines.push_back(partial.substr(0, end));
+      partial.erase(0, end + 1);
+      if (lines.back() == last) {
+        return lines;
+      }
+    }
+  }
+}
+
+TEST(NodeChildTest, WhatTheParentWritesChangesNothingAndItsEndStopsTheWatch) {
+  int fds[2];
+  ASSERT_EQ(::pipe(fds), 0);
+  auto ended = std::make_shared<Flag>();
+  WatchParentPipe(fds[0], [ended] { ended->Set(); });
+
+  const std::string said = "stop\nquit\n{\"stop\":true}\n";
+  ASSERT_EQ(::write(fds[1], said.data(), said.size()), static_cast<ssize_t>(said.size()));
+  EXPECT_FALSE(ended->WaitFor(300ms)) << "bytes from the parent are thrown away, not read as a stop";
+
+  ::close(fds[1]);
+  EXPECT_TRUE(ended->WaitFor(5s)) << "the parent's end of the pipe closed";
+}
+
+TEST(NodeChildTest, AnInputAlreadyAtItsEndStopsTheWatchAtOnce) {
+  int fds[2];
+  ASSERT_EQ(::pipe(fds), 0);
+  ::close(fds[1]);
+  auto ended = std::make_shared<Flag>();
+  WatchParentPipe(fds[0], [ended] { ended->Set(); });
+  EXPECT_TRUE(ended->WaitFor(5s));
+}
+
+TEST(NodeChildTest, EachLineGoesOutWholeAndAtOnce) {
+  int fds[2];
+  ASSERT_EQ(::pipe(fds), 0);
+  ChildOutput out(fds[1]);
+  out.Put("{\"a\":1}");
+  ASSERT_TRUE(out.Drain(5s));
+  out.Put("{\"b\":2}");
+  ASSERT_TRUE(out.Drain(5s));
+  EXPECT_EQ(ReadLinesUntil(fds[0], "{\"b\":2}"), (std::vector<std::string>{"{\"a\":1}", "{\"b\":2}"}));
+  EXPECT_FALSE(out.Closed());
+  ::close(fds[0]);
+  ::close(fds[1]);
+}
+
+TEST(NodeChildTest, AParentGoneFromTheOutputNeitherEndsNorHoldsTheNode) {
+  int fds[2];
+  ASSERT_EQ(::pipe(fds), 0);
+  ::close(fds[0]); // the parent closed only its read end
+  ChildOutput out(fds[1]);
+  out.Put("{\"claim_code\":\"x\",\"ends_at_ms\":1}");
+  EXPECT_TRUE(out.Drain(5s));
+  EXPECT_TRUE(out.Closed()) << "the write failed with EPIPE: this process is still here";
+  const auto before = std::chrono::steady_clock::now();
+  out.Put("{\"claim_code\":\"y\",\"ends_at_ms\":2}");
+  EXPECT_TRUE(out.Drain(5s));
+  EXPECT_LT(std::chrono::steady_clock::now() - before, 1s) << "nothing more is written once closed";
+  ::close(fds[1]);
+}
+
+TEST(NodeChildTest, AParentThatDoesNotReadNeverHoldsAPutAndGetsTheNewestLine) {
+  int fds[2];
+  ASSERT_EQ(::pipe(fds), 0);
+  ChildOutput out(fds[1]);
+  const std::string pad(10000, 'p'); // a few lines fill a pipe's buffer
+  const auto before = std::chrono::steady_clock::now();
+  for (int i = 0; i < 1000; ++i) {
+    out.Put("{\"n\":" + std::to_string(i) + ",\"pad\":\"" + pad + "\"}");
+  }
+  EXPECT_LT(std::chrono::steady_clock::now() - before, 1s) << "Put never waits on the pipe";
+  EXPECT_FALSE(out.Drain(200ms)) << "the pipe is full: a line is still on its way";
+
+  const std::string last = "{\"n\":999,\"pad\":\"" + pad + "\"}";
+  const std::vector<std::string> lines = ReadLinesUntil(fds[0], last);
+  ASSERT_FALSE(lines.empty());
+  EXPECT_EQ(lines.back(), last) << "the newest line comes last";
+  EXPECT_LT(lines.size(), 1000u) << "lines not written yet were replaced by newer ones";
+  int64_t previous = -1;
+  for (const std::string& line : lines) {
+    const auto parsed = TryParseObject(line);
+    ASSERT_TRUE(parsed) << "a whole line: " << line.substr(0, 40);
+    const int64_t n = ObjectInt64(*parsed, "n").value_or(-1);
+    EXPECT_GT(n, previous);
+    previous = n;
+  }
+  EXPECT_TRUE(out.Drain(5s));
+  ::close(fds[0]);
+  ::close(fds[1]);
+}
+
+TEST(NodeChildTest, TheClaimCodeIsPutWhenNewOrChangedAndNotWhileThereIsNone) {
+  std::optional<ChildClaimCode> code;
+  std::vector<std::string> put;
+  ChildClaimCodeLines lines([&] { return code; }, [&](std::string line) { put.push_back(std::move(line)); });
+
+  EXPECT_FALSE(lines.Poll()) << "no code yet: the relay not started";
+  code = ChildClaimCode{"ppc1-first", 1000};
+  EXPECT_TRUE(lines.Poll());
+  EXPECT_FALSE(lines.Poll()) << "the same code: no second line";
+  code = ChildClaimCode{"ppc1-second", 2000}; // a new secret after its 30 minutes
+  EXPECT_TRUE(lines.Poll());
+  code = ChildClaimCode{"ppc1-second-other-addresses", 2000};
+  EXPECT_TRUE(lines.Poll());
+  code.reset(); // claimed
+  EXPECT_FALSE(lines.Poll());
+  EXPECT_FALSE(lines.Poll());
+
+  ASSERT_EQ(put.size(), 3u);
+  const auto first = TryParseObject(put[0]);
+  ASSERT_TRUE(first);
+  EXPECT_EQ(first->getString("claim_code").value_or(""), "ppc1-first");
+  EXPECT_EQ(ObjectInt64(*first, "ends_at_ms").value_or(0), 1000);
+  EXPECT_EQ(put[0].find('\n'), std::string::npos);
+}
+
+TEST(NodeChildTest, ARefusalKeepsItsKindThroughAnErrorAndSaysItOnALine) {
+  for (const NodeStartRefusal refusal : {NodeStartRefusal::kUsage, NodeStartRefusal::kConfig, NodeStartRefusal::kInUse,
+                                         NodeStartRefusal::kPin, NodeStartRefusal::kStatusPort}) {
+    const Error marked = MarkStartRefusal(refusal, Error("why"));
+    EXPECT_EQ(StartRefusalOf(marked), refusal);
+    EXPECT_EQ(marked.message, "why");
+  }
+  EXPECT_EQ(StartRefusalOf(Error("anything else")), NodeStartRefusal::kStart);
+  EXPECT_EQ(StartRefusalOf(Error::Make(7, 3, "another layer's")), NodeStartRefusal::kStart);
+
+  const auto line = TryParseObject(ChildRefusalLine(NodeStartRefusal::kInUse, "another pp-node is running on \"x\""));
+  ASSERT_TRUE(line);
+  EXPECT_EQ(line->getString("error").value_or(""), "in_use");
+  EXPECT_EQ(line->getString("message").value_or(""), "another pp-node is running on \"x\"");
+  EXPECT_EQ(std::string(NodeStartRefusalName(NodeStartRefusal::kStart)), "start");
+  EXPECT_EQ(std::string(NodeStartRefusalName(NodeStartRefusal::kStatusPort)), "status_port");
+}
+
+} // namespace
+} // namespace pp::node

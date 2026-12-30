@@ -1,4 +1,6 @@
 #include "app/NodeBootstrap.h"
+
+#include "app/NodeChild.h"
 #include "app/NodeConfigLoad.h"
 
 #include "core/product/AppVersion.h"
@@ -72,20 +74,20 @@ Roe<NodeDataDir> OpenPpNodeDataDir(const NodeBootstrapOptions& options) {
   // Only a file named for it (--config / PP_CONFIG): never the desktop app's of the same user.
   auto config = LoadNodeConfig(options.argc, options.argv);
   if (!config) {
-    return config.error();
+    return MarkStartRefusal(NodeStartRefusal::kConfig, config.error());
   }
 
   ApplyPpNodeConfigEnvOverlays(*config);
   // The two settings for what the node does outward (home-node HN009): over the old names, before the mesh's defaults.
   auto ask = ReadNodeOutwardAsk(config->node, std::getenv("PP_NODE_HELPERS"), std::getenv("PP_NODE_LISTED"));
   if (!ask) {
-    return ask.error();
+    return MarkStartRefusal(NodeStartRefusal::kConfig, ask.error());
   }
   const char* old_publish = std::getenv("PP_NODE_MESH_PUBLISH");
   std::vector<std::string> outward_warnings;
   auto outward = ApplyNodeOutward(*ask, config->mesh, old_publish != nullptr && *old_publish != '\0', outward_warnings);
   if (!outward) {
-    return outward.error();
+    return MarkStartRefusal(NodeStartRefusal::kConfig, outward.error());
   }
   for (const std::string& warning : outward_warnings) {
     logging::getLogger("pp-node").warning << warning;
@@ -107,7 +109,7 @@ Roe<NodeDataDir> OpenPpNodeDataDir(const NodeBootstrapOptions& options) {
   auto dht_help = ReadNodeDhtHelpConfig(
       config->node, [](const char* name) { return std::getenv(name); }, config->mesh.capabilities.dht);
   if (!dht_help) {
-    return dht_help.error();
+    return MarkStartRefusal(NodeStartRefusal::kConfig, dht_help.error());
   }
   config->dht_help = *dht_help;
 
@@ -124,8 +126,9 @@ Roe<NodeDataDir> OpenPpNodeDataDir(const NodeBootstrapOptions& options) {
   auto data_lock = os::OsDirLock::Acquire(lock_file);
   if (!data_lock) {
     if (data_lock.error().message.find(os::OsDirLock::kHeldElsewhere) != std::string::npos) {
-      return Error("another pp-node is running on " + AppPaths::DataDir() + " (" + lock_file +
-                   "); stop it first, or ask it with curl …/status instead of --status");
+      return MarkStartRefusal(NodeStartRefusal::kInUse,
+                              Error("another pp-node is running on " + AppPaths::DataDir() + " (" + lock_file +
+                                    "); stop it first, or ask it with curl …/status instead of --status"));
     }
     return data_lock.error();
   }
@@ -202,7 +205,8 @@ Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options) 
       pin = std::move(**kept);
       pin_file = kept_path;
     } else if (!options.ask_pin) {
-      return Error("Profile PIN required via --pin, PP_PIN, or the kept PIN file " + kept_path);
+      return MarkStartRefusal(NodeStartRefusal::kPin,
+                              Error("Profile PIN required via --pin, PP_PIN, or the kept PIN file " + kept_path));
     }
   }
 
@@ -221,7 +225,7 @@ Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options) 
 
   if (pin) {
     if (auto unlocked = secrets->Unlock(*pin); !unlocked) {
-      return unlocked.error();
+      return MarkStartRefusal(NodeStartRefusal::kPin, unlocked.error());
     }
   } else {
     // First-run mode. Kept before the vault opens with it: a new vault is made with this PIN, so a PIN that could not

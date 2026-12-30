@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""The node as a parent process's child (docs/CHILD.md), run whole: pp-node-plus --child on a fresh data folder.
+
+1. Every line on its standard output is a JSON object; a claim code line comes.
+2. Bytes written to its standard input change nothing; closing it stops the node cleanly (exit 0, the log says why).
+3. A second child on the same data folder refuses with an `in_use` line and a non-zero exit.
+4. A child whose standard input is already at its end stops cleanly once its start is done.
+5. SIGTERM stops a child cleanly while its standard input is still open.
+
+Usage: pp_node_child_smoke.py <pp-node-plus>
+"""
+
+import json
+import os
+import secrets
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+START_S = 90
+STOP_S = 30
+
+
+def free_tcp_port():
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def node_env(data_dir):
+    env = dict(os.environ)
+    env.update({
+        "PP_PIN": "child-smoke-pin",
+        "PP_NODE_DATA_DIR": data_dir,
+        "PP_NODE_AMP_UDP_PORT": "0",
+        "PP_NODE_STATUS_ADDR": f"127.0.0.1:{free_tcp_port()}",
+        "PP_NODE_IDENTITY_SEED": secrets.token_hex(32),
+        "PP_NODE_HELPERS": "none",
+        "PP_NODE_LISTED": "0",
+        "PP_NODE_CAP_DHT": "0",
+        "PP_NODE_RELAY_ENABLED": "1",  # the claim code is the relay's
+    })
+    return env
+
+
+class Child:
+    """A child with its standard output read line by line on a thread, every line checked as JSON."""
+
+    def __init__(self, binary, data_dir, stdin=subprocess.PIPE, env=None):
+        self.env = env or node_env(data_dir)
+        self.proc = subprocess.Popen([binary, "--child"], stdin=stdin, stdout=subprocess.PIPE,
+                                     stderr=subprocess.PIPE, env=self.env)
+        self.lines = []
+        self.bad = []
+        self.err = []
+        self.changed = threading.Condition()
+        threading.Thread(target=self._read_out, daemon=True).start()
+        threading.Thread(target=self._read_err, daemon=True).start()
+
+    def _read_out(self):
+        for raw in self.proc.stdout:
+            text = raw.decode("utf-8", "replace").rstrip("\n")
+            with self.changed:
+                try:
+                    obj = json.loads(text)
+                    if not isinstance(obj, dict):
+                        raise ValueError("not an object")
+                    self.lines.append(obj)
+                except ValueError:
+                    self.bad.append(text)
+                self.changed.notify_all()
+
+    def _read_err(self):
+        for raw in self.proc.stderr:
+            self.err.append(raw.decode("utf-8", "replace"))
+
+    def wait_line(self, key, within):
+        deadline = time.monotonic() + within
+        with self.changed:
+            while True:
+                for obj in self.lines:
+                    if key in obj:
+                        return obj
+                left = deadline - time.monotonic()
+                if left <= 0 or self.proc.poll() is not None:
+                    return None
+                self.changed.wait(min(left, 0.5))
+
+    def log(self):
+        return "".join(self.err)
+
+    def end(self):
+        if self.proc.poll() is None:
+            self.proc.kill()
+            self.proc.wait(timeout=STOP_S)
+
+
+def fail(message, child=None):
+    print(f"FAIL: {message}", file=sys.stderr)
+    if child is not None:
+        print("--- its log (tail) ---", file=sys.stderr)
+        print("".join(child.err[-60:]), file=sys.stderr)
+    sys.exit(1)
+
+
+def main():
+    if len(sys.argv) != 2:
+        print(__doc__, file=sys.stderr)
+        return 2
+    binary = sys.argv[1]
+    with tempfile.TemporaryDirectory(prefix="pp-node-child-") as root:
+        data_dir = os.path.join(root, "data")
+        first = Child(binary, data_dir)
+        try:
+            claim = first.wait_line("claim_code", START_S)
+            if claim is None:
+                fail(f"no claim code line within {START_S} s (exit {first.proc.poll()})", first)
+            if not claim["claim_code"] or not isinstance(claim.get("ends_at_ms"), int):
+                fail(f"a claim line without its code or end: {claim}", first)
+            print(f"claim line: ends_at_ms={claim['ends_at_ms']}")
+
+            # 3. Another child on the same data folder.
+            second = Child(binary, data_dir)
+            try:
+                second.proc.wait(timeout=START_S)
+            except subprocess.TimeoutExpired:
+                second.end()
+                fail("a second child on the same data folder did not stop", second)
+            refusal = second.wait_line("error", 5)
+            if second.proc.returncode == 0 or refusal is None or refusal.get("error") != "in_use":
+                fail(f"second child: exit {second.proc.returncode}, line {refusal}", second)
+            if second.bad:
+                fail(f"second child: lines that are not JSON objects: {second.bad[:3]}", second)
+            print(f"second child refused: {refusal['error']} (exit {second.proc.returncode})")
+
+            # 2. Bytes from the parent change nothing; its end stops the node.
+            first.proc.stdin.write(b"stop\nquit\n{\"stop\":true}\n")
+            first.proc.stdin.flush()
+            time.sleep(2)
+            if first.proc.poll() is not None:
+                fail(f"the node stopped on bytes from its parent (exit {first.proc.returncode})", first)
+            first.proc.stdin.close()
+            try:
+                code = first.proc.wait(timeout=STOP_S)
+            except subprocess.TimeoutExpired:
+                fail(f"the node did not stop within {STOP_S} s of its input's end", first)
+            time.sleep(0.5)  # the readers take the last lines
+            if code != 0:
+                fail(f"exit {code} after its input's end", first)
+            if "its standard input ended" not in first.log():
+                fail("the log does not say why it stopped", first)
+            if first.bad:
+                fail(f"lines that are not JSON objects: {first.bad[:3]}", first)
+            print(f"stopped at its input's end: exit 0, {len(first.lines)} line(s), all JSON")
+        finally:
+            first.end()
+
+        # 4. An input already at its end.
+        with open(os.devnull, "rb") as devnull:
+            closed = Child(binary, os.path.join(root, "data-closed"), stdin=devnull)
+            try:
+                code = closed.proc.wait(timeout=START_S + STOP_S)
+            except subprocess.TimeoutExpired:
+                closed.end()
+                fail("a child with its input at its end did not stop", closed)
+            time.sleep(0.5)
+            if code != 0 or "its standard input ended" not in closed.log() or closed.bad:
+                fail(f"input at its end: exit {code}, bad lines {closed.bad[:3]}", closed)
+            print("input at its end at the start: stopped cleanly")
+
+        # 5. SIGTERM while its parent's pipe is still open: the read that waits on the pipe does not hold the exit.
+        termed = Child(binary, os.path.join(root, "data-term"))
+        try:
+            if termed.wait_line("claim_code", START_S) is None:
+                fail("no claim code line before SIGTERM", termed)
+            termed.proc.send_signal(signal.SIGTERM)
+            try:
+                code = termed.proc.wait(timeout=STOP_S)
+            except subprocess.TimeoutExpired:
+                fail(f"no stop within {STOP_S} s of SIGTERM with its input still open", termed)
+            if code != 0:
+                fail(f"exit {code} after SIGTERM", termed)
+            print("SIGTERM with its input open: stopped cleanly")
+        finally:
+            termed.end()
+    print("OK")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
