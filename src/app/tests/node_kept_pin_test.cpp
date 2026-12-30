@@ -10,6 +10,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "../../testing/KilledWhileWriting.h"
+
 namespace pp::node {
 namespace {
 
@@ -65,6 +67,36 @@ TEST_F(NodeKeptPinTest, KeepingAgainReplacesIt) {
   auto read = ReadKeptPin(path.string());
   ASSERT_TRUE(read && read->has_value());
   EXPECT_EQ((*read)->Reveal(), "222222");
+}
+
+TEST_F(NodeKeptPinTest, AProcessEndedMidKeepLeavesTheOldPinOrTheNewWhole) {
+  const auto path = dir_ / "pin";
+  // Ended before its rename, a keep leaves a part of its temporary file: the next start reads no PIN, or the old one.
+  std::ofstream(path.string() + ".new") << "12";
+  auto none = ReadKeptPin(path.string());
+  ASSERT_TRUE(none) << none.error().message;
+  EXPECT_FALSE(none->has_value()) << "a temporary file is not the PIN";
+  ASSERT_TRUE(KeepPin(path.string(), SecretText("111111"))) << "a keep goes on past what an earlier one left";
+  std::ofstream(path.string() + ".new") << "22";
+  auto old = ReadKeptPin(path.string());
+  ASSERT_TRUE(old && old->has_value());
+  EXPECT_EQ((*old)->Reveal(), "111111");
+
+  // Ended at any moment of its keeps, the PIN read next is one of them, whole.
+  const bool killed = pp::node::testing::KilledWhileWriting(
+      [&] {
+        for (int i = 0;; ++i) {
+          (void)KeepPin(path.string(), SecretText(i % 2 == 0 ? "222222" : "333333"));
+        }
+      },
+      std::chrono::milliseconds(300));
+  ASSERT_TRUE(killed) << "the writer ended before the kill";
+  auto read = ReadKeptPin(path.string());
+  ASSERT_TRUE(read) << read.error().message;
+  ASSERT_TRUE(read->has_value());
+  EXPECT_TRUE((*read)->Reveal() == "222222" || (*read)->Reveal() == "333333") << "not whole: " << (*read)->Reveal();
+  ASSERT_TRUE(KeepPin(path.string(), SecretText("444444")));
+  EXPECT_FALSE(std::filesystem::exists(path.string() + ".new")) << "nothing left beside it";
 }
 
 TEST_F(NodeKeptPinTest, ATrailingNewlineIsNotPartOfIt) {
