@@ -223,7 +223,8 @@ private:
    * own words) and a failure's own error text; never a refusal's detail, which may echo what the peer sent.
    */
   void End(const RelayAnswer& answer) {
-    const std::string reason = answer.body.getString("reason").value_or("");
+    const std::string reason =
+        answer.code == kStoreUnavailableCode ? answer.body.getString("reason").value_or("") : std::string();
     const bool failed = answer.status == 500;
     const std::string why = failed ? answer.body.getString("error").value_or("") : reason;
     const bool own = failed || (answer.code == kStoreUnavailableCode && reason == "disk");
@@ -573,14 +574,25 @@ struct StoreEndpoint::State {
     }
     std::optional<pp::amp::AmpGuest> lane;
     std::function<void(std::function<void()>)> run_work;
+    const char* turned_away = nullptr;
     {
       const std::lock_guard<std::mutex> lock(mu);
-      if (!serving || open.size() >= kMaxTransfers || OpenOf(channel.peer_id) >= kMaxTransfersPerPeer) {
-        session->Reset();
-        return;
+      if (!serving) {
+        turned_away = "not serving";
+      } else if (open.size() >= kMaxTransfers) {
+        turned_away = "at the endpoint's transfer cap";
+      } else if (OpenOf(channel.peer_id) >= kMaxTransfersPerPeer) {
+        turned_away = "at the peer's transfer cap";
+      } else {
+        lane = guest;
+        run_work = run;
       }
-      lane = guest;
-      run_work = run;
+    }
+    if (turned_away != nullptr) {
+      // Reset, no answer: the peer sees its channel end (a peer can open as many as it likes, so debug).
+      Log().debug << "store: a channel from " << logging::LogId(channel.peer_id) << " turned away: " << turned_away;
+      session->Reset();
+      return;
     }
     const bool direct = shared->deps.direct ? shared->deps.direct(channel.link) : DirectLink(*lane, channel.link);
     const std::weak_ptr<pp::amp::ChannelSession> weak_session = session;
@@ -620,15 +632,20 @@ struct StoreEndpoint::State {
       return true;
     });
     pp::amp::ChannelSession* key = session.get();
-    session->SetClosedCallback([weak_state, weak_transfer, key](const pp::amp::ChannelEnd&) {
-      if (auto t = weak_transfer.lock()) {
-        t->Closed();
-      }
-      if (auto state = weak_state.lock()) {
-        const std::lock_guard<std::mutex> lock(state->mu);
-        state->open.erase(key);
-      }
-    });
+    session->SetClosedCallback(
+        [weak_state, weak_transfer, key, peer = channel.peer_id](const pp::amp::ChannelEnd& end) {
+          // An end neither side closed (a reset, the read timeout, the link dropping): the endpoint sent no answer for it.
+          if (end.reason != pp::amp::ChannelEndReason::Closed && end.reason != pp::amp::ChannelEndReason::PeerClosed) {
+            Log().debug << "store: a transfer with " << logging::LogId(peer) << " ended by its channel: " << end.text;
+          }
+          if (auto t = weak_transfer.lock()) {
+            t->Closed();
+          }
+          if (auto state = weak_state.lock()) {
+            const std::lock_guard<std::mutex> lock(state->mu);
+            state->open.erase(key);
+          }
+        });
   }
 };
 
