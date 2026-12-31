@@ -360,7 +360,14 @@ Roe<NodeBootstrapResult> BootstrapPpNode(const NodeBootstrapOptions& options) {
   mesh_cfg.router_mapping = true;
   mesh_cfg.mesh_enabled =
       config->mesh.mesh_enabled && mesh_cfg.host.device_signer && mesh_cfg.host.device_ml_dsa_public_key;
-  mesh_cfg.amp_udp_port = config->mesh.amp_udp_port <= 0 ? 0 : static_cast<uint16_t>(config->mesh.amp_udp_port);
+  const std::optional<uint16_t> amp_udp_port = AmpUdpPortFor(config->mesh.amp_udp_port);
+  if (!amp_udp_port) {
+    const std::string why = "mesh.amp_udp_port " + std::to_string(config->mesh.amp_udp_port) + " is not a UDP port";
+    log.error << "mesh start failed: " << why;
+    AppRuntime::Shutdown();
+    return Error(why);
+  }
+  mesh_cfg.amp_udp_port = *amp_udp_port;
   mesh_cfg.bootstrap_peers = config->mesh.bootstrap_peers;
   mesh_cfg.advertise_multiaddrs = config->mesh.advertise_multiaddrs;
 
