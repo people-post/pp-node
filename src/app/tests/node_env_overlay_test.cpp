@@ -7,7 +7,9 @@
 #include <cstdlib>
 #include <initializer_list>
 #include <optional>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace pp::core {}
 namespace pp::crypto {}
@@ -104,7 +106,7 @@ TEST(NodeEnvOverlayTest, AppliesConfigEnvOverlays) {
   pp::node::ApplyPpNodeConfigEnvOverlays(config);
 
   EXPECT_EQ(config.data_dir, "/var/lib/pp-node");
-  EXPECT_EQ(config.mesh.amp_udp_port, 443);
+  EXPECT_EQ(config.mesh.amp_udp_port, 0) << "the port is NodeBootstrap's (ReadAmpUdpPortEnv), not the overlay's";
   ASSERT_EQ(config.mesh.bootstrap_peers.size(), 2u);
   EXPECT_EQ(config.mesh.bootstrap_peers[0], "/ip4/1.1.1.1/udp/443/adp/2/p2p/a");
   EXPECT_TRUE(config.mesh.capabilities.circuit_relay);
@@ -121,6 +123,26 @@ TEST(NodeEnvOverlayTest, AppliesConfigEnvOverlays) {
 
 // The heartbeat tells the directory when this node is up and from where: only an operator's explicit choice
 // turns it on.
+// PP_NODE_AMP_UDP_PORT: a port 0-65535 or the start stops, as `mesh.amp_udp_port` past 65535 does in the file.
+TEST(NodeEnvOverlayTest, TheAmpPortFromTheEnvironmentIsAPortOrTheStartStops) {
+  const auto unset = pp::node::ReadAmpUdpPortEnv(nullptr);
+  ASSERT_TRUE(unset);
+  EXPECT_FALSE(*unset);
+  for (const auto& [text, port] :
+       std::vector<std::pair<const char*, int>>{{"443", 443}, {"0", 0}, {"1", 1}, {"65535", 65535}, {" 8443 ", 8443}}) {
+    const auto read = pp::node::ReadAmpUdpPortEnv(text);
+    ASSERT_TRUE(read) << text;
+    ASSERT_TRUE(*read) << text;
+    EXPECT_EQ(**read, port) << text;
+  }
+  for (const char* text : {"65536", "70000", "-1", "443abc", "abc", "4.43", " ", "99999999999"}) {
+    const auto read = pp::node::ReadAmpUdpPortEnv(text);
+    ASSERT_FALSE(read) << text;
+    EXPECT_NE(read.error().message.find("PP_NODE_AMP_UDP_PORT"), std::string::npos) << read.error().message;
+    EXPECT_NE(read.error().message.find("is not a UDP port"), std::string::npos) << read.error().message;
+  }
+}
+
 TEST(NodeEnvOverlayTest, TheHeartbeatIsTheOperatorsChoice) {
   EnvGuard heartbeat("PP_NODE_MESH_HEARTBEAT");
   pp::node::NodeConfig config;

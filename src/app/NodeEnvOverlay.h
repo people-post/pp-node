@@ -2,6 +2,8 @@
 
 #include "app/NodeConfig.h"
 
+#include "common/Error.h"
+
 #include <optional>
 #include <string>
 #include <string_view>
@@ -18,7 +20,6 @@ std::vector<std::string> ParsePpNodeBootstrapPeersCsv(std::string_view csv);
  *
  * Env keys:
  *   PP_NODE_DATA_DIR
- *   PP_NODE_AMP_UDP_PORT
  *   PP_NODE_BOOTSTRAP_PEERS   (comma-separated multiaddrs)
  *   PP_NODE_CAP_CIRCUIT_RELAY
  *   PP_NODE_CAP_MEDIA_RELAY
@@ -33,10 +34,17 @@ std::vector<std::string> ParsePpNodeBootstrapPeersCsv(std::string_view csv);
  *   PP_NODE_REGISTRATION_BASE_URL  (clears registration.relay_id: another relay's)
  *   PP_NODE_REGISTRATION_RELAY_ID  (registration.relay_id: the relay id that relay proves, `relay:…`)
  *   PP_NODE_RELAY_CONTENT_SHA256   (relay.content_sha256: send x-amz-content-sha256 on relay POST/PUT)
- *   (PP_NODE_IDENTITY_SEED is applied in NodeBootstrap, not here)
+ *   (PP_NODE_IDENTITY_SEED and PP_NODE_AMP_UDP_PORT are applied in NodeBootstrap, not here)
  * NodeBootstrap then defaults the registration relay's id (DefaultNodeRegistrationRelayId).
  */
 void ApplyPpNodeConfigEnvOverlays(NodeConfig& config);
+
+/**
+ * PP_NODE_AMP_UDP_PORT's value (`value`, nullptr when unset or empty): nothing when unset, else the port, a whole
+ * number 0–65535 with spaces around ignored (0: one the system picks). Anything else is an error naming the setting:
+ * the node does not start, as with a `mesh.amp_udp_port` past 65535 in the config file.
+ */
+Roe<std::optional<int>> ReadAmpUdpPortEnv(const char* value);
 
 /**
  * The relay the node registers at is expected to prove `registration.relay_id` (a relay's address is its origin and its relay id); empty
