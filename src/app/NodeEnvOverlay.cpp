@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cstdint>
 #include <cstdlib>
 #include <optional>
@@ -144,21 +145,26 @@ void DefaultNodeRegistrationRelayId(ServiceEndpointConfig& registration, const s
   }
 }
 
+Roe<std::optional<int>> ReadAmpUdpPortEnv(const char* value) {
+  if (value == nullptr) {
+    return std::optional<int>{};
+  }
+  const std::string text = Trim(value);
+  int port = -1;
+  const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), port);
+  if (text.empty() || ec != std::errc{} || end != text.data() + text.size() || port < 0 || port > 65535) {
+    return Error("PP_NODE_AMP_UDP_PORT \"" + std::string(value) +
+                 "\" is not a UDP port (0-65535; 0 or unset: one the system picks)");
+  }
+  return std::optional<int>{port};
+}
+
 void ApplyPpNodeConfigEnvOverlays(NodeConfig& config) {
   if (const char* data_dir = EnvOrNull("PP_NODE_DATA_DIR")) {
     config.data_dir = data_dir;
   }
   if (const char* peers = EnvOrNull("PP_NODE_BOOTSTRAP_PEERS")) {
     config.mesh.bootstrap_peers = ParsePpNodeBootstrapPeersCsv(peers);
-  }
-  if (const char* amp_udp = EnvOrNull("PP_NODE_AMP_UDP_PORT")) {
-    try {
-      const int port = std::stoi(amp_udp);
-      if (port >= 0 && port <= 65535) {
-        config.mesh.amp_udp_port = port;
-      }
-    } catch (...) {
-    }
   }
   if (const char* circuit = EnvOrNull("PP_NODE_CAP_CIRCUIT_RELAY")) {
     if (auto parsed = ParseBoolEnv(circuit)) {
