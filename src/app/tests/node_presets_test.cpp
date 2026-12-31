@@ -124,7 +124,9 @@ struct Expected {
 };
 
 /** A preset by its name in test listings (gtest would print the struct's bytes). */
-void PrintTo(const Expected& preset, std::ostream* out) { *out << preset.name; }
+void PrintTo(const Expected& preset, std::ostream* out) {
+  *out << preset.name;
+}
 
 class NodePresetTest : public ::testing::TestWithParam<Expected> {};
 
