@@ -3,6 +3,7 @@
 
 #include "StoreGate.h"
 
+#include "common/Logger.h"
 #include "common/ValueJson.h"
 #include "core/net/RelaySignBytes.h"
 #include "core/net/RelayStore.h"
@@ -24,6 +25,10 @@ using namespace ::pp::core;
 namespace {
 
 using relay::RelayAnswer;
+
+auto Log() {
+  return logging::getLogger("pp-node");
+}
 
 /** Messages a channel may have waiting: the window's 4 chunks (a put's head and bytes each) and a little slack. */
 constexpr size_t kMaxWaiting = 2 * kStoreMaxInFlight + 2;
@@ -210,8 +215,20 @@ private:
     io_.send(JsonMessage(StoreAnswerFrame(answer.status, answer.code, answer.body)));
   }
 
-  /** A refusal naming no chunk (or a failure): sent, then the channel closed. */
+  /**
+   * A refusal naming no chunk (or a failure): sent, then the channel closed. Logged with its peer: the store's own
+   * failure (500, or unavailable for its disk) as a warning, a refusal of what the peer sent at debug (a peer can cause
+   * as many as it likes).
+   */
   void End(const RelayAnswer& answer) {
+    std::string why = answer.body.getString("reason").value_or(answer.body.getString("error").value_or(""));
+    if (why == answer.code) {
+      why.clear(); // a coded refusal's `error` repeats its code
+    }
+    const bool own = answer.status == 500 || (answer.code == kStoreUnavailableCode && why == "disk");
+    (own ? Log().warning : Log().debug) << "store: a transfer with " << io_.peer_id << " ended: " << answer.status
+                                        << (answer.code.empty() ? "" : " " + answer.code)
+                                        << (why.empty() ? "" : " (" + why + ")");
     Send(answer);
     {
       const std::lock_guard<std::mutex> lock(mu_);
