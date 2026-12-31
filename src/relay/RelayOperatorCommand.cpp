@@ -7,6 +7,7 @@
 #include "relay/RelayOperator.h"
 #include "node/relay/PaymentStore.h"
 #include "node/relay/RegistrationStore.h"
+#include "node/TokenUnits.h"
 #include "core/net/certificate/NodeRelayRecords.h"
 
 #include "common/ValueJson.h"
@@ -186,7 +187,7 @@ int Offers(const OperatorNode& node, std::ostream& out, std::ostream& err) {
     } else if (!core::RelayOfferIsPriced(*offer)) {
       out << "; free\n";
     } else {
-      out << "; " << offer->price_minor << " " << offer->currency << " a month";
+      out << "; " << AmountText(offer->price_minor, offer->currency) << " a month";
       if (auto pay_to = core::RelayOfferPayment(*offer)) {
         out << ", paid to account " << pay_to->account << " on " << pay_to->network_id;
       }
@@ -276,8 +277,10 @@ int Payments(const Args& args, const OperatorNode& node, std::ostream& out, std:
   }
   out << "quotes:\n";
   for (const PaymentQuote& q : *quotes) {
-    out << "  " << q.reference << " " << q.account_id << ": " << q.periods << " period(s), " << q.received << " of "
-        << q.amount << " to account " << q.pay_to << " on " << q.network << "; " << QuoteState(q, now) << "\n";
+    // A quote is in the native token, the only currency a priced offer is paid in.
+    out << "  " << q.reference << " " << q.account_id << ": " << q.periods << " period(s), "
+        << AmountInUnits(q.received, TokenDecimals(kNativeTokenId)) << " of " << AmountText(q.amount, kNativeTokenId)
+        << " to account " << q.pay_to << " on " << q.network << "; " << QuoteState(q, now) << "\n";
   }
   if (quotes->empty()) {
     out << "  none\n";

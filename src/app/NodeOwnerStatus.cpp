@@ -1,6 +1,7 @@
 #include "app/NodeOwnerStatus.h"
 
 #include "common/CivilTime.h"
+#include "node/TokenUnits.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -58,18 +59,6 @@ std::string Bytes(uint64_t bytes) {
     std::snprintf(out, sizeof out, value < 10 ? "%.1f %s" : "%.0f %s", value, units[unit]);
   }
   return out;
-}
-
-/** "5 pp_credit" for 500 minor units (two decimals, as the contract's amounts). */
-std::string Price(int64_t minor, const std::string& currency) {
-  char out[48];
-  if (minor % 100 == 0) {
-    std::snprintf(out, sizeof out, "%lld", static_cast<long long>(minor / 100));
-  } else {
-    std::snprintf(out, sizeof out, "%lld.%02lld", static_cast<long long>(minor / 100),
-                  static_cast<long long>(minor % 100));
-  }
-  return std::string(out) + (currency.empty() ? std::string() : " " + currency);
 }
 
 } // namespace
@@ -137,7 +126,8 @@ std::vector<OwnerStatusLine> OwnerStatusLines(const NodeOwnerStatus& status, int
     if (pay.price_minor <= 0) {
       text = "Free for your friends: no price is set.";
     } else {
-      text = "Your friends pay " + Price(pay.price_minor, pay.currency) + " a month, on " + pay.offer_network + ".";
+      text = "Your friends pay " + AmountText(static_cast<uint64_t>(pay.price_minor), pay.currency) + " a month, on " +
+             pay.offer_network + ".";
       const PaymentAnswer answer = PaymentAnswerFor(pay);
       text += answer.can_take
                   ? " The node can count their payments."

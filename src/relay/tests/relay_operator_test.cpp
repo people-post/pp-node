@@ -371,15 +371,16 @@ TEST_F(RelayOperatorTest, OffersPaymentsAndARereadShowWhatTheStoreKeeps) {
   }
   ASSERT_EQ(Run({"offers"}), 0) << err_.str();
   EXPECT_NE(out_.str().find(
-                "friends: issued 2026-12-02T00:00:00Z; 100 pp_credit a month, paid to account 4242 on pp-test-net"),
+                "friends: issued 2026-12-02T00:00:00Z; 0.0001 PP token a month, paid to account 4242 on pp-test-net"),
             std::string::npos)
       << out_.str();
   EXPECT_NE(out_.str().find("30 days, 1000 records"), std::string::npos) << out_.str();
 
   ASSERT_EQ(Run({"payments"}), 0) << err_.str();
-  EXPECT_NE(out_.str().find("account:alice: 3 period(s), 0 of 300 to account 4242 on pp-test-net; pending until "
-                            "2026-12-02T01:00:00Z"),
-            std::string::npos)
+  EXPECT_NE(
+      out_.str().find("account:alice: 3 period(s), 0 of 0.0003 PP token to account 4242 on pp-test-net; pending until "
+                      "2026-12-02T01:00:00Z"),
+      std::string::npos)
       << out_.str();
   EXPECT_NE(out_.str().find("account 4242 on pp-test-net from block 7"), std::string::npos) << out_.str();
   ASSERT_EQ(Run({"payments", "--account", "account:bob"}), 0) << err_.str();
