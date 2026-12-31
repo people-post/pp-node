@@ -33,6 +33,9 @@ ones: no preset names `node.helpers`. The mailbox's 1 GiB, all together, is the 
 
 ## Whom each service serves
 
+Who may register is the relay's fixed rule, not a preset's: the owner, an invitee, or an account a receipt admits.
+Paying lets nobody in.
+
 **Friends** serves the owner and the accounts the owner lets in, and nobody else:
 
 - **Relay, mailbox and store:** the accounts registered with the relay: the owner, and those the owner lets in (an
