@@ -746,9 +746,8 @@ Object LabClient::Park(const Object& command) {
   // A device that can only be reached through the node keeps its link up while idle, and holds a reservation.
   peer_->Runtime().MarkWarm(node);
   tools::AsyncWait<mesh::CircuitTunnelBridgeResult> wait;
-  if (!circuit_->StartReserve(node, wait.Fn(), kParkHoldMs)) {
-    return Fail("park", "reserve: not started");
-  }
+  // A reserve refused at its start still answers through `wait` (posted to the io lane): its reason is reported below.
+  (void)circuit_->StartReserve(node, wait.Fn(), kParkHoldMs);
   if (!Until([&] { return wait.done.load(); }, timeout_ms + 2000) || !wait.result) {
     Object o = Fail("park", "reserve: " + tools::WhyNot(wait.result));
     if (!wait.result) {
@@ -792,9 +791,7 @@ Object LabClient::Bridge(const Object& command) {
         }
       },
       wait.Fn(), timeout_ms);
-  if (!out->id) {
-    return Fail("bridge", "not started");
-  }
+  // A bridge refused at its start (no id) still answers through `wait`: its reason is reported below.
   if (!Until([&] { return wait.done.load(); }, timeout_ms + 2000) || !wait.result) {
     Object o = Fail("bridge", tools::WhyNot(wait.result));
     if (!wait.result) {

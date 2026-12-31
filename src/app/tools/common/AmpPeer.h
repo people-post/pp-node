@@ -99,13 +99,26 @@ std::string WhyNot(const pp::ResultOrError<T, E>& result) {
   return result ? std::string("no answer") : result.error().message;
 }
 
-/** A mesh client's completion, waited for by pumping. */
+/**
+ * A mesh client's completion, waited for by pumping. The answer is kept where the callback holds it too, so one that
+ * comes after the wait is gone writes into memory that is still there: a mesh client that refuses a start at once
+ * returns no id and still answers, posted to its io lane, and an answer can come after a wait that timed out.
+ */
 template <typename Result>
 struct AsyncWait {
   using Failure = typename WaitFailure<Result>::type;
   using RoeT = pp::ResultOrError<Result, Failure>;
-  std::atomic<bool> done{false};
-  RoeT result = Pending();
+  struct Answer {
+    std::atomic<bool> done{false};
+    RoeT result = Pending();
+  };
+  std::shared_ptr<Answer> answer = std::make_shared<Answer>();
+  std::atomic<bool>& done = answer->done;
+  RoeT& result = answer->result;
+
+  AsyncWait() = default;
+  AsyncWait(const AsyncWait&) = delete;
+  AsyncWait& operator=(const AsyncWait&) = delete;
 
   static Failure Pending() {
     Failure pending;
@@ -114,9 +127,9 @@ struct AsyncWait {
   }
 
   std::function<void(RoeT)> Fn() {
-    return [this](RoeT r) {
-      result = std::move(r);
-      done.store(true, std::memory_order_release);
+    return [answer = answer](RoeT r) {
+      answer->result = std::move(r);
+      answer->done.store(true, std::memory_order_release);
     };
   }
 
