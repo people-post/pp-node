@@ -3,6 +3,7 @@
 #include "app/NodeChild.h"
 #include "app/NodeConfigLoad.h"
 
+#include "core/base/EnvRead.h"
 #include "core/product/AppVersion.h"
 #include "core/runtime/AppRuntimeMeshExecutors.h"
 #include "core/product/os/OsThreadName.h"
@@ -78,6 +79,13 @@ Roe<NodeDataDir> OpenPpNodeDataDir(const NodeBootstrapOptions& options) {
   }
 
   ApplyPpNodeConfigEnvOverlays(*config);
+  const auto amp_udp_port_env = ReadAmpUdpPortEnv(pp::core::EnvOrNull("PP_NODE_AMP_UDP_PORT"));
+  if (!amp_udp_port_env) {
+    return MarkStartRefusal(NodeStartRefusal::kConfig, amp_udp_port_env.error());
+  }
+  if (*amp_udp_port_env) {
+    config->mesh.amp_udp_port = **amp_udp_port_env;
+  }
   // The two settings for what the node does outward (home-node HN009): over the old names, before the mesh's defaults.
   auto ask = ReadNodeOutwardAsk(config->node, std::getenv("PP_NODE_HELPERS"), std::getenv("PP_NODE_LISTED"));
   if (!ask) {
