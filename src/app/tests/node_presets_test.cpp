@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
+#include <ostream>
 #include <set>
 #include <sstream>
 #include <string>
@@ -121,6 +122,9 @@ struct Expected {
   pp::mesh::RelayStrangers strangers;
   int64_t grace_days;
 };
+
+/** A preset by its name in test listings (gtest would print the struct's bytes). */
+void PrintTo(const Expected& preset, std::ostream* out) { *out << preset.name; }
 
 class NodePresetTest : public ::testing::TestWithParam<Expected> {};
 
