@@ -524,6 +524,9 @@ private:
 struct StoreEndpoint::State {
   std::shared_ptr<Shared> shared;
 
+  /** Start and Stop one at a time. Taken before `mu` and never on the io lane, so serving can begin and end outside
+   * `mu`: Accept takes `mu` under the lane's lock, and Serve and StopServing take that lock. */
+  std::mutex start_stop_mu;
   mutable std::mutex mu;
   std::optional<pp::amp::AmpGuest> guest;
   std::shared_ptr<pp::amp::ProtocolPort> port;
@@ -633,13 +636,20 @@ bool StoreEndpoint::DirectLink(const pp::amp::AmpGuest& guest, const pp::amp::Li
 }
 
 Roe<void> StoreEndpoint::Start(pp::amp::AmpGuest guest, std::function<void(std::function<void()>)> run_work) {
-  const std::lock_guard<std::mutex> lock(state_->mu);
-  if (state_->serving) {
+  const std::lock_guard<std::mutex> start_stop(state_->start_stop_mu);
+  if (Serving()) {
     return Error("store endpoint already serving");
   }
   auto port = guest.Port(std::string(kRelayStoreProtocol), Policy());
   if (!port) {
     return Error("store endpoint: no port for " + std::string(kRelayStoreProtocol));
+  }
+  { // serving before the port serves: the first channel in is taken
+    const std::lock_guard<std::mutex> lock(state_->mu);
+    state_->guest = std::move(guest);
+    state_->port = port;
+    state_->run = std::move(run_work);
+    state_->serving = true;
   }
   const std::weak_ptr<State> weak_state = state_;
   const bool served = port->Serve([weak_state](pp::amp::PortChannel channel) {
@@ -650,16 +660,18 @@ Roe<void> StoreEndpoint::Start(pp::amp::AmpGuest guest, std::function<void(std::
     }
   });
   if (!served) {
+    const std::lock_guard<std::mutex> lock(state_->mu);
+    state_->serving = false;
+    state_->port.reset();
+    state_->guest.reset();
+    state_->run = nullptr;
     return Error("store endpoint: another port serves " + std::string(kRelayStoreProtocol));
   }
-  state_->guest = std::move(guest);
-  state_->port = std::move(port);
-  state_->run = std::move(run_work);
-  state_->serving = true;
   return {};
 }
 
 void StoreEndpoint::Stop() {
+  const std::lock_guard<std::mutex> start_stop(state_->start_stop_mu);
   std::shared_ptr<pp::amp::ProtocolPort> port;
   std::optional<pp::amp::AmpGuest> guest;
   std::vector<std::shared_ptr<pp::amp::ChannelSession>> sessions;
