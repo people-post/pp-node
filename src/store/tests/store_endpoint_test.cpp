@@ -352,12 +352,18 @@ protected:
       endpoint_->Stop();
       h_->PumpUntil([] { return false; }, 20);
     }
+    endpoint_ = Endpoint();
+    ASSERT_TRUE(static_cast<bool>(endpoint_->Start(*host_b_.AmpGuest(), std::move(run_work))));
+  }
+
+  /** An endpoint on the relay's stores, not started. */
+  std::unique_ptr<store::StoreEndpoint> Endpoint() {
     relay::RelayRegistrations registrations(
         registration_store_, relay::RelayRegistrations::Options{.audience = h_->peer_id_b,
                                                                 .relay_id = "relay:x",
                                                                 .owner = std::nullopt,
                                                                 .clock = [this] { return now_.load(); }});
-    endpoint_ = std::make_unique<store::StoreEndpoint>(store::StoreEndpoint::Deps{
+    return std::make_unique<store::StoreEndpoint>(store::StoreEndpoint::Deps{
         .db = db_,
         .files = files_,
         .registrations = registrations,
@@ -369,7 +375,6 @@ protected:
               return !relayed_ && store::StoreEndpoint::DirectLink(*host_b_.AmpGuest(), link);
             },
         .clock = [this] { return now_.load(); }});
-    ASSERT_TRUE(static_cast<bool>(endpoint_->Start(*host_b_.AmpGuest(), std::move(run_work))));
   }
 
   void Registered(const Account& account) {
@@ -564,6 +569,33 @@ TEST_F(StoreEndpointTest, AnUploadResumesFromNeedAndASecondHolderFindsItComplete
   WhilePumping([&] { put = Client(alice_).Put(tree, source, now_); });
   ASSERT_TRUE(put) << put.error().message;
   EXPECT_TRUE(put->complete) << "the open answers complete: nothing to send";
+}
+
+// A start that finds the protocol served by another port fails and leaves its endpoint stopped, able to start once
+// the protocol is free; the endpoint that serves goes on serving.
+TEST_F(StoreEndpointTest, AStartThatFindsTheProtocolServedLeavesItsEndpointStopped) {
+  const auto second = Endpoint();
+  const Roe<void> refused = second->Start(*host_b_.AmpGuest(), {});
+  ASSERT_FALSE(refused);
+  EXPECT_NE(refused.error().message.find("another port serves"), std::string::npos) << refused.error().message;
+  EXPECT_FALSE(second->Serving());
+  EXPECT_TRUE(endpoint_->Serving());
+
+  endpoint_->Stop();
+  ASSERT_TRUE(static_cast<bool>(second->Start(*host_b_.AmpGuest(), {})));
+  EXPECT_TRUE(second->Serving());
+  EXPECT_FALSE(second->Start(*host_b_.AmpGuest(), {})) << "a second start of a serving endpoint";
+
+  const auto bytes = BlobBytes(kMiB + 5, 21);
+  const BlobTree tree = TreeOf(bytes);
+  Hold(alice_, tree);
+  MemorySource source(bytes);
+  Roe<StorePutResult> put = Error("not run");
+  WhilePumping([&] { put = Client(alice_).Put(tree, source, now_); });
+  ASSERT_TRUE(put) << put.error().message;
+  EXPECT_TRUE(put->complete);
+  second->Stop();
+  EXPECT_FALSE(second->Serving());
 }
 
 // Any holder, any time (STORE.md § Putting): two holders put one blob at once, the endpoint on a host's workers.
