@@ -3,6 +3,7 @@
 
 #include "StoreGate.h"
 
+#include "common/LogText.h"
 #include "common/Logger.h"
 #include "common/ValueJson.h"
 #include "core/net/RelaySignBytes.h"
@@ -216,18 +217,18 @@ private:
   }
 
   /**
-   * A refusal naming no chunk (or a failure): sent, then the channel closed. Logged with its peer: the store's own
-   * failure (500, or unavailable for its disk) as a warning, a refusal of what the peer sent at debug (a peer can cause
-   * as many as it likes).
+   * A refusal naming no chunk (or a failure): sent, then the channel closed. Logged with its peer (LogId): the store's
+   * own failure (500, or unavailable for its disk) as a warning, a refusal of what the peer sent at debug (a peer can
+   * cause as many as it likes). The line names the status, the code, an unavailable's reason (one of this endpoint's
+   * own words) and a failure's own error text; never a refusal's detail, which may echo what the peer sent.
    */
   void End(const RelayAnswer& answer) {
-    std::string why = answer.body.getString("reason").value_or(answer.body.getString("error").value_or(""));
-    if (why == answer.code) {
-      why.clear(); // a coded refusal's `error` repeats its code
-    }
-    const bool own = answer.status == 500 || (answer.code == kStoreUnavailableCode && why == "disk");
-    (own ? Log().warning : Log().debug) << "store: a transfer with " << io_.peer_id << " ended: " << answer.status
-                                        << (answer.code.empty() ? "" : " " + answer.code)
+    const std::string reason = answer.body.getString("reason").value_or("");
+    const bool failed = answer.status == 500;
+    const std::string why = failed ? answer.body.getString("error").value_or("") : reason;
+    const bool own = failed || (answer.code == kStoreUnavailableCode && reason == "disk");
+    (own ? Log().warning : Log().debug) << "store: a transfer with " << logging::LogId(io_.peer_id)
+                                        << " ended: " << answer.status << (answer.code.empty() ? "" : " " + answer.code)
                                         << (why.empty() ? "" : " (" + why + ")");
     Send(answer);
     {
