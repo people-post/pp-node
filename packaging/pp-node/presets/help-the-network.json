@@ -24,8 +24,7 @@
       "grace_days": 30
     },
     "mailbox": {
-      "enabled": true,
-      "max_total_bytes": 1073741824
+      "enabled": true
     },
     "store": {
       "enabled": true,

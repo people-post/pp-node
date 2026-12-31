@@ -171,7 +171,6 @@ TEST_P(NodePresetTest, TheFileLoadsAsThePresetSays) {
   auto mailbox = pp::node::mailbox::MailboxSettings::Read(config->node.getObject("mailbox"), no_env);
   ASSERT_TRUE(mailbox) << mailbox.error().message;
   EXPECT_TRUE(mailbox->enabled);
-  EXPECT_EQ(mailbox->max_total_bytes, 1 * kGiB);
   auto store = pp::node::store::StoreSettings::Read(config->node.getObject("store"), no_env);
   ASSERT_TRUE(store) << store.error().message;
   EXPECT_TRUE(store->enabled);
@@ -180,13 +179,16 @@ TEST_P(NodePresetTest, TheFileLoadsAsThePresetSays) {
   EXPECT_EQ(store->anyone_by, pp::node::store::AnyoneBy::kNobody);
 }
 
-// The space for members is the parent's to set (it knows the disk): a preset alone leaves the node's own bound.
+// The space for members is the parent's to set (it knows the disk): a preset alone leaves the node's own bounds.
 TEST_P(NodePresetTest, APresetAloneKeepsTheNodesOwnBounds) {
   const Expected& want = GetParam();
   const Object file = ReadPreset(want.name);
   const Object* store_section = file.getObject("node") ? file.getObject("node")->getObject("store") : nullptr;
   ASSERT_NE(store_section, nullptr);
   EXPECT_FALSE(store_section->contains("max_total_bytes")) << "left to the parent";
+  const Object* mailbox_section = file.getObject("node")->getObject("mailbox");
+  ASSERT_NE(mailbox_section, nullptr);
+  EXPECT_FALSE(mailbox_section->contains("max_total_bytes")) << "the node's own bound";
   auto config = LoadPreset(want.name);
   ASSERT_TRUE(config) << config.error().message;
   const pp::node::relay::SettingsEnv no_env = [](const char*) -> const char* { return nullptr; };

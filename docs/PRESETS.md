@@ -23,13 +23,13 @@ reads the presets of the release it runs and keeps no copy of its own.
 | Media relay for strangers (`mesh.media_relay_strangers`) | `never` | `never` | `always` |
 | Media relay pricing (`mesh.pricing.media_relay`) | volunteer, 0 | volunteer, 0 | volunteer, 0 |
 | Per member (`node.store.quota_bytes`) | 256 MiB | 256 MiB | 256 MiB |
-| Mailbox, all together (`node.mailbox.max_total_bytes`) | 1 GiB | 1 GiB | 1 GiB |
 | Reads per member a day (`node.store.read_bytes_per_day`) | 4 GiB | 4 GiB | 4 GiB |
 | Public files (`node.store.anyone_by`) | nobody | nobody | nobody |
 | Grace after a member stops (`node.relay.grace_days`) | 30 days | 1 day | 30 days |
 
 Everything else is the node's default ([CONFIGURATION.md](CONFIGURATION.md)). The helpers are the build's default
-ones: no preset names `node.helpers`.
+ones: no preset names `node.helpers`. The mailbox's 1 GiB, all together, is the node's own bound, so no preset sets
+`node.mailbox.max_total_bytes`.
 
 ## Whom each service serves
 
