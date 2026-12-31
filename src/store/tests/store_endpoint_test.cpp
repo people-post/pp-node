@@ -128,8 +128,15 @@ public:
       }
       session = state_->session;
     }
-    runtime_.PostToIo([session, bytes = std::vector<uint8_t>(message.begin(), message.end())]() mutable {
-      (void)session->Send(std::move(bytes));
+    const std::weak_ptr<State> weak = state_;
+    runtime_.PostToIo([weak, session, bytes = std::vector<uint8_t>(message.begin(), message.end())]() mutable {
+      if (auto sent = session->Send(std::move(bytes)); !sent) {
+        // A failed write closes the session (Amp): the close that follows says why.
+        if (auto state = weak.lock()) {
+          const std::lock_guard<std::mutex> lock(state->mu);
+          state->why = "a send failed: " + sent.error().message;
+        }
+      }
     });
     return {};
   }
@@ -139,7 +146,7 @@ public:
       return Error("timed out");
     }
     if (state_->inbox.empty()) {
-      return Error("the channel closed");
+      return Error("the channel closed (" + (state_->why.empty() ? std::string("no reason given") : state_->why) + ")");
     }
     std::vector<uint8_t> message = std::move(state_->inbox.front());
     state_->inbox.pop_front();
@@ -168,10 +175,14 @@ public:
       }
       return true;
     };
-    handlers.on_closed = [weak](const pp::amp::ChannelEnd&) {
+    handlers.on_closed = [weak](const pp::amp::ChannelEnd& end) {
       if (auto state = weak.lock()) {
         const std::lock_guard<std::mutex> lock(state->mu);
         state->closed = true;
+        if (state->why.empty()) {
+          // How it ended (Amp's ChannelEndReason, by number): closed by the peer, a read timeout, the link dropping.
+          state->why = std::string(end.text) + " (reason " + std::to_string(static_cast<int>(end.reason)) + ")";
+        }
         state->cv.notify_all();
       }
     };

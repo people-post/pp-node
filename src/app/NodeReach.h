@@ -5,6 +5,7 @@
 #include "mesh/host/MeshBootstrap.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -68,5 +69,12 @@ ReachWords ReachWordsFor(const ReachFacts& facts);
  * (no helpers) the park surface is empty and such a node is reachable only at its own address.
  */
 mesh::MeshHopPolicy NodeHopPolicy(const std::vector<mesh::MeshSeed>& seeds);
+
+/**
+ * The Amp UDP port the mesh binds for `mesh.amp_udp_port`: 0 (unset, or below 0) is a port the system picks, which a
+ * reopen may trade for another; any other value is exactly that port, which the mesh binds as a named port — a reopen
+ * keeps it or fails, it never moves. Past 65535 there is no such port: nothing (the node does not start).
+ */
+std::optional<uint16_t> AmpUdpPortFor(int configured);
 
 } // namespace pp::node

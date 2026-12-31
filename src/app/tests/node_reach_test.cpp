@@ -71,5 +71,18 @@ TEST(NodeReachTest, TheHopPolicyParksOnTheHelpersOnly) {
   EXPECT_TRUE(NodeHopPolicy({}).candidates.empty());
 }
 
+// The configured Amp port reaches the mesh as exactly that port, which the mesh binds as a named port (a reopen keeps
+// it or fails; pp-cpp-amp's AReopenOfANamedPortNowHeldFailsNeverOpensDeaf). Unset is 0, a port the system picks; a
+// number that is no UDP port is refused, never cut down to another port.
+TEST(NodeReachTest, TheConfiguredAmpPortIsTheMeshsPortExactly) {
+  EXPECT_EQ(AmpUdpPortFor(443), std::optional<uint16_t>(443));
+  EXPECT_EQ(AmpUdpPortFor(1), std::optional<uint16_t>(1));
+  EXPECT_EQ(AmpUdpPortFor(65535), std::optional<uint16_t>(65535));
+  EXPECT_EQ(AmpUdpPortFor(0), std::optional<uint16_t>(0)) << "unset: the system picks";
+  EXPECT_EQ(AmpUdpPortFor(-1), std::optional<uint16_t>(0));
+  EXPECT_EQ(AmpUdpPortFor(65536), std::nullopt) << "not cut down to port 0";
+  EXPECT_EQ(AmpUdpPortFor(66979), std::nullopt) << "not cut down to port 1443";
+}
+
 } // namespace
 } // namespace pp::node

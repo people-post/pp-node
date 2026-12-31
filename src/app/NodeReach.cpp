@@ -132,4 +132,14 @@ mesh::MeshHopPolicy NodeHopPolicy(const std::vector<mesh::MeshSeed>& seeds) {
   return policy;
 }
 
+std::optional<uint16_t> AmpUdpPortFor(const int configured) {
+  if (configured <= 0) {
+    return uint16_t{0};
+  }
+  if (configured > 65535) {
+    return std::nullopt;
+  }
+  return static_cast<uint16_t>(configured);
+}
+
 } // namespace pp::node
