@@ -83,6 +83,9 @@ TEST_F(NodeKeptPinTest, AProcessEndedMidKeepLeavesTheOldPinOrTheNewWhole) {
   EXPECT_EQ((*old)->Reveal(), "111111");
 
   // Ended at any moment of its keeps, the PIN read next is one of them, whole.
+#if defined(_WIN32)
+  GTEST_SKIP() << "POSIX: the child process is forked";
+#else
   const bool killed = pp::node::testing::KilledWhileWriting(
       [&] {
         for (int i = 0;; ++i) {
@@ -97,6 +100,7 @@ TEST_F(NodeKeptPinTest, AProcessEndedMidKeepLeavesTheOldPinOrTheNewWhole) {
   EXPECT_TRUE((*read)->Reveal() == "222222" || (*read)->Reveal() == "333333") << "not whole: " << (*read)->Reveal();
   ASSERT_TRUE(KeepPin(path.string(), SecretText("444444")));
   EXPECT_FALSE(std::filesystem::exists(path.string() + ".new")) << "nothing left beside it";
+#endif
 }
 
 TEST_F(NodeKeptPinTest, ATrailingNewlineIsNotPartOfIt) {

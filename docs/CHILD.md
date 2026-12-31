@@ -22,10 +22,10 @@ same on Linux, macOS and Windows.
   children (close-on-exec on Linux and macOS, not inheritable on Windows), or the node never sees it.
 - What the parent writes is read and thrown away: nothing written is acted on.
 - A non-blocking end is fine: having nothing to read for now is not its end.
-- The stop is bounded: if the node has not ended 20 seconds after its input's end, it ends then, with exit code 3 and
-  the line `pp-node: its stop did not end within the bound …` on standard error when that can still be written. Its data
-  folder is then free for the next start. Nothing the node keeps is lost: its files are written whole or not at all, and
-  its stores survive a kill.
+- The stop is bounded: if the node has not ended 20 seconds after its input's end, counted from that end whether or not
+  its start is done, it ends then, with exit code 3 and the line `pp-node: its stop did not end within the bound …` on
+  standard error when that can still be written. Its data folder is then free for the next start. Nothing the node keeps
+  is lost: its files are written whole or not at all, and its stores survive a kill.
 - An input already at its end (`/dev/null`, or a service that starts the node with `--child` and no pipe) stops the node
   as soon as its start is done. Its log on standard error says why: `pp-node stopping: its standard input ended`. That is
   not a crash.
