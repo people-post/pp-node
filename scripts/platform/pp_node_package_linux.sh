@@ -196,6 +196,9 @@ do_package() {
     cp "${ROOT}/packaging/pp-node/pp-node.service" "${dir}/pp-node.service"
   else
     plus_copy "${ROOT}/packaging/pp-node/pp-node.service" "${dir}/${NAME}.service"
+    # The presets (docs/PRESETS.md): they turn the relay on, so only the edition with it carries them.
+    mkdir -p "${dir}/presets"
+    cp "${ROOT}"/packaging/pp-node/presets/*.json "${dir}/presets/"
   fi
 
   local tarball="${OUT_DIR}/${NAME}-${RELEASE_VERSION}-linux-${arch}.tar.gz"

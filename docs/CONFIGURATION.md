@@ -10,6 +10,8 @@
 
 Run by a parent process (`--child`): [CHILD.md](CHILD.md), its life on its standard input and its claim code on its
 standard output.
+Three ready configs for a node people run for each other (Friends, Friends for a while, Help the network):
+[PRESETS.md](PRESETS.md).
 
 | Variable | Maps to | Notes |
 |----------|---------|--------|
