@@ -1,0 +1,36 @@
+{
+  "config_version": 1,
+  "mesh": {
+    "capabilities": {
+      "circuit_relay": false,
+      "media_relay": true,
+      "dht": false
+    },
+    "media_relay_strangers": "never",
+    "pricing": {
+      "media_relay": {
+        "mode": "volunteer",
+        "rate": 0
+      }
+    }
+  },
+  "node": {
+    "listed": false,
+    "dht": {
+      "help": false
+    },
+    "relay": {
+      "enabled": true,
+      "grace_days": 1
+    },
+    "mailbox": {
+      "enabled": true
+    },
+    "store": {
+      "enabled": true,
+      "quota_bytes": 268435456,
+      "read_bytes_per_day": 4294967296,
+      "anyone_by": "nobody"
+    }
+  }
+}

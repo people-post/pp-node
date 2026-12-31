@@ -178,6 +178,34 @@ NodeChild.cpp
     pp_core_add_gtest(pp_node_payment_ledgers_test)
   endif()
 
+  # The presets (docs/PRESETS.md): each file against the node's loader and its services' readers, where the relay, the
+  # mailbox and the store are built (the presets turn them on).
+  if(TARGET pp_node_relay AND TARGET pp_node_mailbox AND TARGET pp_node_store)
+    add_executable(pp_node_presets_test
+tests/node_presets_test.cpp
+NodeConfigLoad.cpp
+NodeOutward.cpp
+NodeDhtHelpConfig.cpp
+NodeEnvOverlay.cpp)
+    target_include_directories(pp_node_presets_test PRIVATE
+      ${CMAKE_CURRENT_SOURCE_DIR}/..
+      ${PP_NODE_ROOT}/include)
+    target_link_libraries(pp_node_presets_test PRIVATE
+      GTest::gtest
+      GTest::gtest_main
+      pp_node_relay
+      pp_node_mailbox
+      pp_node_store
+      pp_node_hosting
+      pp_core_product_data
+      pp_core_base
+      pp_mesh_host)
+    target_compile_definitions(pp_node_presets_test PRIVATE
+      PP_NODE_PRESETS_DIR="${PP_NODE_ROOT}/packaging/pp-node/presets")
+    pp_core_apply_warnings(pp_node_presets_test)
+    pp_core_add_gtest(pp_node_presets_test)
+  endif()
+
   # The node's loader against the app's (node_config_app_test): only where the app's config is built.
   if(TARGET pp_foundation_data)
     add_executable(pp_node_config_app_test

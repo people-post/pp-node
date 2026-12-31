@@ -62,5 +62,6 @@ docker build -q -t pp-lab --build-arg "BASE=${base}" "${lib}" >/dev/null
 out="${LAB_OUT:-${PWD}/lab-out}"
 mkdir -p "${out}"
 exec docker run --rm --privileged -e PYTHONPATH=/lab/lib:/lab/tools "${mounts[@]}" \
-  -v "${lib}:/lab/lib:ro" -v "${here}:/lab/tools:ro" -v "${out}:/lab/out" \
+  -v "${lib}:/lab/lib:ro" -v "${here}:/lab/tools:ro" -v "${repo}/packaging/pp-node/presets:/lab/presets:ro" \
+  -v "${out}:/lab/out" \
   pp-lab "${args[@]}" --out /lab/out "$@"

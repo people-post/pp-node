@@ -746,9 +746,8 @@ Object LabClient::Park(const Object& command) {
   // A device that can only be reached through the node keeps its link up while idle, and holds a reservation.
   peer_->Runtime().MarkWarm(node);
   tools::AsyncWait<mesh::CircuitTunnelBridgeResult> wait;
-  if (!circuit_->StartReserve(node, wait.Fn(), kParkHoldMs)) {
-    return Fail("park", "reserve: not started");
-  }
+  // A reserve refused at its start still answers through `wait` (posted to the io lane): its reason is reported below.
+  (void)circuit_->StartReserve(node, wait.Fn(), kParkHoldMs);
   if (!Until([&] { return wait.done.load(); }, timeout_ms + 2000) || !wait.result) {
     Object o = Fail("park", "reserve: " + tools::WhyNot(wait.result));
     if (!wait.result) {
@@ -792,9 +791,7 @@ Object LabClient::Bridge(const Object& command) {
         }
       },
       wait.Fn(), timeout_ms);
-  if (!out->id) {
-    return Fail("bridge", "not started");
-  }
+  // A bridge refused at its start (no id) still answers through `wait`: its reason is reported below.
   if (!Until([&] { return wait.done.load(); }, timeout_ms + 2000) || !wait.result) {
     Object o = Fail("bridge", tools::WhyNot(wait.result));
     if (!wait.result) {
@@ -1452,9 +1449,9 @@ std::variant<mesh::MediaRelayQuote, Object> LabClient::QuoteFrom(const std::stri
   }
   const int timeout_ms = Int(command, "timeout_ms", 8000);
   tools::AsyncWait<mesh::MediaRelayQuote> wait;
-  if (!media_->StartQuote(node, request, wait.Fn(), timeout_ms)) {
-    return Fail(event, "quote: not started");
-  }
+  // A quote refused at its start (no address or link for the hop, the service not started) still answers through
+  // `wait`, posted to the io lane: wait for that answer either way, since `wait` lives on this frame.
+  (void)media_->StartQuote(node, request, wait.Fn(), timeout_ms);
   if (!Until([&] { return wait.done.load(); }, timeout_ms + 2000)) {
     Object o = Fail(event, "quote: no answer");
     o.set("code", "timeout"); // this client's own wait, past the quote's
@@ -1542,16 +1539,15 @@ Object LabClient::MediaAttach(const Object& command) {
   seat_->stream.store(static_cast<uint32_t>(Int(command, "stream", 0)));
   tools::AsyncWait<mesh::MediaRelayAttachResult> wait;
   // The relay's auth stub takes the session id (MediaRelayAuthStubOk).
-  if (!media_->StartAttach(
-          node, quote_id, session, session,
-          [weak = std::weak_ptr<Media>(seat_)](mesh::MediaDataFrame frame) {
-            if (const auto seat = weak.lock()) {
-              seat->Heard(frame);
-            }
-          },
-          wait.Fn(), timeout_ms)) {
-    return Fail("media_attach", "attach: not started");
-  }
+  // As the quote: an attach refused at its start still answers through `wait`, which lives on this frame.
+  (void)media_->StartAttach(
+      node, quote_id, session, session,
+      [weak = std::weak_ptr<Media>(seat_)](mesh::MediaDataFrame frame) {
+        if (const auto seat = weak.lock()) {
+          seat->Heard(frame);
+        }
+      },
+      wait.Fn(), timeout_ms);
   if (!Until([&] { return wait.done.load(); }, timeout_ms + 2000) || !wait.result || !wait.result->ok) {
     Object o = Fail("media_attach", !wait.done.load() ? std::string("attach: no answer")
                                     : !wait.result    ? "attach: " + wait.result.error().message
