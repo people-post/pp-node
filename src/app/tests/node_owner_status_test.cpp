@@ -136,8 +136,9 @@ TEST(TokenUnitsTest, TheNativeTokensAmountCarriesItsUnitName) {
   EXPECT_EQ(AmountText(1500000, "pp_credit"), "1.5 PP tokens");
   EXPECT_EQ(AmountText(2000000, "pp_credit"), "2 PP tokens");
   EXPECT_EQ(AmountText(10000000, "pp_credit"), "10 PP tokens") << "ten is not one";
-  EXPECT_EQ(AmountText(1000000, pp::node::kNativeTokenId), "1 " + std::string(pp::node::kNativeTokenUnitName));
-  EXPECT_EQ(AmountText(2000000, pp::node::kNativeTokenId), "2 " + std::string(pp::node::kNativeTokenUnitNamePlural));
+  EXPECT_EQ(AmountText(1000000, pp::node::kNativeTokenId), std::string("1 ").append(pp::node::kNativeTokenUnitName));
+  EXPECT_EQ(AmountText(2000000, pp::node::kNativeTokenId),
+            std::string("2 ").append(pp::node::kNativeTokenUnitNamePlural));
 }
 
 // An id not known here as a token is not cut into units: its number stands as the record holds it, with the id after
