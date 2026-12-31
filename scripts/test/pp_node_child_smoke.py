@@ -9,7 +9,8 @@
 6. --pin and --status-token are refused with --child (usage).
 7. The same data with another PIN refuses with a `pin` line.
 8. A status port already taken refuses with a `status_port` line; a config file that is not JSON, with `config`; a
-   setting with a value it does not take, from the environment or the file, with `config`.
+   setting with a value it does not take, from the environment or the file, with `config`, the identity seed's
+   among them.
 9. A stop held by a standard error nobody reads ends at the bound (exit 3), and the next start on the same data runs.
 
 Usage: pp_node_child_smoke.py <pp-node-plus>
@@ -250,6 +251,16 @@ def main():
         if kind != "config":
             fail(f"a setting's value not taken, from the file: output {out}")
         print("a setting's value not taken, from the file: refused (config)")
+        # Even lengths, so the first is refused for a character that is not hex, not for its length.
+        for seed, what, says in (("zz" * 32, "not hex", "hex character"),
+                                 ("00" * 16, "16 bytes, short of 32", "PP_NODE_IDENTITY_SEED")):
+            env = node_env(os.path.join(root, "data-seed-" + str(len(seed))))
+            env["PP_NODE_IDENTITY_SEED"] = seed
+            kind, out = refused_kind([], env)
+            message = next((line.get("message", "") for line in out if line.get("error")), "")
+            if kind != "config" or says not in message:
+                fail(f"an identity seed {what}: output {out}")
+            print(f"an identity seed {what}: refused (config)")
 
         # 9. Its standard error full and never read: the stop after the input's end hangs, and the bound ends it. What
         # the node keeps reads whole at the next start on the same data (its files and stores survive the kill).
