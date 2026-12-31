@@ -2,6 +2,7 @@
 #include "node/store/StoreScrubber.h"
 
 #include "StoreGate.h"
+#include "StoreWarningGate.h"
 
 #include "common/LogText.h"
 #include "common/Logger.h"
@@ -14,6 +15,7 @@
 #include "amp/L3/ChannelSession.h"
 #include "amp/link/ProtocolPort.h"
 
+#include <chrono>
 #include <deque>
 #include <map>
 #include <mutex>
@@ -122,6 +124,8 @@ struct Shared {
 
   StoreEndpoint::Deps deps;
   StoreGate gate;
+  /** The store's own failures, met once per transfer a peer starts: a warning a minute at most. */
+  StoreWarningGate failures;
 };
 
 /**
@@ -217,10 +221,12 @@ private:
   }
 
   /**
-   * A refusal naming no chunk (or a failure): sent, then the channel closed. Logged with its peer (LogId): the store's
-   * own failure (500, or unavailable for its disk) as a warning, a refusal of what the peer sent at debug (a peer can
-   * cause as many as it likes). The line names the status, the code, an unavailable's reason (one of this endpoint's
-   * own words) and a failure's own error text; never a refusal's detail, which may echo what the peer sent.
+   * A refusal naming no chunk (or a failure): sent, then the channel closed. Logged with its peer (LogId): a refusal
+   * of what the peer sent at debug (a peer can cause as many as it likes); the store's own failure (500, or
+   * unavailable for its disk) as a warning, the first at once and then a minute apart at most (StoreWarningGate: how
+   * often a failure is met is the peers' choice), the rest at debug. The line names the status, the code, an
+   * unavailable's reason (one of this endpoint's own words) and a failure's own error text; never a refusal's detail,
+   * which may echo what the peer sent.
    */
   void End(const RelayAnswer& answer) {
     const std::string reason =
@@ -228,9 +234,16 @@ private:
     const bool failed = answer.status == 500;
     const std::string why = failed ? answer.body.getString("error").value_or("") : reason;
     const bool own = failed || (answer.code == kStoreUnavailableCode && reason == "disk");
-    (own ? Log().warning : Log().debug) << "store: a transfer with " << logging::LogId(io_.peer_id)
-                                        << " ended: " << answer.status << (answer.code.empty() ? "" : " " + answer.code)
-                                        << (why.empty() ? "" : " (" + why + ")");
+    StoreWarningGate::Verdict warn;
+    if (own) {
+      warn = shared_->failures.Take(
+          std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+              .count());
+    }
+    (warn.warn ? Log().warning : Log().debug)
+        << "store: a transfer with " << logging::LogId(io_.peer_id) << " ended: " << answer.status
+        << (answer.code.empty() ? "" : " " + answer.code) << (why.empty() ? "" : " (" + why + ")")
+        << (warn.held == 0 ? "" : "; " + std::to_string(warn.held) + " more since the last warning, at debug");
     Send(answer);
     {
       const std::lock_guard<std::mutex> lock(mu_);

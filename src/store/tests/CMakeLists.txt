@@ -10,7 +10,8 @@ add_executable(pp_node_store_test
   store_operator_command_test.cpp
   store_reach_hint_test.cpp
   store_settings_test.cpp
-  store_sweeper_test.cpp)
+  store_sweeper_test.cpp
+  store_warning_gate_test.cpp)
 target_link_libraries(pp_node_store_test PRIVATE
   pp_node_store
   pp_mesh_testing
