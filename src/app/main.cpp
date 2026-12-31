@@ -1179,10 +1179,15 @@ int main(int argc, char** argv) {
   std::signal(SIGTERM, OnSignal);
   if (child) {
     // The parent's pipe: its end (the parent closed it, or ended) stops the node as SIGTERM does.
-    pp::node::WatchParentPipe(0, [] {
-      g_parent_gone.store(true);
-      g_stop.store(true);
-    });
+    // A stop that hangs (a standard error nobody reads, a service that does not let go) would keep the data folder's
+    // lock from the parent's next start: past the bound the process ends.
+    pp::node::WatchParentPipe(
+        0,
+        [] {
+          g_parent_gone.store(true);
+          g_stop.store(true);
+        },
+        pp::node::kChildStopBound, [] { pp::node::EndOverdueStop(); });
   }
 
   // Which build this is, so a node's log names it. Local only:

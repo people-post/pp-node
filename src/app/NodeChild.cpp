@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cerrno>
+#include <cstdlib>
 #include <condition_variable>
 #include <mutex>
 #include <thread>
@@ -47,8 +48,9 @@ bool WaitedOnNonBlocking(const int fd, const PipeWay way) {
 
 } // namespace
 
-void WatchParentPipe(const int fd, std::function<void()> ended) {
-  std::thread([fd, ended = std::move(ended)]() {
+void WatchParentPipe(const int fd, std::function<void()> ended, const std::chrono::milliseconds bound,
+                     std::function<void()> overdue) {
+  std::thread([fd, ended = std::move(ended), bound, overdue = std::move(overdue)]() {
     std::array<char, 256> buffer{};
     for (;;) {
 #if defined(_WIN32)
@@ -64,6 +66,10 @@ void WatchParentPipe(const int fd, std::function<void()> ended) {
       }
     }
     ended();
+    if (overdue) {
+      std::this_thread::sleep_for(bound);
+      overdue();
+    }
   }).detach();
 }
 
@@ -236,6 +242,20 @@ std::string ChildRefusalLine(const NodeStartRefusal refusal, const std::string& 
   line.set("error", std::string(NodeStartRefusalName(refusal)));
   line.set("message", message);
   return DumpJson(line);
+}
+
+void EndOverdueStop() {
+  std::thread([] {
+    static constexpr char kLine[] =
+        "pp-node: its stop did not end within the bound after its standard input ended (--child): ending now\n";
+#if defined(_WIN32)
+    (void)::_write(2, kLine, static_cast<unsigned int>(sizeof(kLine) - 1));
+#else
+    (void)!::write(2, kLine, sizeof(kLine) - 1);
+#endif
+  }).detach();
+  std::this_thread::sleep_for(std::chrono::milliseconds(200)); // the line's chance; a write that waits is left behind
+  std::_Exit(kChildOverdueExitCode);
 }
 
 } // namespace pp::node

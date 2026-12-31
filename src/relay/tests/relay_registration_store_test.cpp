@@ -11,6 +11,8 @@
 #include <filesystem>
 #include <string>
 
+#include "../../testing/KilledWhileWriting.h"
+#include "../../testing/SqliteIntegrity.h"
 #include "node/Names.h"
 
 namespace pp::core {}
@@ -142,4 +144,49 @@ TEST_F(RegistrationStoreTest, AReceiptRevokeIsTheHighestHeldFor30Days) {
   now_ = kNow + 30 * kDay + 1;
   ASSERT_TRUE(store->Expire());
   EXPECT_TRUE(store->ReceiptRevokes()->empty());
+}
+
+TEST_F(RegistrationStoreTest, AProcessEndedMidPutLeavesEveryRegistrationWholeForTheNextStart) {
+#if defined(_WIN32)
+  GTEST_SKIP() << "POSIX: the child process is forked";
+#else
+  ASSERT_NE(Open(), nullptr);
+  const std::string card(2048, 'c');
+  const bool killed = pp::node::testing::KilledWhileWriting(
+      [&] {
+        auto opened = relay::RegistrationStore::Open(dir_.string(), [this] { return now_; });
+        if (!opened) {
+          return;
+        }
+        for (uint64_t i = 0;; ++i) {
+          relay::Registration r;
+          r.account_id = "account:" + std::to_string(i);
+          r.registration_id = "r" + std::to_string(i);
+          r.public_key = "key";
+          r.kem_public_key = "kem";
+          r.nickname = "n";
+          r.account_card = card;
+          r.registered_at_ms = kNow;
+          r.expires_at_ms = kNow + 90 * kDay;
+          (void)(*opened)->PutRegistration(r);
+        }
+      },
+      std::chrono::milliseconds(400));
+  ASSERT_TRUE(killed) << "the writer ended before the kill";
+  EXPECT_EQ(pp::node::testing::SqliteIntegrity(Path()), "ok");
+
+  auto store = Open();
+  ASSERT_NE(store, nullptr);
+  auto kept = store->ListRegistrations();
+  ASSERT_TRUE(kept);
+  ASSERT_FALSE(kept->empty()) << "nothing was written before the kill";
+  for (const auto& r : *kept) {
+    EXPECT_EQ(r.registration_id, "r" + r.account_id.substr(std::string("account:").size()));
+    EXPECT_EQ(r.account_card, card) << r.account_id << " is not whole";
+    EXPECT_EQ(r.expires_at_ms, kNow + 90 * kDay);
+  }
+  auto count = store->CountRegistrations();
+  ASSERT_TRUE(count);
+  EXPECT_EQ(*count, static_cast<int64_t>(kept->size()));
+#endif
 }

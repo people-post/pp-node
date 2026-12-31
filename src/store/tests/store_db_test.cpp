@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include "../../testing/KilledWhileWriting.h"
+#include "../../testing/SqliteIntegrity.h"
 #include "node/Names.h"
 
 namespace pp::core {}
@@ -583,3 +585,57 @@ TEST_F(StoreDbTest, KeptAcrossARestartAndANewerSchemaRefused) {
 }
 
 } // namespace
+
+TEST_F(StoreDbTest, AProcessEndedMidHoldLeavesEveryHoldWholeForTheNextStart) {
+#if defined(_WIN32)
+  GTEST_SKIP() << "POSIX: the child process is forked";
+#else
+  constexpr uint64_t kLength = 1000; // one chunk
+  Open();
+  db_.reset();
+  const bool killed = pp::node::testing::KilledWhileWriting(
+      [&] {
+        StoreDb::Options options;
+        options.clock = [this] { return now_; };
+        options.disk_free = [this]() -> std::optional<uint64_t> { return disk_free_; };
+        auto opened = StoreDb::Open(dir_.string(), std::move(options));
+        if (!opened) {
+          return;
+        }
+        for (uint64_t i = 0;; ++i) {
+          const std::string text = "blob " + std::to_string(i);
+          const BlobId id = BlobId::Of(std::vector<uint8_t>(text.begin(), text.end()));
+          (void)(*opened)->Hold(Ask("account:a", id, kLength));
+          (void)(*opened)->ChunkLanded(id, 0);
+        }
+      },
+      std::chrono::milliseconds(400));
+  ASSERT_TRUE(killed) << "the writer ended before the kill";
+  EXPECT_EQ(pp::node::testing::SqliteIntegrity((dir_ / StoreDb::kFileName).string()), "ok");
+
+  auto& db = Open();
+  auto totals = db.Totals();
+  ASSERT_TRUE(totals);
+  ASSERT_GT(totals->holds, 0u) << "nothing was written before the kill";
+  EXPECT_EQ(totals->blobs, totals->holds) << "a hold without its blob, or a blob without its hold";
+  EXPECT_LE(totals->pending, 1u) << "at most the hold the kill came between was not landed";
+  EXPECT_EQ(totals->bytes, totals->blobs * kLength);
+  auto use = db.UseOf("account:a");
+  ASSERT_TRUE(use);
+  EXPECT_EQ(use->holds, totals->holds) << "the account's count and the node's differ";
+  auto page = db.List("account:a", std::nullopt, 1'000'000);
+  ASSERT_TRUE(page);
+  ASSERT_EQ(page->rows.size(), totals->holds);
+  for (const auto& row : page->rows) {
+    EXPECT_EQ(row.byte_length, kLength);
+    auto blob = db.Blob(row.blob_id);
+    ASSERT_TRUE(blob && *blob);
+    EXPECT_EQ((*blob)->chunk_count, 1u);
+    EXPECT_EQ((*blob)->state, row.state);
+  }
+  const std::string text = "after";
+  EXPECT_EQ(Refusal(Ask("account:a", BlobId::Of(std::vector<uint8_t>(text.begin(), text.end())), kLength)),
+            HoldRefusal::kNone)
+      << "the next start holds on";
+#endif
+}

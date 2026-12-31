@@ -22,6 +22,10 @@ same on Linux, macOS and Windows.
   children (close-on-exec on Linux and macOS, not inheritable on Windows), or the node never sees it.
 - What the parent writes is read and thrown away: nothing written is acted on.
 - A non-blocking end is fine: having nothing to read for now is not its end.
+- The stop is bounded: if the node has not ended 20 seconds after its input's end, counted from that end whether or not
+  its start is done, it ends then, with exit code 3 and the line `pp-node: its stop did not end within the bound …` on
+  standard error when that can still be written. Its data folder is then free for the next start. Nothing the node keeps
+  is lost: its files are written whole or not at all, and its stores survive a kill.
 - An input already at its end (`/dev/null`, or a service that starts the node with `--child` and no pipe) stops the node
   as soon as its start is done. Its log on standard error says why: `pp-node stopping: its standard input ended`. That is
   not a crash.
@@ -71,5 +75,9 @@ output that is full for a moment is not closed: the line goes out once there is 
 ## Standard error: the parent drains it
 
 The log is written to standard error as it happens, from the thread that logs, and that write waits while there is no
-room. A parent that pipes standard error and does not read it stalls the node's threads once the pipe fills; then even
-its input's end no longer stops it. The parent reads standard error, or sends it to a file or the null device.
+room. A parent that pipes standard error and does not read it stalls the node's threads once the pipe fills; then its
+input's end stops it only at the bound (exit code 3). The parent reads standard error, or sends it to a file or the
+null device.
+
+The parent keeps its read ends of the node's output and standard error out of its other children, as it does the
+input's write end: a child that holds a read end and never reads keeps the pipe open, and the node's writes wait.

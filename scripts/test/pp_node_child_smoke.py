@@ -10,10 +10,12 @@
 7. The same data with another PIN refuses with a `pin` line.
 8. A status port already taken refuses with a `status_port` line; a config file that is not JSON, with `config`; a
    setting with a value it does not take, from the environment or the file, with `config`.
+9. A stop held by a standard error nobody reads ends at the bound (exit 3), and the next start on the same data runs.
 
 Usage: pp_node_child_smoke.py <pp-node-plus>
 """
 
+import fcntl
 import json
 import os
 import secrets
@@ -248,6 +250,60 @@ def main():
         if kind != "config":
             fail(f"a setting's value not taken, from the file: output {out}")
         print("a setting's value not taken, from the file: refused (config)")
+
+        # 9. Its standard error full and never read: the stop after the input's end hangs, and the bound ends it. What
+        # the node keeps reads whole at the next start on the same data (its files and stores survive the kill).
+        held_dir = os.path.join(root, "data-held")
+        first_held = Child(binary, held_dir)
+        try:
+            if first_held.wait_line("claim_code", START_S) is None:
+                fail("no claim code line before the held stop", first_held)
+        finally:
+            first_held.proc.stdin.close()
+            first_held.proc.wait(timeout=STOP_S)
+        read_end, write_end = os.pipe()
+        flags = fcntl.fcntl(write_end, fcntl.F_GETFL)
+        fcntl.fcntl(write_end, fcntl.F_SETFL, flags | os.O_NONBLOCK)
+        try:
+            while True:
+                os.write(write_end, b"x" * 4096)
+        except BlockingIOError:
+            pass
+        fcntl.fcntl(write_end, fcntl.F_SETFL, flags)
+        env = node_env(held_dir)
+        env["PP_NODE_IDENTITY_SEED"] = first_held.env["PP_NODE_IDENTITY_SEED"]
+        held = subprocess.Popen([binary, "--child"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                stderr=write_end, env=env)
+        os.close(write_end)
+        try:
+            time.sleep(3)
+            if held.poll() is not None:
+                fail(f"the held child ended before its input did (exit {held.returncode})")
+            began = time.monotonic()
+            held.stdin.close()
+            try:
+                code = held.wait(timeout=60)
+            except subprocess.TimeoutExpired:
+                fail("a held stop was not ended by the bound within 60 s")
+            took = time.monotonic() - began
+            if code != 3 or took < 15:
+                fail(f"held stop: exit {code} after {took:.1f} s (want 3, at the bound)")
+        finally:
+            if held.poll() is None:
+                held.kill()
+            os.close(read_end)
+        print(f"a held stop: ended at the bound (exit 3, {took:.0f} s)")
+        again = Child(binary, held_dir, env=env)
+        try:
+            if again.wait_line("claim_code", START_S) is None:
+                fail(f"the next start on the same data did not run (exit {again.proc.poll()})", again)
+            again.proc.stdin.close()
+            code = again.proc.wait(timeout=STOP_S)
+            if code != 0:
+                fail(f"the next start's stop: exit {code}", again)
+        finally:
+            again.end()
+        print("the next start on the same data: ran, and stopped cleanly")
 
         # 5. SIGTERM while its parent's pipe is still open: the read that waits on the pipe does not hold the exit.
         termed = Child(binary, os.path.join(root, "data-term"))

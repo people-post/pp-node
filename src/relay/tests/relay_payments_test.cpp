@@ -6,6 +6,7 @@
 
 #include "FakePaymentLedger.h"
 
+#include "node/relay/PaymentStore.h"
 #include "node/relay/RelayOffers.h"
 #include "node/relay/RelayRegistrations.h"
 #include "node/relay/RelayService.h"
@@ -31,6 +32,8 @@
 #include <optional>
 #include <string>
 
+#include "../../testing/KilledWhileWriting.h"
+#include "../../testing/SqliteIntegrity.h"
 #include "node/Names.h"
 
 namespace pp::core {}
@@ -575,4 +578,57 @@ TEST_F(RelayPaymentsTest, TheOwnersMembersPageCarriesEachMembersPayment) {
     }
   }
   EXPECT_TRUE(saw_friend);
+}
+
+TEST(PaymentStoreTest, AProcessEndedMidQuoteLeavesEachQuoteWithItsCursorForTheNextStart) {
+#if defined(_WIN32)
+  GTEST_SKIP() << "POSIX: the child process is forked";
+#else
+  const std::filesystem::path dir =
+      std::filesystem::temp_directory_path() /
+      ("pp-payment-store-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  ASSERT_TRUE(relay::PaymentStore::Open(dir.string()));
+  const bool killed = pp::node::testing::KilledWhileWriting(
+      [&] {
+        auto opened = relay::PaymentStore::Open(dir.string());
+        if (!opened) {
+          return;
+        }
+        for (uint64_t i = 1;; ++i) {
+          relay::PaymentQuote quote;
+          quote.reference = "pp-pay/1:" + std::to_string(i);
+          quote.account_id = "account:a";
+          quote.network = "devnet";
+          quote.pay_to = i; // a new target each time: the quote and its cursor are written together
+          quote.amount = 100;
+          quote.periods = 1;
+          quote.created_ms = 1'000;
+          quote.expires_at_ms = 2'000;
+          (void)(*opened)->PutQuote(quote, relay::PaymentCursor{.next_height = i, .last_hash = std::string(32, 'h')});
+        }
+      },
+      std::chrono::milliseconds(400));
+  ASSERT_TRUE(killed) << "the writer ended before the kill";
+  EXPECT_EQ(pp::node::testing::SqliteIntegrity((dir / relay::PaymentStore::kFileName).string()), "ok");
+
+  auto store = relay::PaymentStore::Open(dir.string());
+  ASSERT_TRUE(store) << store.error().message;
+  auto quotes = (*store)->AllQuotes();
+  ASSERT_TRUE(quotes);
+  ASSERT_FALSE(quotes->empty()) << "nothing was written before the kill";
+  for (const auto& quote : *quotes) {
+    EXPECT_EQ(quote.reference, "pp-pay/1:" + std::to_string(quote.pay_to));
+    auto cursor = (*store)->Cursor({.network = "devnet", .pay_to = quote.pay_to});
+    ASSERT_TRUE(cursor);
+    ASSERT_TRUE(cursor->has_value()) << quote.reference << " was kept without its cursor";
+    EXPECT_EQ((*cursor)->next_height, quote.pay_to);
+    EXPECT_EQ((*cursor)->last_hash, std::string(32, 'h'));
+  }
+  auto cursors = (*store)->Cursors();
+  ASSERT_TRUE(cursors);
+  EXPECT_EQ(cursors->size(), quotes->size()) << "a cursor without its quote";
+  store->reset();
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
+#endif
 }

@@ -7,6 +7,8 @@
 #include <filesystem>
 #include <string>
 
+#include "../../testing/KilledWhileWriting.h"
+#include "../../testing/SqliteIntegrity.h"
 #include "node/Names.h"
 
 namespace pp::core {}
@@ -341,4 +343,41 @@ TEST_F(MailboxStoreTest, TheNodesBudgetCountsEveryMailbox) {
   EXPECT_EQ(totals->records, 2);
   EXPECT_EQ(totals->bytes, 10);
   EXPECT_EQ(totals->mailboxes, 2);
+}
+
+TEST_F(MailboxStoreTest, AProcessEndedMidPutLeavesEveryRecordWholeForTheNextStart) {
+#if defined(_WIN32)
+  GTEST_SKIP() << "POSIX: the child process is forked";
+#else
+  const mailbox::MailboxLimits roomy{.max_records = 1'000'000, .max_bytes = int64_t{1} << 30};
+  Open(roomy);
+  store_.reset();
+  const bool killed = pp::node::testing::KilledWhileWriting(
+      [&] {
+        auto opened = MailboxStore::Open(dir_.string(), roomy, [this] { return now_; });
+        if (!opened) {
+          return;
+        }
+        for (uint64_t i = 1;; ++i) {
+          (void)(*opened)->Put("account:bob", Record("account:alice", "s1", i, 4096));
+        }
+      },
+      std::chrono::milliseconds(400));
+  ASSERT_TRUE(killed) << "the writer ended before the kill";
+
+  EXPECT_EQ(pp::node::testing::SqliteIntegrity((dir_ / MailboxStore::kFileName).string()), "ok");
+
+  auto& store = Open(roomy);
+  auto page = store.Poll("account:bob", 0, 1'000'000, size_t{1} << 30);
+  ASSERT_TRUE(static_cast<bool>(page)) << page.error().message;
+  ASSERT_FALSE(page->records.empty()) << "nothing was written before the kill";
+  for (size_t i = 0; i < page->records.size(); ++i) {
+    const MailRecord& r = page->records[i];
+    EXPECT_EQ(r.seq, i + 1) << "a record lost or out of order";
+    EXPECT_EQ(r.index_key, i + 1);
+    EXPECT_EQ(r.body, std::vector<uint8_t>(4096, 0x5a)) << "record " << r.seq << " is not whole";
+  }
+  EXPECT_TRUE(store.Put("account:bob", Record("account:alice", "s1", page->records.size() + 1)))
+      << "the next start writes on";
+#endif
 }
