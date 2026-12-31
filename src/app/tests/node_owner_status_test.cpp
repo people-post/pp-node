@@ -87,10 +87,10 @@ TEST(NodeOwnerStatusTest, PaymentSaysWhetherItCanTakeIt) {
   status.payment->offer_network = "pp-devnet";
   status.payment->networks = {{"pp-devnet", true, ""}};
   std::string pay = Find(pp::node::OwnerStatusLines(status, 0), "Payment");
-  EXPECT_EQ(pay, "Your friends pay 2.5 PP token a month, on pp-devnet. The node can count their payments.");
+  EXPECT_EQ(pay, "Your friends pay 2.5 PP tokens a month, on pp-devnet. The node can count their payments.");
   status.payment->price_minor = 250;
   EXPECT_EQ(
-      Find(pp::node::OwnerStatusLines(status, 0), "Payment").rfind("Your friends pay 0.00025 PP token a month", 0), 0u)
+      Find(pp::node::OwnerStatusLines(status, 0), "Payment").rfind("Your friends pay 0.00025 PP tokens a month", 0), 0u)
       << "in the token's units, not in base units";
 
   status.payment->networks = {{"pp-devnet", false, "ledger_unreachable"}};
@@ -123,13 +123,23 @@ TEST(TokenUnitsTest, AnAmountReadsInItsTokensUnits) {
   EXPECT_EQ(AmountInUnits(18446744073709551615u, 18), "18.446744073709551615");
 }
 
-// Beside an amount stands the unit's working name, held once; never the id, and never "base unit".
+// Beside an amount stands the unit's working name, held once: the singular for exactly one unit, the plural for every
+// other amount, 0 and fractions included. Never the id, and never "base unit".
 TEST(TokenUnitsTest, TheNativeTokensAmountCarriesItsUnitName) {
-  EXPECT_EQ(pp::node::AmountText(1500000, "pp_credit"), "1.5 PP token");
-  EXPECT_EQ(pp::node::AmountText(1000000, pp::node::kNativeTokenId),
-            "1 " + std::string(pp::node::kNativeTokenUnitName));
-  EXPECT_EQ(pp::node::AmountText(1500000, "other_token"), "1.5 (other_token)") << "no unit name: the id, as an id";
-  EXPECT_EQ(pp::node::AmountText(1500000, ""), "1.5");
+  using pp::node::AmountText;
+  EXPECT_EQ(AmountText(0, "pp_credit"), "0 PP tokens");
+  EXPECT_EQ(AmountText(1, "pp_credit"), "0.000001 PP tokens");
+  EXPECT_EQ(AmountText(500, "pp_credit"), "0.0005 PP tokens");
+  EXPECT_EQ(AmountText(999999, "pp_credit"), "0.999999 PP tokens");
+  EXPECT_EQ(AmountText(1000000, "pp_credit"), "1 PP token") << "exactly one: the singular";
+  EXPECT_EQ(AmountText(1000001, "pp_credit"), "1.000001 PP tokens");
+  EXPECT_EQ(AmountText(1500000, "pp_credit"), "1.5 PP tokens");
+  EXPECT_EQ(AmountText(2000000, "pp_credit"), "2 PP tokens");
+  EXPECT_EQ(AmountText(10000000, "pp_credit"), "10 PP tokens") << "ten is not one";
+  EXPECT_EQ(AmountText(1000000, pp::node::kNativeTokenId), "1 " + std::string(pp::node::kNativeTokenUnitName));
+  EXPECT_EQ(AmountText(2000000, pp::node::kNativeTokenId), "2 " + std::string(pp::node::kNativeTokenUnitNamePlural));
+  EXPECT_EQ(AmountText(1500000, "other_token"), "1.5 (other_token)") << "no unit name: the id, as an id";
+  EXPECT_EQ(AmountText(1500000, ""), "1.5");
 }
 
 // `/status` carries the same, as keys.

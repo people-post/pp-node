@@ -15,8 +15,13 @@ namespace pp::node {
 /** The id of the native token's smallest unit: the currency of every priced relay offer. */
 inline constexpr std::string_view kNativeTokenId = "pp_credit";
 
-/** The working name of the native token's unit, none official yet (NS021): 1 PP token is 1,000,000 base units. */
+/**
+ * The working name of the native token's unit, none official yet (NS021): 1 PP token is 1,000,000 base units. Both
+ * forms are held here, so an official name replaces them together: the singular for exactly one unit, the plural for
+ * every other amount, 0 and fractions included.
+ */
 inline constexpr std::string_view kNativeTokenUnitName = "PP token";
+inline constexpr std::string_view kNativeTokenUnitNamePlural = "PP tokens";
 
 /** A token's decimals: 6 for every token today, by convention (NS021). A token's decimals never change. */
 inline constexpr int TokenDecimals(std::string_view token) {
@@ -50,15 +55,25 @@ inline std::string AmountInUnits(const uint64_t base_units, int decimals) {
   return out;
 }
 
+/** Whether `base_units` is exactly one unit of a token with `decimals` (0–18): the only amount a singular names. */
+inline bool IsExactlyOneUnit(const uint64_t base_units, const int decimals) {
+  uint64_t one = 1;
+  for (int i = 0; i < decimals && i < 18; ++i) {
+    one *= 10;
+  }
+  return base_units == one;
+}
+
 /**
- * An amount of `token` as a person reads it beside its unit: "1.5 PP token" for the native token. Another token has
- * no unit name here, so its id stands after the number, as an id.
+ * An amount of `token` as a person reads it beside its unit: "1 PP token", "1.5 PP tokens", "0 PP tokens" for the
+ * native token. Another token has no unit name here, so its id stands after the number, as an id.
  */
 inline std::string AmountText(const uint64_t base_units, const std::string_view token) {
-  std::string out = AmountInUnits(base_units, TokenDecimals(token));
+  const int decimals = TokenDecimals(token);
+  std::string out = AmountInUnits(base_units, decimals);
   if (token == kNativeTokenId) {
     out += " ";
-    out += kNativeTokenUnitName;
+    out += IsExactlyOneUnit(base_units, decimals) ? kNativeTokenUnitName : kNativeTokenUnitNamePlural;
   } else if (!token.empty()) {
     out += " (";
     out += token;
