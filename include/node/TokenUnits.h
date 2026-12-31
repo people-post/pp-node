@@ -65,20 +65,23 @@ inline bool IsExactlyOneUnit(const uint64_t base_units, const int decimals) {
 }
 
 /**
- * An amount of `token` as a person reads it beside its unit: "1 PP token", "1.5 PP tokens", "0 PP tokens" for the
- * native token. Another token has no unit name here, so its id stands after the number, as an id.
+ * An amount of `token` as a person reads it. The native token's is cut into units beside the unit's name: "1 PP token",
+ * "1.5 PP tokens", "0 PP tokens". Any other id is not known here as a token, so its number stands as the record holds
+ * it, in the smallest unit, with the id after it ("1500000 other_token"); with no id, the number alone.
  */
 inline std::string AmountText(const uint64_t base_units, const std::string_view token) {
+  if (token != kNativeTokenId) {
+    std::string out = std::to_string(base_units);
+    if (!token.empty()) {
+      out += " ";
+      out += token;
+    }
+    return out;
+  }
   const int decimals = TokenDecimals(token);
   std::string out = AmountInUnits(base_units, decimals);
-  if (token == kNativeTokenId) {
-    out += " ";
-    out += IsExactlyOneUnit(base_units, decimals) ? kNativeTokenUnitName : kNativeTokenUnitNamePlural;
-  } else if (!token.empty()) {
-    out += " (";
-    out += token;
-    out += ")";
-  }
+  out += " ";
+  out += IsExactlyOneUnit(base_units, decimals) ? kNativeTokenUnitName : kNativeTokenUnitNamePlural;
   return out;
 }
 

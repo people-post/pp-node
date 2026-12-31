@@ -138,8 +138,19 @@ TEST(TokenUnitsTest, TheNativeTokensAmountCarriesItsUnitName) {
   EXPECT_EQ(AmountText(10000000, "pp_credit"), "10 PP tokens") << "ten is not one";
   EXPECT_EQ(AmountText(1000000, pp::node::kNativeTokenId), "1 " + std::string(pp::node::kNativeTokenUnitName));
   EXPECT_EQ(AmountText(2000000, pp::node::kNativeTokenId), "2 " + std::string(pp::node::kNativeTokenUnitNamePlural));
-  EXPECT_EQ(AmountText(1500000, "other_token"), "1.5 (other_token)") << "no unit name: the id, as an id";
-  EXPECT_EQ(AmountText(1500000, ""), "1.5");
+}
+
+// An id not known here as a token is not cut into units: its number stands as the record holds it, with the id after
+// it; with no id, the number alone.
+TEST(TokenUnitsTest, AnotherIdsAmountStandsAsTheRecordHoldsIt) {
+  using pp::node::AmountText;
+  EXPECT_EQ(AmountText(1500000, "other_token"), "1500000 other_token");
+  EXPECT_EQ(AmountText(1, "other_token"), "1 other_token");
+  EXPECT_EQ(AmountText(0, "other_token"), "0 other_token");
+  EXPECT_EQ(AmountText(18446744073709551615u, "other_token"), "18446744073709551615 other_token");
+  EXPECT_EQ(AmountText(1500000, ""), "1500000");
+  EXPECT_EQ(AmountText(1000000, ""), "1000000") << "no id: not one unit of anything";
+  EXPECT_EQ(AmountText(1500000, "PP_CREDIT"), "1500000 PP_CREDIT") << "the id is matched exactly";
 }
 
 // `/status` carries the same, as keys.
