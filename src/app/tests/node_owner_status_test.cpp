@@ -1,4 +1,5 @@
 #include "app/NodeOwnerStatus.h"
+#include "node/TokenUnits.h"
 
 #include "common/ValueJson.h"
 #include "core/net/RelayOwner.h"
@@ -81,12 +82,16 @@ TEST(NodeOwnerStatusTest, PaymentSaysWhetherItCanTakeIt) {
   EXPECT_EQ(Find(pp::node::OwnerStatusLines(status, 0), "Payment"), "Free for your friends: no price is set.");
   EXPECT_TRUE(pp::node::PaymentAnswerFor(*status.payment).can_take);
 
-  status.payment->price_minor = 250;
+  status.payment->price_minor = 2500000;
   status.payment->currency = "pp_credit";
   status.payment->offer_network = "pp-devnet";
   status.payment->networks = {{"pp-devnet", true, ""}};
   std::string pay = Find(pp::node::OwnerStatusLines(status, 0), "Payment");
-  EXPECT_EQ(pay, "Your friends pay 2.50 pp_credit a month, on pp-devnet. The node can count their payments.");
+  EXPECT_EQ(pay, "Your friends pay 2.5 PP tokens a month, on pp-devnet. The node can count their payments.");
+  status.payment->price_minor = 250;
+  EXPECT_EQ(
+      Find(pp::node::OwnerStatusLines(status, 0), "Payment").rfind("Your friends pay 0.00025 PP tokens a month", 0), 0u)
+      << "in the token's units, not in base units";
 
   status.payment->networks = {{"pp-devnet", false, "ledger_unreachable"}};
   pay = Find(pp::node::OwnerStatusLines(status, 0), "Payment");
@@ -95,6 +100,58 @@ TEST(NodeOwnerStatusTest, PaymentSaysWhetherItCanTakeIt) {
   status.payment->networks = {};
   EXPECT_EQ(pp::node::PaymentAnswerFor(*status.payment).why_not, "no_network")
       << "an offer on a network the relay doesn't know";
+}
+
+// An amount reads in its token's units, exactly (pp-specs node-services NS021): six decimals, trailing zeros dropped,
+// no point when whole, over the whole 64-bit range.
+TEST(TokenUnitsTest, AnAmountReadsInItsTokensUnits) {
+  using pp::node::AmountInUnits;
+  EXPECT_EQ(pp::node::TokenDecimals("pp_credit"), 6);
+  EXPECT_EQ(AmountInUnits(0, 6), "0");
+  EXPECT_EQ(AmountInUnits(1, 6), "0.000001");
+  EXPECT_EQ(AmountInUnits(500, 6), "0.0005");
+  EXPECT_EQ(AmountInUnits(999999, 6), "0.999999");
+  EXPECT_EQ(AmountInUnits(1000000, 6), "1");
+  EXPECT_EQ(AmountInUnits(1500000, 6), "1.5");
+  EXPECT_EQ(AmountInUnits(10000000, 6), "10");
+  EXPECT_EQ(AmountInUnits(10000001, 6), "10.000001");
+  EXPECT_EQ(AmountInUnits(1537228672809129301, 6), "1537228672809.129301") << "the highest price an offer may ask";
+  EXPECT_EQ(AmountInUnits(9223372036854775807, 6), "9223372036854.775807");
+  EXPECT_EQ(AmountInUnits(18446744073709551615u, 6), "18446744073709.551615");
+  EXPECT_EQ(AmountInUnits(1500000, 0), "1500000");
+  EXPECT_EQ(AmountInUnits(1, 18), "0.000000000000000001");
+  EXPECT_EQ(AmountInUnits(18446744073709551615u, 18), "18.446744073709551615");
+}
+
+// Beside an amount stands the unit's working name, held once: the singular for exactly one unit, the plural for every
+// other amount, 0 and fractions included. Never the id, and never "base unit".
+TEST(TokenUnitsTest, TheNativeTokensAmountCarriesItsUnitName) {
+  using pp::node::AmountText;
+  EXPECT_EQ(AmountText(0, "pp_credit"), "0 PP tokens");
+  EXPECT_EQ(AmountText(1, "pp_credit"), "0.000001 PP tokens");
+  EXPECT_EQ(AmountText(500, "pp_credit"), "0.0005 PP tokens");
+  EXPECT_EQ(AmountText(999999, "pp_credit"), "0.999999 PP tokens");
+  EXPECT_EQ(AmountText(1000000, "pp_credit"), "1 PP token") << "exactly one: the singular";
+  EXPECT_EQ(AmountText(1000001, "pp_credit"), "1.000001 PP tokens");
+  EXPECT_EQ(AmountText(1500000, "pp_credit"), "1.5 PP tokens");
+  EXPECT_EQ(AmountText(2000000, "pp_credit"), "2 PP tokens");
+  EXPECT_EQ(AmountText(10000000, "pp_credit"), "10 PP tokens") << "ten is not one";
+  EXPECT_EQ(AmountText(1000000, pp::node::kNativeTokenId), std::string("1 ").append(pp::node::kNativeTokenUnitName));
+  EXPECT_EQ(AmountText(2000000, pp::node::kNativeTokenId),
+            std::string("2 ").append(pp::node::kNativeTokenUnitNamePlural));
+}
+
+// An id not known here as a token is not cut into units: its number stands as the record holds it, with the id after
+// it; with no id, the number alone.
+TEST(TokenUnitsTest, AnotherIdsAmountStandsAsTheRecordHoldsIt) {
+  using pp::node::AmountText;
+  EXPECT_EQ(AmountText(1500000, "other_token"), "1500000 other_token");
+  EXPECT_EQ(AmountText(1, "other_token"), "1 other_token");
+  EXPECT_EQ(AmountText(0, "other_token"), "0 other_token");
+  EXPECT_EQ(AmountText(18446744073709551615u, "other_token"), "18446744073709551615 other_token");
+  EXPECT_EQ(AmountText(1500000, ""), "1500000");
+  EXPECT_EQ(AmountText(1000000, ""), "1000000") << "no id: not one unit of anything";
+  EXPECT_EQ(AmountText(1500000, "PP_CREDIT"), "1500000 PP_CREDIT") << "the id is matched exactly";
 }
 
 // `/status` carries the same, as keys.
