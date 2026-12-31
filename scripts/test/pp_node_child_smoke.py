@@ -251,11 +251,14 @@ def main():
         if kind != "config":
             fail(f"a setting's value not taken, from the file: output {out}")
         print("a setting's value not taken, from the file: refused (config)")
-        for seed, what in (("not-hex", "not hex"), ("00" * 16, "16 bytes, short of 32")):
+        # Even lengths, so the first is refused for a character that is not hex, not for its length.
+        for seed, what, says in (("zz" * 32, "not hex", "hex character"),
+                                 ("00" * 16, "16 bytes, short of 32", "PP_NODE_IDENTITY_SEED")):
             env = node_env(os.path.join(root, "data-seed-" + str(len(seed))))
             env["PP_NODE_IDENTITY_SEED"] = seed
             kind, out = refused_kind([], env)
-            if kind != "config":
+            message = next((line.get("message", "") for line in out if line.get("error")), "")
+            if kind != "config" or says not in message:
                 fail(f"an identity seed {what}: output {out}")
             print(f"an identity seed {what}: refused (config)")
 
