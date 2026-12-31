@@ -395,6 +395,19 @@ TEST_F(RelayPaymentsTest, OnAPricedRelayRegisteringNeedsPaidTimeAndEndsByIt) {
   EXPECT_EQ(Register(stranger_, Invite(stranger_)).code, "payment_required") << "paid time is over";
 }
 
+// Paying lets nobody in: who may register is the owner, an invitee or an account a receipt admits, priced or not. An
+// account that paid in full, on a network the relay reads, is still refused without its invite.
+TEST_F(RelayPaymentsTest, PaidTimeAloneLetsNobodyIn) {
+  Price(kPrice, now_);
+  const auto quote = core::RelayPayQuoteFromJson(Ask(stranger_, 1, Invite(stranger_)).body).value();
+  PayInFull(quote);
+  ASSERT_GT(store_->PaidUntil(stranger_.id).value(), now_) << "paid in full";
+  const auto refused = Register(stranger_);
+  EXPECT_EQ(refused.code, "invite_required") << "paid, without its invite";
+  EXPECT_EQ(Ask(stranger_, 1).code, "invite_required") << "not registered: no quote without the invite either";
+  EXPECT_EQ(Register(stranger_, Invite(stranger_)).status, 200) << "with it";
+}
+
 TEST_F(RelayPaymentsTest, TheOwnerPaysNothing) {
   Price(kPrice, now_);
   EXPECT_EQ(Register(owner_).status, 200);
