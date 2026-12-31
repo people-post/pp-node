@@ -260,10 +260,12 @@ Roe<NodeBootstrapResult> OpenPpNodeProfile(const NodeBootstrapOptions& options) 
   if (const char* seed_hex = std::getenv("PP_NODE_IDENTITY_SEED"); seed_hex != nullptr && seed_hex[0] != '\0') {
     auto seed_bytes = HexToBytes(seed_hex);
     if (!seed_bytes) {
-      return Error("PP_NODE_IDENTITY_SEED is not valid hex: " + seed_bytes.error().message);
+      return MarkStartRefusal(NodeStartRefusal::kConfig,
+                              Error("PP_NODE_IDENTITY_SEED is not valid hex: " + seed_bytes.error().message));
     }
+    // Its only refusal is a seed too short: the setting's value.
     if (auto set_seed = identity->SetIdentitySeed(std::move(*seed_bytes)); !set_seed) {
-      return set_seed.error();
+      return MarkStartRefusal(NodeStartRefusal::kConfig, Error("PP_NODE_IDENTITY_SEED: " + set_seed.error().message));
     }
   }
 
