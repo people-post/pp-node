@@ -2,7 +2,10 @@
 #include "node/store/StoreScrubber.h"
 
 #include "StoreGate.h"
+#include "StoreWarningGate.h"
 
+#include "common/LogText.h"
+#include "common/Logger.h"
 #include "common/ValueJson.h"
 #include "core/net/RelaySignBytes.h"
 #include "core/net/RelayStore.h"
@@ -12,6 +15,7 @@
 #include "amp/L3/ChannelSession.h"
 #include "amp/link/ProtocolPort.h"
 
+#include <chrono>
 #include <deque>
 #include <map>
 #include <mutex>
@@ -24,6 +28,10 @@ using namespace ::pp::core;
 namespace {
 
 using relay::RelayAnswer;
+
+auto Log() {
+  return logging::getLogger("pp-node");
+}
 
 /** Messages a channel may have waiting: the window's 4 chunks (a put's head and bytes each) and a little slack. */
 constexpr size_t kMaxWaiting = 2 * kStoreMaxInFlight + 2;
@@ -116,6 +124,8 @@ struct Shared {
 
   StoreEndpoint::Deps deps;
   StoreGate gate;
+  /** The store's own failures, met once per transfer a peer starts: a warning a minute at most. */
+  StoreWarningGate failures;
 };
 
 /**
@@ -210,8 +220,30 @@ private:
     io_.send(JsonMessage(StoreAnswerFrame(answer.status, answer.code, answer.body)));
   }
 
-  /** A refusal naming no chunk (or a failure): sent, then the channel closed. */
+  /**
+   * A refusal naming no chunk (or a failure): sent, then the channel closed. Logged with its peer (LogId): a refusal
+   * of what the peer sent at debug (a peer can cause as many as it likes); the store's own failure (500, or
+   * unavailable for its disk) as a warning, the first at once and then a minute apart at most (StoreWarningGate: how
+   * often a failure is met is the peers' choice), the rest at debug. The line names the status, the code, an
+   * unavailable's reason (one of this endpoint's own words) and a failure's own error text; never a refusal's detail,
+   * which may echo what the peer sent.
+   */
   void End(const RelayAnswer& answer) {
+    const std::string reason =
+        answer.code == kStoreUnavailableCode ? answer.body.getString("reason").value_or("") : std::string();
+    const bool failed = answer.status == 500;
+    const std::string why = failed ? answer.body.getString("error").value_or("") : reason;
+    const bool own = failed || (answer.code == kStoreUnavailableCode && reason == "disk");
+    StoreWarningGate::Verdict warn;
+    if (own) {
+      warn = shared_->failures.Take(
+          std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+              .count());
+    }
+    (warn.warn ? Log().warning : Log().debug)
+        << "store: a transfer with " << logging::LogId(io_.peer_id) << " ended: " << answer.status
+        << (answer.code.empty() ? "" : " " + answer.code) << (why.empty() ? "" : " (" + why + ")")
+        << (warn.held == 0 ? "" : "; " + std::to_string(warn.held) + " more since the last warning, at debug");
     Send(answer);
     {
       const std::lock_guard<std::mutex> lock(mu_);
@@ -555,14 +587,25 @@ struct StoreEndpoint::State {
     }
     std::optional<pp::amp::AmpGuest> lane;
     std::function<void(std::function<void()>)> run_work;
+    const char* turned_away = nullptr;
     {
       const std::lock_guard<std::mutex> lock(mu);
-      if (!serving || open.size() >= kMaxTransfers || OpenOf(channel.peer_id) >= kMaxTransfersPerPeer) {
-        session->Reset();
-        return;
+      if (!serving) {
+        turned_away = "not serving";
+      } else if (open.size() >= kMaxTransfers) {
+        turned_away = "at the endpoint's transfer cap";
+      } else if (OpenOf(channel.peer_id) >= kMaxTransfersPerPeer) {
+        turned_away = "at the peer's transfer cap";
+      } else {
+        lane = guest;
+        run_work = run;
       }
-      lane = guest;
-      run_work = run;
+    }
+    if (turned_away != nullptr) {
+      // Reset, no answer: the peer sees its channel end (a peer can open as many as it likes, so debug).
+      Log().debug << "store: a channel from " << logging::LogId(channel.peer_id) << " turned away: " << turned_away;
+      session->Reset();
+      return;
     }
     const bool direct = shared->deps.direct ? shared->deps.direct(channel.link) : DirectLink(*lane, channel.link);
     const std::weak_ptr<pp::amp::ChannelSession> weak_session = session;
@@ -602,15 +645,20 @@ struct StoreEndpoint::State {
       return true;
     });
     pp::amp::ChannelSession* key = session.get();
-    session->SetClosedCallback([weak_state, weak_transfer, key](const pp::amp::ChannelEnd&) {
-      if (auto t = weak_transfer.lock()) {
-        t->Closed();
-      }
-      if (auto state = weak_state.lock()) {
-        const std::lock_guard<std::mutex> lock(state->mu);
-        state->open.erase(key);
-      }
-    });
+    session->SetClosedCallback(
+        [weak_state, weak_transfer, key, peer = channel.peer_id](const pp::amp::ChannelEnd& end) {
+          // An end neither side closed (a reset, the read timeout, the link dropping): the endpoint sent no answer for it.
+          if (end.reason != pp::amp::ChannelEndReason::Closed && end.reason != pp::amp::ChannelEndReason::PeerClosed) {
+            Log().debug << "store: a transfer with " << logging::LogId(peer) << " ended by its channel: " << end.text;
+          }
+          if (auto t = weak_transfer.lock()) {
+            t->Closed();
+          }
+          if (auto state = weak_state.lock()) {
+            const std::lock_guard<std::mutex> lock(state->mu);
+            state->open.erase(key);
+          }
+        });
   }
 };
 

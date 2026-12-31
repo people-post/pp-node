@@ -18,6 +18,7 @@ pp_node_add_library(pp_node_store
     StoreService.cpp
     StoreSettings.cpp
     StoreSweeper.cpp
+    StoreWarningGate.cpp
   PUBLIC_LIBS
     pp_node_relay
     pp_core_blob_id
