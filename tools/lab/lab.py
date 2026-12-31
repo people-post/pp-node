@@ -1160,6 +1160,191 @@ def store(s):
     s.expect("K's /status: store on, nothing held", shown.get("on") and shown.get("blobs") == 0, shown)
 
 
+# The presets (docs/PRESETS.md): the files as the release carries them, mounted by run.sh.
+PRESETS_DIR = "/lab/presets"
+# What a parent gives a preset for its members' files (the preset leaves it to the parent), and a blob of two chunks.
+PRESET_STORE_BUDGET = 64 * 1024 * 1024
+PRESET_BLOB = 1024 * 1024 + 7
+# The node hands its media relay the members' devices each minute of its run loop (and at start): a member registered
+# after the start is served within that minute; the margin is the lab's.
+MEMBERS_SERVED_S = 75
+
+
+def preset_node(s, preset):
+    """The public pp-node-plus started on `preset`'s file, as a parent starts it: the file, the space for members' files,
+    and its own folder and ports (PpNode). Self-certified with owner O. The node, O, an invitee I, and strangers S and A
+    (each device behind a NAT of its own)."""
+    ip = public_node(s)
+    node = s.server("node", "node", ip, "pp-node-plus", {
+        "PP_CONFIG": os.path.join(PRESETS_DIR, f"{preset}.json"),
+        "PP_NODE_STORE_MAX_TOTAL_BYTES": str(PRESET_STORE_BUDGET),
+    })
+    behind_nat(s, "o", 1, "a", "cone")
+    behind_nat(s, "i", 2, "b", "symmetric")
+    behind_nat(s, "s", 3, "a", "symmetric")
+    behind_nat(s, "x", 4, "b", "cone")
+    o = s.client("o", "o")
+    i = s.client("i", "i")
+    stranger = s.client("s", "s")
+    other = s.client("x", "x")
+    operator_key = os.path.join(s.out, f"{s.name}-operator.key")
+    if os.path.exists(operator_key):
+        os.remove(operator_key)
+    code = node.operator("self-certify", "--operator-key", operator_key, "--owner", o.account)
+    s.expect("the operator self-certifies the relay, owner O", code == 0, code)
+    node.start()
+    for device in (o, i, stranger, other):
+        device.do("endpoint", peer=node.peer_id, multiaddr=node.multiaddr())
+    return node, o, i, stranger, other
+
+
+def preset_members(s, node, o, i):
+    """O registers, I registers with O's invite, a stranger is not let in; O sends I mail; I keeps a file and gets it
+    back. The relay's id (None: it was not read)."""
+    relay = node.peer_id
+    ident = o.do("relay_identity", node=relay)
+    relay_id = ident.get("relay_id")
+    s.expect("O reads the relay's identity: owner O", ident.get("ok") and ident.get("owner") == o.account, ident)
+    if not relay_id:
+        return None
+    o.do("card", owned_relays=[relay_id])
+    s.expect("O registers", o.do("relay_register", node=relay).get("ok"), "")
+    i.do("relay_identity", node=relay)
+    # I's card, sent with its registration as an app's account sends it: it lists I's device, which the node's media
+    # relay then serves as a member's.
+    i.do("card", owned_relays=[])
+    invite = o.do("invite", **{"for": i.account})
+    joined = i.do("relay_register", node=relay, invite=invite.get("invite"))
+    s.expect("I registers with O's invite", joined.get("ok"), joined)
+    grant = i.do("grant", to=o.account)
+    sent = o.do("send", node=relay, to=i.account, size=300, grant=grant.get("grant"))
+    s.expect("O sends I mail: 200", sent.get("ok"), sent)
+    polled = i.do("poll", node=relay)
+    s.expect("I polls it", polled.get("ok") and len(polled.get("records", [])) == 1, polled)
+    held = i.do("store_hold", node=relay, size=PRESET_BLOB, salt=5)
+    put = i.do("store_put", node=relay, size=PRESET_BLOB, salt=5)
+    got = i.do("store_get", node=relay, size=PRESET_BLOB, salt=5)
+    s.expect("I keeps a file and gets it back, every byte",
+             held.get("ok") and put.get("ok") and put.get("complete") and got.get("ok") and got.get("matches"),
+             {"hold": held, "put": put, "get": got})
+    return relay_id
+
+
+def preset_stranger_not_let_in(s, node, stranger):
+    """S reads the relay's identity, as any device can, and is not let in: invite_required."""
+    stranger.do("relay_identity", node=node.peer_id)
+    tried = s.results["stranger_register"] = stranger.do("relay_register", node=node.peer_id)
+    s.expect("S, a stranger, is not let in to the relay: invite_required", tried.get("code") == "invite_required",
+             tried)
+
+
+def preset_status(s, node, listed, dht):
+    """/status says what the preset turned on."""
+    st = node.status()
+    shown = {"listed": (st.get("listed") or {}).get("value"), "dht": st.get("dht"),
+             "circuit_relay": st.get("circuit_relay"), "media_relay": st.get("media_relay"),
+             "helps": "help" in (st.get("dht_stats") or {}), "store_budget": (st.get("store") or {}).get("budget_bytes")}
+    s.results["status"] = shown
+    want = {"listed": listed, "dht": dht, "circuit_relay": dht, "media_relay": True, "helps": dht,
+            "store_budget": PRESET_STORE_BUDGET}
+    s.expect(f"/status: listed {listed}, DHT and its help {dht}, circuit relay {dht}, media relay on, the parent's "
+             "space for files", shown == want, shown)
+
+
+def preset_media(s, node, i, stranger, strangers_served):
+    """I's media quote is taken once the node serves the members' devices; the stranger's is refused or taken."""
+    answers = []
+
+    def member_quote():
+        answers.append(i.do("media_quote", node=node.peer_id, session=f"{s.name}-m", participants=2))
+        return answers[-1] if answers[-1].get("ok") else None
+
+    member = until(member_quote, MEMBERS_SERVED_S, step=2)
+    s.results["member_media_quote"] = {"tries": len(answers), "last": answers[-1] if answers else None}
+    s.expect(f"I's media quote, a member's device, is taken within {MEMBERS_SERVED_S} s", member,
+             s.results["member_media_quote"])
+    other = stranger.do("media_quote", node=node.peer_id, session=f"{s.name}-s", participants=2)
+    s.results["stranger_media_quote"] = other
+    if strangers_served:
+        s.expect("a stranger's media quote is taken", other.get("ok"), other)
+    else:
+        s.expect("a stranger's media quote is refused (hop_refused)",
+                 not other.get("ok") and other.get("code") == "hop_refused", other)
+
+
+def preset_circuit(s, node, stranger, other, served):
+    """A stranger parks on the node and another bridges to it: served, or refused."""
+    parked = stranger.do("park", node=node.peer_id)
+    s.results["stranger_park"] = parked
+    if not served:
+        # The node serves no circuit: its channel does not open, for a park or a bridge.
+        bridge = other.do("bridge", node=node.peer_id, to=stranger.peer_id, timeout_ms=10000)
+        s.results["stranger_bridge"] = bridge
+        s.expect("a stranger can neither park on the node nor bridge through it",
+                 not parked.get("ok") and not bridge.get("ok"), {"park": parked, "bridge": bridge})
+        return
+    s.expect("a stranger parks on the node", parked.get("ok"), parked)
+    bridge = other.do("bridge", node=node.peer_id, to=stranger.peer_id, timeout_ms=5000)
+    s.expect("another stranger bridges to it through the node", bridge.get("ok"), bridge)
+    if bridge.get("ok"):
+        echo = other.do("bridge_echo", tunnel=bridge["tunnel"], count=10, size=1024, timeout_ms=10000)
+        s.expect("and the bridge carries bytes", echo.get("received") == 10, echo)
+        other.do("bridge_close", tunnel=bridge["tunnel"])
+
+
+def preset_friends(s):
+    """P1 — the Friends preset (docs/PRESETS.md) on the real pp-node-plus. O registers, I with O's invite, a stranger
+    S is not let in; mail and the store work for I; /status: not listed, no DHT, no circuit relay, the media relay on,
+    the space for files the parent gave. I's media quote is taken (a member's device), S's is refused. S's bridge
+    through the node is refused."""
+    node, o, i, stranger, other = preset_node(s, "friends")
+    if not preset_members(s, node, o, i):
+        return
+    preset_stranger_not_let_in(s, node, stranger)
+    preset_status(s, node, listed=False, dht=False)
+    preset_media(s, node, i, stranger, strangers_served=False)
+    preset_circuit(s, node, stranger, other, served=False)
+
+
+def preset_friends_for_a_while(s):
+    """P2 — the Friends, for a while preset: as P1 for O and I, then O revokes I deleting what it kept: I's mail and its
+    file are gone at once, and a new send to I is refused."""
+    node, o, i, stranger, other = preset_node(s, "friends-for-a-while")
+    if not preset_members(s, node, o, i):
+        return
+    preset_status(s, node, listed=False, dht=False)
+    grant = i.do("grant", to=o.account)
+    s.expect("O sends I a second mail", o.do("send", node=node.peer_id, to=i.account, size=200,
+                                               grant=grant.get("grant")).get("ok"), "")
+    revoked = o.do("invite_revoke", node=node.peer_id, account=i.account, delete_mail=True)
+    s.expect("O revokes I, deleting what it kept", revoked.get("ok"), revoked)
+    polled = i.do("poll", node=node.peer_id)
+    s.results["after_revoke_poll"] = polled
+    s.expect("I's mail is gone at once: its poll finds nothing", polled.get("ok") and not polled.get("records"),
+             polled)
+    got = i.do("store_get", node=node.peer_id, size=PRESET_BLOB, salt=5)
+    s.results["after_revoke_get"] = got
+    s.expect("I's file is gone at once: its get is refused", not got.get("ok") and "not_registered" in
+             got.get("error", ""), got)
+    holds = metric(node.metrics(), "pp_store_holds")
+    s.expect("the store holds nothing for anyone (pp_store_holds 0)", holds == 0, holds)
+    refused = o.do("send", node=node.peer_id, to=i.account, size=10, grant=grant.get("grant"))
+    s.expect("a new send to I is refused", not refused.get("ok"), refused)
+
+
+def preset_help_the_network(s):
+    """P3 — the Help the network preset: as P1 for O and I; /status: listed, the DHT and its help on, the circuit relay
+    on. I's media quote is taken and so is the stranger S's. S parks on the node and another stranger bridges to it
+    through the node."""
+    node, o, i, stranger, other = preset_node(s, "help-the-network")
+    if not preset_members(s, node, o, i):
+        return
+    preset_stranger_not_let_in(s, node, stranger)
+    preset_status(s, node, listed=True, dht=True)
+    preset_media(s, node, i, stranger, strangers_served=True)
+    preset_circuit(s, node, stranger, other, served=True)
+
+
 SCENARIOS = {
     "N1": circuit_relay,
     "N1-cold": circuit_relay_cold,
@@ -1167,6 +1352,9 @@ SCENARIOS = {
     "N3": media_relay,
     "N3-pub": media_publishers,
     "N9": store,
+    "P1": preset_friends,
+    "P2": preset_friends_for_a_while,
+    "P3": preset_help_the_network,
 }
 
 # Run again between versions (NL004): which processes take the older side, each way round. A run whose older side
@@ -1185,7 +1373,7 @@ VERSIONS = {
 }
 
 SCENARIO_EDITION = {"N1": "pp-node", "N1-cold": "pp-node", "N2": "pp-node-plus", "N3": "pp-node", "N3-pub": "pp-node",
-                    "N9": "pp-node-plus"}
+                    "N9": "pp-node-plus", "P1": "pp-node-plus", "P2": "pp-node-plus", "P3": "pp-node-plus"}
 
 
 def older_side_missing(base, versions, args):
