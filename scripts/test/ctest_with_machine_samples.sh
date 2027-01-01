@@ -3,9 +3,8 @@
 # IO and memory pressure, memory left and being written back, and every process listing its tests
 # (--gtest_list_tests, ctest's test discovery) with its state, CPU %, what it waits in, age and size. When ctest fails,
 # the last 30 s of samples follow its output, with the kernel, the host kind, the core count, vm.mmap_rnd_bits and the
-# compiler. A discovery that runs out of time then
-# shows whether the machine was stalled (pressure or writeback high) or the process was stuck (the machine quiet, the
-# process asleep). ctest's exit code is this script's.
+# compiler. A discovery that runs out of time then shows whether the machine was stalled (pressure or writeback high)
+# or the process was stuck (the machine quiet, the process asleep). ctest's exit code is this script's.
 #
 # A listing shows as two processes: the shell ctest runs it through (its arguments hold --gtest_list_tests too; it
 # waits in do_wait) and the test binary itself, the line that says what holds the start.
@@ -68,11 +67,14 @@ if (( rc != 0 )); then
   rnd_bits="$(cat /proc/sys/vm/mmap_rnd_bits 2>/dev/null || sudo -n cat /proc/sys/vm/mmap_rnd_bits 2>/dev/null \
     || echo unreadable)"
   compiler="$(sed -n 's/^CMAKE_CXX_COMPILER:[A-Z]*=//p' "${test_dir}/CMakeCache.txt" 2>/dev/null | head -n 1)"
+  # The build tree's compiler only: with no cache to name it, "?" (another compiler's version would mislead).
+  compiler_line="?"
+  [[ -n "${compiler}" ]] && compiler_line="${compiler} ($("${compiler}" --version 2>/dev/null | head -n 1 || echo '?'))"
   echo
   echo "Machine samples, the last ${SHOW_SECONDS} s before ctest ended (exit ${rc});" \
     "kernel $(uname -r); host ${vendor} ${product}; cores $(nproc 2>/dev/null || echo '?');" \
     "vm.mmap_rnd_bits ${rnd_bits};" \
-    "compiler ${compiler:-?} ($("${compiler:-c++}" --version 2>/dev/null | head -n 1 || echo '?')):"
+    "compiler ${compiler_line}:"
   awk -v keep="${SHOW_SECONDS}" '
     /^=== / { n++ }
     { line[n] = line[n] $0 "\n" }
