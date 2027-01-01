@@ -317,6 +317,16 @@ jobs:
           path: pins-used.txt
       - name: Build
         run: cmake --build build -j "$(cmake -P cmake/HostCores.cmake)"
+      # The build ends with 1-2 GB of its output not yet on disk. A test binary that ctest lists meanwhile waits for the
+      # disk (state D in the machine samples) and can pass CMake's 5 s discovery limit, which fails the step. So the
+      # machine's writes are finished first, and the step shows how long that took.
+      - name: Write the build out to disk
+        run: |
+          grep -E '^(Dirty|Writeback):' /proc/meminfo
+          start=$(date +%s%N)
+          sync
+          echo "sync took $(( ($(date +%s%N) - start) / 1000000 )) ms"
+          grep -E '^(Dirty|Writeback):' /proc/meminfo
       # With the machine sampled once a second: a failed step ends with its last 30 s (scripts/test/).
       - name: Test
         env:
