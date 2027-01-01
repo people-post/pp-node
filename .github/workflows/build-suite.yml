@@ -318,7 +318,7 @@ jobs:
       - name: Build
         run: cmake --build build -j "$(cmake -P cmake/HostCores.cmake)"
       # The build ends with 1-2 GB of its output not yet on disk. A test binary that ctest lists meanwhile waits for the
-      # disk (state D in the machine samples) and can pass CMake's 5 s discovery limit, which fails the step. So the
+      # disk (state D in the machine samples) and can take longer than CMake's 5 s discovery limit, which fails the step. So the
       # machine's writes are finished first, and the step shows how long that took.
       - name: Write the build out to disk
         run: |
@@ -327,13 +327,22 @@ jobs:
           sync
           echo "sync took $(( ($(date +%s%N) - start) / 1000000 )) ms"
           grep -E '^(Dirty|Writeback):' /proc/meminfo
+      # The test helper is the steps' own, from this workflow's commit: a proof checks out a library tag's source,
+      # which may be older than the helper.
+      - name: The steps' test helper
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .steps
+          sparse-checkout: scripts/test/ctest_with_machine_samples.sh
+          sparse-checkout-cone-mode: false
       # With the machine sampled once a second: a failed step ends with its last 30 s (scripts/test/).
       - name: Test
         env:
           ASAN_OPTIONS: detect_leaks=1
           UBSAN_OPTIONS: print_stacktrace=1
         run: >-
-          scripts/test/ctest_with_machine_samples.sh --test-dir build -j "$(cmake -P cmake/HostCores.cmake)"
+          .steps/scripts/test/ctest_with_machine_samples.sh --test-dir build -j "$(cmake -P cmake/HostCores.cmake)"
           --output-on-failure --no-tests=error
 
       - name: ccache stats
