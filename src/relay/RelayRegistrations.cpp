@@ -113,14 +113,23 @@ struct RelayRegistrations::State {
     return {};
   }
 
-  /** The owner revoked `account` at or after `admitted_at` (a receipt revoke held for it). */
-  bool RevokedSince(const std::string& account, const int64_t admitted_at) const {
+  /**
+   * A receipt revoke held for `registration` reaches it: each revoke's time is compared only with a time of its own
+   * writer. This relay's own (issued at its clock by an invite-revoke) meets `registered_at_ms`, this relay's clock at
+   * the admission, which a renewal does not move; so an account admitted again after it, by an invite of any date, is
+   * not reached. Another signer's meets `admitted_at_ms`, the issued_at of what admitted it.
+   */
+  bool RevokedSince(const Registration& registration) const {
     if (!options.owner) {
       return false;
     }
     const std::lock_guard<std::mutex> lock(mu);
     return std::any_of(revokes.begin(), revokes.end(), [&](const core::ProviderReceiptRevoke& revoke) {
-      return revoke.provider == *options.owner && revoke.account_id == account && revoke.revoked_at >= admitted_at;
+      if (revoke.provider != *options.owner || revoke.account_id != registration.account_id) {
+        return false;
+      }
+      const bool own = options.certificate && revoke.signer.relay == options.certificate->relay_id;
+      return revoke.revoked_at >= (own ? registration.registered_at_ms : registration.admitted_at_ms);
     });
   }
 
@@ -254,7 +263,7 @@ struct RelayRegistrations::State {
     if (options.owner && registration.account_id == *options.owner) {
       return false;
     }
-    return registration.collect_only || RevokedSince(registration.account_id, registration.admitted_at_ms) ||
+    return registration.collect_only || RevokedSince(registration) ||
            registration.registered_at_ms < options.owner_since_ms;
   }
   /** A member: a registration that holds and is not revoked. It renews and registers again with no invite. */
@@ -586,7 +595,7 @@ struct RelayRegistrations::State {
 
   /** Why a revoked registration is (IsRevoked): `removed` wins over `previous_owner`. */
   std::string RevokedWhy(const Registration& registration) const {
-    if (registration.collect_only || RevokedSince(registration.account_id, registration.admitted_at_ms)) {
+    if (registration.collect_only || RevokedSince(registration)) {
       return "removed";
     }
     return "previous_owner";

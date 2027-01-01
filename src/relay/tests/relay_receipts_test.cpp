@@ -29,6 +29,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <optional>
 #include <string>
 
 #include "node/Names.h"
@@ -197,12 +198,14 @@ protected:
     Envelope(body, now_, account.Sign(BuildRelayReceiptRenewSignBytes(kAudience, account.id, now_)));
     return Call("receipt", body);
   }
-  relay::RelayAnswer RevokeInvite(const Account& invitee) {
+  /** The owner's invite-revoke, signed at `signed_at` (the owner's device clock), else at this relay's now. */
+  relay::RelayAnswer RevokeInvite(const Account& invitee, const std::optional<int64_t> signed_at = std::nullopt) {
+    const int64_t at = signed_at.value_or(now_);
     Object body;
     body.set("account_id", owner_.id);
     body.set("invitee_account_id", invitee.id);
     body.set("delete_mail", int64_t{0});
-    Envelope(body, now_, owner_.Sign(BuildRelayInviteRevokeSignBytes(kAudience, owner_.id, invitee.id, false, now_)));
+    Envelope(body, at, owner_.Sign(BuildRelayInviteRevokeSignBytes(kAudience, owner_.id, invitee.id, false, at)));
     return Call("invite-revoke", body);
   }
   /** A receipt for `account` the owner's own key signs (signer `provider`), as its app could. */
@@ -370,6 +373,54 @@ TEST_F(RelayReceiptsTest, TheOwnersRevokeIssuesTheReceiptRevokeAndEndsRenewal) {
             ProviderReceiptVerdict::Accepted)
       << "issued after the revoke";
   EXPECT_EQ(Renew(friend_).status, 200);
+}
+
+// The receipt revoke this relay issues is at its own clock and meets only this relay's times: the admission it ended,
+// not one after it. An owner's device off this relay's clock revokes a member, then invites it again after the revoke
+// by its own clock: the member is admitted, stands, and renews, though on a device behind the invite's issued_at is
+// before the relay's receipt revoke.
+TEST_F(RelayReceiptsTest, OnADeviceBehindAnInviteAfterTheRevokeAdmitsAMemberThoughBeforeTheRelaysReceiptRevoke) {
+  constexpr int64_t kBehind = -3 * 60 * 1000;
+  ASSERT_EQ(RegisterOwner().status, 200);
+  ASSERT_EQ(Register(friend_, WithInvite(friend_, kNow - kDay)).status, 200);
+  now_ = kNow + 60 * 1000;
+  const int64_t device = now_ + kBehind; // the owner's device, behind this relay
+  const auto revoked = RevokeInvite(friend_, device);
+  ASSERT_EQ(revoked.status, 200) << revoked.body.getString("error").value_or("");
+  const Object* record = revoked.body.getObject("receipt_revoke");
+  ASSERT_NE(record, nullptr) << "the relay's own";
+  EXPECT_EQ(record->getIf<int64_t>("revoked_at").value_or(0), now_) << "at this relay's clock";
+  EXPECT_TRUE(registrations_->Revoked(friend_.id));
+  EXPECT_EQ(Renew(friend_).code, "receipt_revoked");
+
+  now_ += 1000;
+  const auto again = Register(friend_, WithInvite(friend_, device + 1)); // after the revoke, on the device
+  ASSERT_EQ(again.status, 200) << again.body.getString("error").value_or("");
+  EXPECT_FALSE(registrations_->Revoked(friend_.id)) << "a member again";
+  now_ += 1000;
+  EXPECT_EQ(Renew(friend_).status, 200) << "its renewal is not refused for the earlier revoke";
+  Make();
+  EXPECT_FALSE(registrations_->Revoked(friend_.id)) << "nor after a restart";
+}
+
+TEST_F(RelayReceiptsTest, OnADeviceAheadAnInviteAfterTheRevokeAdmitsAMemberThatRenews) {
+  constexpr int64_t kAhead = 3 * 60 * 1000;
+  ASSERT_EQ(RegisterOwner().status, 200);
+  ASSERT_EQ(Register(friend_, WithInvite(friend_, kNow - kDay)).status, 200);
+  now_ = kNow + 60 * 1000;
+  const int64_t device = now_ + kAhead; // the owner's device, ahead of this relay
+  ASSERT_EQ(RevokeInvite(friend_, device).status, 200);
+  EXPECT_TRUE(registrations_->Revoked(friend_.id));
+  EXPECT_EQ(Register(friend_, WithInvite(friend_, device)).code, "invite_required") << "signed at the revoke";
+
+  now_ += 1000;
+  const auto again = Register(friend_, WithInvite(friend_, device + 1));
+  ASSERT_EQ(again.status, 200) << again.body.getString("error").value_or("");
+  EXPECT_FALSE(registrations_->Revoked(friend_.id));
+  now_ += 1000;
+  EXPECT_EQ(Renew(friend_).status, 200);
+  Make();
+  EXPECT_FALSE(registrations_->Revoked(friend_.id));
 }
 
 TEST_F(RelayReceiptsTest, ARelayThatCannotSignRevokesInvitesAsBefore) {
