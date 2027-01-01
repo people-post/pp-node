@@ -317,11 +317,14 @@ jobs:
           path: pins-used.txt
       - name: Build
         run: cmake --build build -j "$(cmake -P cmake/HostCores.cmake)"
+      # With the machine sampled once a second: a failed step ends with its last 30 s (scripts/test/).
       - name: Test
         env:
           ASAN_OPTIONS: detect_leaks=1
           UBSAN_OPTIONS: print_stacktrace=1
-        run: ctest --test-dir build -j "$(cmake -P cmake/HostCores.cmake)" --output-on-failure --no-tests=error
+        run: >-
+          scripts/test/ctest_with_machine_samples.sh --test-dir build -j "$(cmake -P cmake/HostCores.cmake)"
+          --output-on-failure --no-tests=error
 
       - name: ccache stats
         if: always()
