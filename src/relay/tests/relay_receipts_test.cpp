@@ -403,6 +403,34 @@ TEST_F(RelayReceiptsTest, OnADeviceBehindAnInviteAfterTheRevokeAdmitsAMemberThou
   EXPECT_FALSE(registrations_->Revoked(friend_.id)) << "nor after a restart";
 }
 
+// This relay's own receipt revoke, sent back to it (`receipt-revoke` takes it from any sender): it meets this relay's
+// admission time, so the account admitted again after it stays a member; and it leaves the invites' row at the owner's
+// stamp, which the invite-revoke that issued it recorded.
+TEST_F(RelayReceiptsTest, ItsOwnReceiptRevokeSentBackLeavesAMemberAdmittedAgainAfterIt) {
+  constexpr int64_t kBehind = -3 * 60 * 1000;
+  ASSERT_EQ(RegisterOwner().status, 200);
+  ASSERT_EQ(Register(friend_, WithInvite(friend_, kNow - kDay)).status, 200);
+  now_ = kNow + 60 * 1000;
+  const int64_t device = now_ + kBehind; // the owner's device, behind this relay
+  const auto revoked = RevokeInvite(friend_, device);
+  ASSERT_EQ(revoked.status, 200) << revoked.body.getString("error").value_or("");
+  const Object* own = revoked.body.getObject("receipt_revoke");
+  ASSERT_NE(own, nullptr);
+  const Object own_revoke = *own;
+
+  now_ += 1000;
+  ASSERT_EQ(Register(friend_, WithInvite(friend_, device + 1)).status, 200);
+  now_ += 1000;
+  const auto sent_back = Call("receipt-revoke", own_revoke);
+  ASSERT_EQ(sent_back.status, 200) << sent_back.body.getString("error").value_or("");
+  EXPECT_FALSE(registrations_->Revoked(friend_.id)) << "a member still";
+  EXPECT_TRUE(registrations_->TakesMail(friend_.id)) << "not collect-only";
+  EXPECT_EQ(Renew(friend_).status, 200);
+  auto store = relay::RegistrationStore::Open(dir_.string(), [this] { return now_; });
+  ASSERT_TRUE(store) << store.error().message;
+  EXPECT_EQ((*store)->RevokedAt(friend_.id).value(), device) << "the invites' row stays at the owner's stamp";
+}
+
 TEST_F(RelayReceiptsTest, OnADeviceAheadAnInviteAfterTheRevokeAdmitsAMemberThatRenews) {
   constexpr int64_t kAhead = 3 * 60 * 1000;
   ASSERT_EQ(RegisterOwner().status, 200);

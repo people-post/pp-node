@@ -113,6 +113,11 @@ struct RelayRegistrations::State {
     return {};
   }
 
+  /** `revoke` is this relay's own: signed by this relay, at its clock (the one an invite-revoke issues). */
+  bool OwnRevoke(const core::ProviderReceiptRevoke& revoke) const {
+    return options.certificate && revoke.signer.relay == options.certificate->relay_id;
+  }
+
   /**
    * A receipt revoke held for `registration` reaches it: each revoke's time is compared only with a time of its own
    * writer. This relay's own (issued at its clock by an invite-revoke) meets `registered_at_ms`, this relay's clock at
@@ -128,8 +133,7 @@ struct RelayRegistrations::State {
       if (revoke.provider != *options.owner || revoke.account_id != registration.account_id) {
         return false;
       }
-      const bool own = options.certificate && revoke.signer.relay == options.certificate->relay_id;
-      return revoke.revoked_at >= (own ? registration.registered_at_ms : registration.admitted_at_ms);
+      return revoke.revoked_at >= (OwnRevoke(revoke) ? registration.registered_at_ms : registration.admitted_at_ms);
     });
   }
 
@@ -684,11 +688,17 @@ struct RelayRegistrations::State {
     if (auto kept = Keep(revoke); !kept) {
       return RelayError(500, kept.error().message);
     }
-    if (auto stored = store->PutRevocation(revoke.account_id, revoke.revoked_at); !stored) {
-      return RelayError(500, stored.error().message);
+    // This relay's own revoke, sent back: it is at this relay's clock, so it meets only this relay's admission time, and
+    // it leaves the invites' row alone (the invite-revoke that issued it recorded the owner's stamp there). Another
+    // signer's raises the row and meets the admitting record's issued_at, as the owner's revoke here does.
+    const bool own = OwnRevoke(revoke);
+    if (!own) {
+      if (auto stored = store->PutRevocation(revoke.account_id, revoke.revoked_at); !stored) {
+        return RelayError(500, stored.error().message);
+      }
     }
     if (const auto held = store->GetRegistration(revoke.account_id);
-        held && *held && (*held)->admitted_at_ms <= revoke.revoked_at) {
+        held && *held && (own ? (*held)->registered_at_ms : (*held)->admitted_at_ms) <= revoke.revoked_at) {
       if (auto marked = store->SetCollectOnly(revoke.account_id); !marked) {
         return RelayError(500, marked.error().message);
       }
