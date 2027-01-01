@@ -607,8 +607,21 @@ struct RelayRegistrations::State {
     // only with the owner's other stamps: an invite is refused when its issued_at is at or before it. This relay's clock
     // plays no part, so an invite the same device signed before the revoke is refused after it, and one it signed
     // after admits, whether that device runs ahead or behind.
-    if (auto stored = store->PutRevocation(invitee, check.call->timestamp); !stored) {
+    const int64_t stamp = check.call->timestamp;
+    if (auto stored = store->PutRevocation(invitee, stamp); !stored) {
       return RelayError(500, stored.error().message);
+    }
+    const auto held = store->GetRegistration(invitee);
+    if (!held) {
+      return RelayError(500, held.error().message);
+    }
+    if (*held && (*held)->admitted_at_ms > stamp) {
+      // Admitted after what this revoke reaches (the same call again inside the window, a device's late one): it ends
+      // nothing here, so the registration keeps its mail and no receipt revoke is issued for it.
+      RelayAnswer answer;
+      answer.body.set("revoked", true);
+      answer.body.set("delete_mail", delete_mail);
+      return answer;
     }
     if (auto marked = store->SetCollectOnly(invitee); !marked) {
       return RelayError(500, marked.error().message);

@@ -355,6 +355,46 @@ TEST_F(RelayRegistrationsTest, ASecondRevokeSignedBehindTheFirstLeavesTheFirst) 
   ASSERT_EQ(Register(friend_, Invite(friend_, kNow + kSkew + 1)).status, 200);
 }
 
+// What the operator's remove records (RelayOperatorCommand: this relay's clock plus the invite skew, RelayOperatorTest)
+// ends every invite the relay could have taken until then: one held from after the invite that admitted it, one
+// signed on a device ahead; an invite issued past it admits.
+TEST_F(RelayRegistrationsTest, AfterTheOperatorsRemoveOnlyAnInviteIssuedPastItAdmits) {
+  ASSERT_EQ(Register(owner_).status, 200);
+  ASSERT_EQ(Register(friend_, Invite(friend_, kNow - kDay)).status, 200);
+  const RelayInvite later = Invite(friend_, kNow - 1000);                         // held before the remove
+  const RelayInvite ahead = Invite(friend_, kNow + 3 * 60 * 1000);                // a device 3 minutes ahead
+  ASSERT_TRUE(store_->PutRevocation(friend_.id, now_ + kRelayInviteClockSkewMs)); // the remove, as the operator runs it
+  ASSERT_TRUE(store_->SetCollectOnly(friend_.id));
+
+  now_ += 1000;
+  EXPECT_EQ(Register(friend_, later).code, "invite_required");
+  EXPECT_EQ(Register(friend_, ahead).code, "invite_required");
+  EXPECT_EQ(Register(friend_, Invite(friend_, kNow + kRelayInviteClockSkewMs)).code, "invite_required");
+  ASSERT_EQ(Register(friend_, Invite(friend_, kNow + kRelayInviteClockSkewMs + 1)).status, 200);
+  EXPECT_TRUE(registrations_->TakesMail(friend_.id));
+}
+
+// A revoke ends only what its stamp reaches. The same revoke arriving again inside the signed-call window (or a second
+// device's late one) after the account came back on an invite issued after it leaves that registration alone: it
+// takes mail, and nothing is told to drop what it keeps.
+TEST_F(RelayRegistrationsTest, ARevokeArrivingAgainLeavesARegistrationAdmittedAfterIt) {
+  ASSERT_EQ(Register(owner_).status, 200);
+  ASSERT_EQ(Register(friend_, Invite(friend_, kNow - kDay)).status, 200);
+  int told = 0;
+  registrations_->AddOnInviteRevoked([&](const std::string&, const bool) { ++told; });
+  ASSERT_EQ(RevokeInvite(owner_, friend_, 1, kNow).status, 200);
+  EXPECT_EQ(told, 1);
+  EXPECT_FALSE(registrations_->TakesMail(friend_.id));
+
+  now_ += 1000;
+  ASSERT_EQ(Register(friend_, Invite(friend_, now_)).status, 200) << "a newer invite admits again";
+  now_ += 1000;
+  ASSERT_EQ(RevokeInvite(owner_, friend_, 1, kNow).status, 200) << "the same revoke, again";
+  EXPECT_TRUE(registrations_->TakesMail(friend_.id)) << "admitted after the revoke's stamp";
+  EXPECT_FALSE(registrations_->Revoked(friend_.id));
+  EXPECT_EQ(told, 1) << "nothing told to drop its mail";
+}
+
 // The relay holds membership (NR008): a member registers again with no invite, 90 days at a time; an invite it still
 // sends is not read.
 TEST_F(RelayRegistrationsTest, AMemberRegistersAgainWithoutAnInvite) {

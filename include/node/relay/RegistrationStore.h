@@ -99,9 +99,10 @@ public:
                                int64_t expires_at_ms);
 
   /**
-   * `invitee`'s invites issued at or before `at_ms` no longer admit: an owner's stamp (its revoke's signed time, or
-   * the `issued_at` of the invite an operator's remove ends). A revocation held already at a later time stays: the row
-   * only moves forward.
+   * `invitee`'s invites issued at or before `at_ms` no longer admit: an owner's revoke, at its signed time, or an
+   * operator's remove, at this relay's clock plus the skew an invite may run ahead (every invite the relay could have
+   * taken until then). An invite must pass both, so a revocation held already at a later time stays: the row only
+   * moves forward.
    */
   Roe<void> PutRevocation(const std::string& invitee, int64_t at_ms);
   /** When the owner last revoked `invitee` (0: never). */
