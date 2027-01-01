@@ -603,7 +603,9 @@ struct RelayRegistrations::State {
       return RelayError(400, "the owner's own account needs no invite to revoke");
     }
     const bool delete_mail = body.getIf<int64_t>("delete_mail").value_or(0) == 1;
-    if (auto stored = store->PutRevocation(invitee, now); !stored) {
+    // Recorded at the later of this relay's clock and the call's signed time (the owner's clock, inside the window):
+    // an invite the owner's device signed before this revoke is refused after it, even when that device runs ahead.
+    if (auto stored = store->PutRevocation(invitee, std::max(now, check.call->timestamp)); !stored) {
       return RelayError(500, stored.error().message);
     }
     if (auto marked = store->SetCollectOnly(invitee); !marked) {
@@ -658,14 +660,8 @@ struct RelayRegistrations::State {
     if (auto kept = Keep(revoke); !kept) {
       return RelayError(500, kept.error().message);
     }
-    auto revoked_at = store->RevokedAt(revoke.account_id);
-    if (!revoked_at) {
-      return RelayError(500, revoked_at.error().message);
-    }
-    if (revoke.revoked_at > *revoked_at) {
-      if (auto stored = store->PutRevocation(revoke.account_id, revoke.revoked_at); !stored) {
-        return RelayError(500, stored.error().message);
-      }
+    if (auto stored = store->PutRevocation(revoke.account_id, revoke.revoked_at); !stored) {
+      return RelayError(500, stored.error().message);
     }
     if (const auto held = store->GetRegistration(revoke.account_id);
         held && *held && (*held)->admitted_at_ms <= revoke.revoked_at) {

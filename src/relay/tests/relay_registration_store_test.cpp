@@ -112,6 +112,19 @@ TEST_F(RegistrationStoreTest, ANewerSchemaIsRefusedUntouched) {
   EXPECT_EQ(Version(), 3);
 }
 
+TEST_F(RegistrationStoreTest, ARevocationOnlyMovesForward) {
+  auto store = Open();
+  ASSERT_NE(store, nullptr);
+  EXPECT_EQ(store->RevokedAt("account:a").value(), 0) << "never revoked";
+  ASSERT_TRUE(store->PutRevocation("account:a", kNow));
+  EXPECT_EQ(store->RevokedAt("account:a").value(), kNow);
+  ASSERT_TRUE(store->PutRevocation("account:a", kNow - 1));
+  EXPECT_EQ(store->RevokedAt("account:a").value(), kNow) << "an earlier time is not kept";
+  ASSERT_TRUE(store->PutRevocation("account:a", kNow + 1));
+  EXPECT_EQ(store->RevokedAt("account:a").value(), kNow + 1);
+  EXPECT_EQ(store->RevokedAt("account:b").value(), 0) << "per account";
+}
+
 TEST_F(RegistrationStoreTest, AReceiptRevokeIsTheHighestHeldFor30Days) {
   auto store = Open();
   ASSERT_NE(store, nullptr);

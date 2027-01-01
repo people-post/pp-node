@@ -98,7 +98,10 @@ public:
   Roe<void> ExtendRegistration(const std::string& account_id, const std::string& registration_id,
                                int64_t expires_at_ms);
 
-  /** The owner revoked `invitee`'s invite at `at_ms`: an invite issued before it no longer admits. */
+  /**
+   * The owner revoked `invitee`'s invite at `at_ms`: an invite issued before it no longer admits. A revocation held
+   * already at a later time stays: the row only moves forward.
+   */
   Roe<void> PutRevocation(const std::string& invitee, int64_t at_ms);
   /** When the owner last revoked `invitee` (0: never). */
   Roe<int64_t> RevokedAt(const std::string& invitee);

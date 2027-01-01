@@ -25,6 +25,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 
 #include "node/Names.h"
@@ -156,14 +157,17 @@ protected:
                            })
         .value();
   }
-  relay::RelayAnswer RevokeInvite(const Account& by, const Account& invitee, const int64_t delete_mail) {
+  /** `invite-revoke` from `by`, signed at `signed_at` (the caller's clock; this relay's when not given). */
+  relay::RelayAnswer RevokeInvite(const Account& by, const Account& invitee, const int64_t delete_mail,
+                                  const std::optional<int64_t> signed_at = std::nullopt) {
+    const int64_t at = signed_at.value_or(now_);
     Object body;
     body.set("account_id", by.id);
     body.set("invitee_account_id", invitee.id);
     body.set("delete_mail", delete_mail);
-    Envelope(body, now_,
+    Envelope(body, at,
              by.Sign(BuildRelayCallBytes("pp-browser:relay-invite-revoke", kAudience, {}, [&](SignedBytesWriter& out) {
-               out.Utf8(by.id).Utf8(invitee.id).U8(static_cast<uint8_t>(delete_mail)).I64(now_);
+               out.Utf8(by.id).Utf8(invitee.id).U8(static_cast<uint8_t>(delete_mail)).I64(at);
              })));
     return Call("invite-revoke", body);
   }
@@ -303,6 +307,40 @@ TEST_F(RelayRegistrationsTest, TheOwnersRevokeLeavesTheInviteeCollectOnlyUntilAN
   ASSERT_EQ(Register(friend_, Invite(friend_, now_)).status, 200) << "a newer one admits again";
   EXPECT_TRUE(registrations_->TakesMail(friend_.id));
   EXPECT_EQ(RevokeInvite(owner_, owner_, 1).status, 400) << "the owner's own account needs no invite";
+}
+
+// A revoke is recorded at the later of this relay's clock and the call's signed time. An owner's device that runs
+// ahead signs its invites ahead too: one it signed before the revoke is refused after it, one it signs after admits.
+TEST_F(RelayRegistrationsTest, AnInviteSignedBeforeARevokeOnAClockAheadIsRefusedAfterIt) {
+  constexpr int64_t kAhead = 3 * 60 * 1000; // the owner's device, inside the signed-call window
+  ASSERT_EQ(Register(owner_).status, 200);
+  const RelayInvite before = Invite(friend_, kNow + kAhead - 60 * 1000); // a minute before the revoke, its clock
+  ASSERT_EQ(RevokeInvite(owner_, friend_, 0, kNow + kAhead).status, 200);
+  EXPECT_EQ(store_->RevokedAt(friend_.id).value(), kNow + kAhead) << "the signed time, later than this relay's";
+
+  now_ += 1000;
+  EXPECT_EQ(Register(friend_, before).code, "invite_required") << "signed before the revoke";
+  ASSERT_EQ(Register(friend_, Invite(friend_, kNow + kAhead + 1000)).status, 200) << "signed after it";
+  EXPECT_TRUE(registrations_->TakesMail(friend_.id));
+  EXPECT_FALSE(registrations_->Revoked(friend_.id));
+}
+
+// A revoke signed on a clock behind this relay's is recorded at this relay's time; a later revoke never moves the
+// record back, whoever's clock it was signed on.
+TEST_F(RelayRegistrationsTest, ARevokeSignedBehindTheRelayKeepsTheRelaysTime) {
+  constexpr int64_t kBehind = 3 * 60 * 1000;
+  ASSERT_EQ(Register(owner_).status, 200);
+  ASSERT_EQ(RevokeInvite(owner_, friend_, 0, kNow - kBehind).status, 200);
+  EXPECT_EQ(store_->RevokedAt(friend_.id).value(), kNow) << "this relay's time";
+  EXPECT_EQ(Register(friend_, Invite(friend_, kNow - 1000)).code, "invite_required") << "before this relay's time";
+
+  now_ += 1000;
+  ASSERT_EQ(RevokeInvite(owner_, friend_, 0, kNow + kBehind).status, 200);
+  ASSERT_EQ(store_->RevokedAt(friend_.id).value(), kNow + kBehind);
+  now_ += 1000;
+  ASSERT_EQ(RevokeInvite(owner_, friend_, 0, now_ - kBehind).status, 200);
+  EXPECT_EQ(store_->RevokedAt(friend_.id).value(), kNow + kBehind) << "a second revoke never lowers it";
+  EXPECT_EQ(Register(friend_, Invite(friend_, kNow + 2000)).code, "invite_required");
 }
 
 // The relay holds membership (NR008): a member registers again with no invite, 90 days at a time; an invite it still

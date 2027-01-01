@@ -235,7 +235,9 @@ Roe<void> RegistrationStore::ExtendRegistration(const std::string& account_id, c
 
 Roe<void> RegistrationStore::PutRevocation(const std::string& invitee, const int64_t at_ms) {
   const std::lock_guard<std::mutex> lock(mu_);
-  Stmt s(db_, "INSERT OR REPLACE INTO revocations VALUES (?, ?)");
+  Stmt s(db_,
+         "INSERT INTO revocations VALUES (?1, ?2) "
+         "ON CONFLICT (invitee) DO UPDATE SET revoked_at_ms = MAX(revoked_at_ms, ?2)");
   if (!s.ok() || s.Text(1, invitee).Int(2, at_ms).Step() != SQLITE_DONE) {
     return DbError(db_, "cannot store a revocation");
   }
