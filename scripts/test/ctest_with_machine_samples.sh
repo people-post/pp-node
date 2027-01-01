@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # Runs ctest with the given arguments while a sampler writes, once a second, what the machine is doing: its load, CPU,
 # IO and memory pressure, memory left and being written back, and every process listing its tests
-# (--gtest_list_tests, ctest's test discovery) with its state, what it waits in, age and size. When ctest fails, the
-# last 30 s of samples follow its output, with the kernel and the host kind. A discovery that runs out of time then
+# (--gtest_list_tests, ctest's test discovery) with its state, CPU %, what it waits in, age and size. When ctest fails,
+# the last 30 s of samples follow its output, with the kernel, the host kind, the core count, vm.mmap_rnd_bits and the
+# compiler. A discovery that runs out of time then
 # shows whether the machine was stalled (pressure or writeback high) or the process was stuck (the machine quiet, the
 # process asleep). ctest's exit code is this script's.
+#
+# A listing shows as two processes: the shell ctest runs it through (its arguments hold --gtest_list_tests too; it
+# waits in do_wait) and the test binary itself, the line that says what holds the start.
 #
 # Usage: ctest_with_machine_samples.sh <ctest arguments...>
 #   CI's sanitize job (.github/workflows/build-suite.yml) runs its tests with it.
