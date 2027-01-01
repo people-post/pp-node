@@ -113,14 +113,27 @@ struct RelayRegistrations::State {
     return {};
   }
 
-  /** The owner revoked `account` at or after `admitted_at` (a receipt revoke held for it). */
-  bool RevokedSince(const std::string& account, const int64_t admitted_at) const {
+  /** `revoke` is this relay's own: signed by this relay, at its clock (the one an invite-revoke issues). */
+  bool OwnRevoke(const core::ProviderReceiptRevoke& revoke) const {
+    return options.certificate && revoke.signer.relay == options.certificate->relay_id;
+  }
+
+  /**
+   * A receipt revoke held for `registration` reaches it: each revoke's time is compared only with a time of its own
+   * writer. This relay's own (issued at its clock by an invite-revoke) meets `registered_at_ms`, this relay's clock at
+   * the admission, which a renewal does not move; so an account admitted again after it, by an invite of any date, is
+   * not reached. Another signer's meets `admitted_at_ms`, the issued_at of what admitted it.
+   */
+  bool RevokedSince(const Registration& registration) const {
     if (!options.owner) {
       return false;
     }
     const std::lock_guard<std::mutex> lock(mu);
     return std::any_of(revokes.begin(), revokes.end(), [&](const core::ProviderReceiptRevoke& revoke) {
-      return revoke.provider == *options.owner && revoke.account_id == account && revoke.revoked_at >= admitted_at;
+      if (revoke.provider != *options.owner || revoke.account_id != registration.account_id) {
+        return false;
+      }
+      return revoke.revoked_at >= (OwnRevoke(revoke) ? registration.registered_at_ms : registration.admitted_at_ms);
     });
   }
 
@@ -254,7 +267,7 @@ struct RelayRegistrations::State {
     if (options.owner && registration.account_id == *options.owner) {
       return false;
     }
-    return registration.collect_only || RevokedSince(registration.account_id, registration.admitted_at_ms) ||
+    return registration.collect_only || RevokedSince(registration) ||
            registration.registered_at_ms < options.owner_since_ms;
   }
   /** A member: a registration that holds and is not revoked. It renews and registers again with no invite. */
@@ -586,7 +599,7 @@ struct RelayRegistrations::State {
 
   /** Why a revoked registration is (IsRevoked): `removed` wins over `previous_owner`. */
   std::string RevokedWhy(const Registration& registration) const {
-    if (registration.collect_only || RevokedSince(registration.account_id, registration.admitted_at_ms)) {
+    if (registration.collect_only || RevokedSince(registration)) {
       return "removed";
     }
     return "previous_owner";
@@ -603,8 +616,25 @@ struct RelayRegistrations::State {
       return RelayError(400, "the owner's own account needs no invite to revoke");
     }
     const bool delete_mail = body.getIf<int64_t>("delete_mail").value_or(0) == 1;
-    if (auto stored = store->PutRevocation(invitee, now); !stored) {
+    // Recorded at the call's signed time, the owner's own stamp (checked inside the signed-call window), and compared
+    // only with the owner's other stamps: an invite is refused when its issued_at is at or before it. This relay's clock
+    // plays no part, so an invite the same device signed before the revoke is refused after it, and one it signed
+    // after admits, whether that device runs ahead or behind.
+    const int64_t stamp = check.call->timestamp;
+    if (auto stored = store->PutRevocation(invitee, stamp); !stored) {
       return RelayError(500, stored.error().message);
+    }
+    const auto held = store->GetRegistration(invitee);
+    if (!held) {
+      return RelayError(500, held.error().message);
+    }
+    if (*held && (*held)->admitted_at_ms > stamp) {
+      // Admitted after what this revoke reaches (the same call again inside the window, a device's late one): it ends
+      // nothing here, so the registration keeps its mail and no receipt revoke is issued for it.
+      RelayAnswer answer;
+      answer.body.set("revoked", true);
+      answer.body.set("delete_mail", delete_mail);
+      return answer;
     }
     if (auto marked = store->SetCollectOnly(invitee); !marked) {
       return RelayError(500, marked.error().message);
@@ -658,17 +688,17 @@ struct RelayRegistrations::State {
     if (auto kept = Keep(revoke); !kept) {
       return RelayError(500, kept.error().message);
     }
-    auto revoked_at = store->RevokedAt(revoke.account_id);
-    if (!revoked_at) {
-      return RelayError(500, revoked_at.error().message);
-    }
-    if (revoke.revoked_at > *revoked_at) {
+    // This relay's own revoke, sent back: it is at this relay's clock, so it meets only this relay's admission time, and
+    // it leaves the invites' row alone (the invite-revoke that issued it recorded the owner's stamp there). Another
+    // signer's raises the row and meets the admitting record's issued_at, as the owner's revoke here does.
+    const bool own = OwnRevoke(revoke);
+    if (!own) {
       if (auto stored = store->PutRevocation(revoke.account_id, revoke.revoked_at); !stored) {
         return RelayError(500, stored.error().message);
       }
     }
     if (const auto held = store->GetRegistration(revoke.account_id);
-        held && *held && (*held)->admitted_at_ms <= revoke.revoked_at) {
+        held && *held && (own ? (*held)->registered_at_ms : (*held)->admitted_at_ms) <= revoke.revoked_at) {
       if (auto marked = store->SetCollectOnly(revoke.account_id); !marked) {
         return RelayError(500, marked.error().message);
       }

@@ -415,7 +415,11 @@ int Remove(const Args& args, const OperatorNode& node, std::ostream& out, std::o
     err << "no registration for " << account << " here\n";
     return 1;
   }
-  if (auto put = (*store)->PutRevocation(account, Now(node)); !put) {
+  // The remove is this relay's own act, at its own clock: it ends every invite the relay could have taken until now,
+  // those issued no later than now plus the skew an invite may run ahead (NODE_RELAY_RECORDS.md § Invite). The owner's
+  // clock is not read; an invite the owner issues within about that skew after the remove is refused, and a later one
+  // admits.
+  if (auto put = (*store)->PutRevocation(account, Now(node) + core::kRelayInviteClockSkewMs); !put) {
     err << put.error().message << "\n";
     return 1;
   }

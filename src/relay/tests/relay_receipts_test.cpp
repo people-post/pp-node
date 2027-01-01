@@ -29,6 +29,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <optional>
 #include <string>
 
 #include "node/Names.h"
@@ -197,12 +198,14 @@ protected:
     Envelope(body, now_, account.Sign(BuildRelayReceiptRenewSignBytes(kAudience, account.id, now_)));
     return Call("receipt", body);
   }
-  relay::RelayAnswer RevokeInvite(const Account& invitee) {
+  /** The owner's invite-revoke, signed at `signed_at` (the owner's device clock), else at this relay's now. */
+  relay::RelayAnswer RevokeInvite(const Account& invitee, const std::optional<int64_t> signed_at = std::nullopt) {
+    const int64_t at = signed_at.value_or(now_);
     Object body;
     body.set("account_id", owner_.id);
     body.set("invitee_account_id", invitee.id);
     body.set("delete_mail", int64_t{0});
-    Envelope(body, now_, owner_.Sign(BuildRelayInviteRevokeSignBytes(kAudience, owner_.id, invitee.id, false, now_)));
+    Envelope(body, at, owner_.Sign(BuildRelayInviteRevokeSignBytes(kAudience, owner_.id, invitee.id, false, at)));
     return Call("invite-revoke", body);
   }
   /** A receipt for `account` the owner's own key signs (signer `provider`), as its app could. */
@@ -372,6 +375,82 @@ TEST_F(RelayReceiptsTest, TheOwnersRevokeIssuesTheReceiptRevokeAndEndsRenewal) {
   EXPECT_EQ(Renew(friend_).status, 200);
 }
 
+// The receipt revoke this relay issues is at its own clock and meets only this relay's times: the admission it ended,
+// not one after it. An owner's device off this relay's clock revokes a member, then invites it again after the revoke
+// by its own clock: the member is admitted, stands, and renews, though on a device behind the invite's issued_at is
+// before the relay's receipt revoke.
+TEST_F(RelayReceiptsTest, OnADeviceBehindAnInviteAfterTheRevokeAdmitsAMemberThoughBeforeTheRelaysReceiptRevoke) {
+  constexpr int64_t kBehind = -3 * 60 * 1000;
+  ASSERT_EQ(RegisterOwner().status, 200);
+  ASSERT_EQ(Register(friend_, WithInvite(friend_, kNow - kDay)).status, 200);
+  now_ = kNow + 60 * 1000;
+  const int64_t device = now_ + kBehind; // the owner's device, behind this relay
+  const auto revoked = RevokeInvite(friend_, device);
+  ASSERT_EQ(revoked.status, 200) << revoked.body.getString("error").value_or("");
+  const Object* record = revoked.body.getObject("receipt_revoke");
+  ASSERT_NE(record, nullptr) << "the relay's own";
+  EXPECT_EQ(record->getIf<int64_t>("revoked_at").value_or(0), now_) << "at this relay's clock";
+  EXPECT_TRUE(registrations_->Revoked(friend_.id));
+  EXPECT_EQ(Renew(friend_).code, "receipt_revoked");
+
+  now_ += 1000;
+  const auto again = Register(friend_, WithInvite(friend_, device + 1)); // after the revoke, on the device
+  ASSERT_EQ(again.status, 200) << again.body.getString("error").value_or("");
+  EXPECT_FALSE(registrations_->Revoked(friend_.id)) << "a member again";
+  now_ += 1000;
+  EXPECT_EQ(Renew(friend_).status, 200) << "its renewal is not refused for the earlier revoke";
+  Make();
+  EXPECT_FALSE(registrations_->Revoked(friend_.id)) << "nor after a restart";
+}
+
+// This relay's own receipt revoke, sent back to it (`receipt-revoke` takes it from any sender): it meets this relay's
+// admission time, so the account admitted again after it stays a member; and it leaves the invites' row at the owner's
+// stamp, which the invite-revoke that issued it recorded.
+TEST_F(RelayReceiptsTest, ItsOwnReceiptRevokeSentBackLeavesAMemberAdmittedAgainAfterIt) {
+  constexpr int64_t kBehind = -3 * 60 * 1000;
+  ASSERT_EQ(RegisterOwner().status, 200);
+  ASSERT_EQ(Register(friend_, WithInvite(friend_, kNow - kDay)).status, 200);
+  now_ = kNow + 60 * 1000;
+  const int64_t device = now_ + kBehind; // the owner's device, behind this relay
+  const auto revoked = RevokeInvite(friend_, device);
+  ASSERT_EQ(revoked.status, 200) << revoked.body.getString("error").value_or("");
+  const Object* own = revoked.body.getObject("receipt_revoke");
+  ASSERT_NE(own, nullptr);
+  const Object own_revoke = *own;
+
+  now_ += 1000;
+  ASSERT_EQ(Register(friend_, WithInvite(friend_, device + 1)).status, 200);
+  now_ += 1000;
+  const auto sent_back = Call("receipt-revoke", own_revoke);
+  ASSERT_EQ(sent_back.status, 200) << sent_back.body.getString("error").value_or("");
+  EXPECT_FALSE(registrations_->Revoked(friend_.id)) << "a member still";
+  EXPECT_TRUE(registrations_->TakesMail(friend_.id)) << "not collect-only";
+  EXPECT_EQ(Renew(friend_).status, 200);
+  auto store = relay::RegistrationStore::Open(dir_.string(), [this] { return now_; });
+  ASSERT_TRUE(store) << store.error().message;
+  EXPECT_EQ((*store)->RevokedAt(friend_.id).value(), device) << "the invites' row stays at the owner's stamp";
+}
+
+TEST_F(RelayReceiptsTest, OnADeviceAheadAnInviteAfterTheRevokeAdmitsAMemberThatRenews) {
+  constexpr int64_t kAhead = 3 * 60 * 1000;
+  ASSERT_EQ(RegisterOwner().status, 200);
+  ASSERT_EQ(Register(friend_, WithInvite(friend_, kNow - kDay)).status, 200);
+  now_ = kNow + 60 * 1000;
+  const int64_t device = now_ + kAhead; // the owner's device, ahead of this relay
+  ASSERT_EQ(RevokeInvite(friend_, device).status, 200);
+  EXPECT_TRUE(registrations_->Revoked(friend_.id));
+  EXPECT_EQ(Register(friend_, WithInvite(friend_, device)).code, "invite_required") << "signed at the revoke";
+
+  now_ += 1000;
+  const auto again = Register(friend_, WithInvite(friend_, device + 1));
+  ASSERT_EQ(again.status, 200) << again.body.getString("error").value_or("");
+  EXPECT_FALSE(registrations_->Revoked(friend_.id));
+  now_ += 1000;
+  EXPECT_EQ(Renew(friend_).status, 200);
+  Make();
+  EXPECT_FALSE(registrations_->Revoked(friend_.id));
+}
+
 TEST_F(RelayReceiptsTest, ARelayThatCannotSignRevokesInvitesAsBefore) {
   Make(false);
   ASSERT_EQ(RegisterOwner().status, 200);
@@ -474,6 +553,27 @@ TEST_F(RelayReceiptsTest, AReceiptRevokeThatDoesNotHoldIsRefused) {
   EXPECT_EQ(Call("receipt-revoke", ProviderReceiptRevokeToJson(ahead)).code, "invalid_revoke") << "too far ahead";
   EXPECT_EQ(Call("receipt-revoke", Object{}).code, "client_upgrade_required") << "no revoke_version";
   EXPECT_TRUE(registrations_->ReceiptRevokes().empty());
+}
+
+// A revoke's time only moves forward here, so the furthest it can reach is bounded: a receipt revoke at most 5
+// minutes ahead of this relay's clock. One at that bound refuses invites up to it and no later; one past it is refused
+// and moves nothing.
+TEST_F(RelayReceiptsTest, AReceiptRevokeReachesNoFurtherThanFiveMinutesAhead) {
+  constexpr int64_t kBound = 5 * 60 * 1000;
+  ASSERT_EQ(RegisterOwner().status, 200);
+  const auto past =
+      IssueProviderReceiptRevoke(owner_.id, {}, stranger_.id, now_ + kBound + 1, RawSigner(owner_.signing.secret_key))
+          .value();
+  EXPECT_EQ(Call("receipt-revoke", ProviderReceiptRevokeToJson(past)).code, "invalid_revoke") << "past the bound";
+  ASSERT_EQ(Register(stranger_, WithInvite(stranger_, now_)).status, 200) << "it moved nothing";
+
+  const auto at_bound =
+      IssueProviderReceiptRevoke(owner_.id, {}, friend_.id, now_ + kBound, RawSigner(owner_.signing.secret_key))
+          .value();
+  ASSERT_EQ(Call("receipt-revoke", ProviderReceiptRevokeToJson(at_bound)).status, 200) << "at the bound";
+  now_ += 1000;
+  EXPECT_EQ(Register(friend_, WithInvite(friend_, kNow + kBound)).code, "invite_required") << "up to it";
+  ASSERT_EQ(Register(friend_, WithInvite(friend_, kNow + kBound + 1)).status, 200) << "and no later";
 }
 
 // The owner's invite-revoke here also refuses a receipt issued before it, whoever signed it.
