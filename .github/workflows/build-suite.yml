@@ -332,9 +332,13 @@ jobs:
         env:
           ASAN_OPTIONS: detect_leaks=1
           UBSAN_OPTIONS: print_stacktrace=1
+          PP_MACHINE_SAMPLES: ${{ runner.temp }}/machine-samples.txt
         run: >-
           scripts/test/ctest_with_machine_samples.sh --test-dir build -j "$(cmake -P cmake/HostCores.cmake)"
           --output-on-failure --no-tests=error
+      - name: Trial only, the first 20 s of machine samples
+        if: always()
+        run: awk '/^=== /{n++} n<=20' "$RUNNER_TEMP/machine-samples.txt"
 
       - name: ccache stats
         if: always()
