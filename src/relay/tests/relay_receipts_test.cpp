@@ -476,6 +476,27 @@ TEST_F(RelayReceiptsTest, AReceiptRevokeThatDoesNotHoldIsRefused) {
   EXPECT_TRUE(registrations_->ReceiptRevokes().empty());
 }
 
+// A revoke's time only moves forward here, so the furthest it can reach is bounded: a receipt revoke at most 5
+// minutes ahead of this relay's clock. One at that bound refuses invites up to it and no later; one past it is refused
+// and moves nothing.
+TEST_F(RelayReceiptsTest, AReceiptRevokeReachesNoFurtherThanFiveMinutesAhead) {
+  constexpr int64_t kBound = 5 * 60 * 1000;
+  ASSERT_EQ(RegisterOwner().status, 200);
+  const auto past =
+      IssueProviderReceiptRevoke(owner_.id, {}, stranger_.id, now_ + kBound + 1, RawSigner(owner_.signing.secret_key))
+          .value();
+  EXPECT_EQ(Call("receipt-revoke", ProviderReceiptRevokeToJson(past)).code, "invalid_revoke") << "past the bound";
+  ASSERT_EQ(Register(stranger_, WithInvite(stranger_, now_)).status, 200) << "it moved nothing";
+
+  const auto at_bound =
+      IssueProviderReceiptRevoke(owner_.id, {}, friend_.id, now_ + kBound, RawSigner(owner_.signing.secret_key))
+          .value();
+  ASSERT_EQ(Call("receipt-revoke", ProviderReceiptRevokeToJson(at_bound)).status, 200) << "at the bound";
+  now_ += 1000;
+  EXPECT_EQ(Register(friend_, WithInvite(friend_, kNow + kBound)).code, "invite_required") << "up to it";
+  ASSERT_EQ(Register(friend_, WithInvite(friend_, kNow + kBound + 1)).status, 200) << "and no later";
+}
+
 // The owner's invite-revoke here also refuses a receipt issued before it, whoever signed it.
 TEST_F(RelayReceiptsTest, AnInviteRevokeHereRefusesAnEarlierReceipt) {
   Make(false);
