@@ -603,9 +603,11 @@ struct RelayRegistrations::State {
       return RelayError(400, "the owner's own account needs no invite to revoke");
     }
     const bool delete_mail = body.getIf<int64_t>("delete_mail").value_or(0) == 1;
-    // Recorded at the later of this relay's clock and the call's signed time (the owner's clock, inside the window):
-    // an invite the owner's device signed before this revoke is refused after it, even when that device runs ahead.
-    if (auto stored = store->PutRevocation(invitee, std::max(now, check.call->timestamp)); !stored) {
+    // Recorded at the call's signed time, the owner's own stamp (checked inside the signed-call window), and compared
+    // only with the owner's other stamps: an invite is refused when its issued_at is at or before it. This relay's clock
+    // plays no part, so an invite the same device signed before the revoke is refused after it, and one it signed
+    // after admits, whether that device runs ahead or behind.
+    if (auto stored = store->PutRevocation(invitee, check.call->timestamp); !stored) {
       return RelayError(500, stored.error().message);
     }
     if (auto marked = store->SetCollectOnly(invitee); !marked) {

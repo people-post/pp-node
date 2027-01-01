@@ -415,9 +415,14 @@ int Remove(const Args& args, const OperatorNode& node, std::ostream& out, std::o
     err << "no registration for " << account << " here\n";
     return 1;
   }
-  if (auto put = (*store)->PutRevocation(account, Now(node)); !put) {
-    err << put.error().message << "\n";
-    return 1;
+  // The remove carries no owner stamp, and this relay's clock is not compared with the owner's: it ends the invite
+  // that admitted the account and every older one, recorded at that invite's issued_at (an invite the owner issued
+  // later still admits). A schema 1 registration holds none to record (0).
+  if (const int64_t admitted_at = (*held)->admitted_at_ms; admitted_at > 0) {
+    if (auto put = (*store)->PutRevocation(account, admitted_at); !put) {
+      err << put.error().message << "\n";
+      return 1;
+    }
   }
   if (auto marked = (*store)->SetCollectOnly(account); !marked) {
     err << marked.error().message << "\n";

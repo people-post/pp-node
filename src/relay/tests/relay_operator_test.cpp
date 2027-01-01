@@ -439,6 +439,37 @@ TEST_F(RelayOperatorTest, AnUnreadableOwnerSinceRefusesAndIsKept) {
   }
 }
 
+// The remove carries no owner stamp, so it records the owner's own: the issued_at of the invite that admitted the
+// account, which ends that invite and every older one. A later revoke held already stays; a registration with no
+// admitting time (schema 1) has none recorded, and is still collect-only.
+TEST_F(RelayOperatorTest, RemoveRecordsTheAdmittingInvitesTime) {
+  ASSERT_EQ(
+      Run({"self-certify", "--operator-key", (root_ / "keys" / "operator.json").string(), "--owner", "account:owner"}),
+      0)
+      << err_.str();
+  {
+    auto opened = relay::RegistrationStore::Open(node_.relay_dir, node_.clock);
+    ASSERT_TRUE(opened) << opened.error().message;
+    auto& store = *opened;
+    ASSERT_TRUE(store->PutRegistration(Member("account:friend", kNow - 5000)));
+    ASSERT_TRUE(store->PutRegistration(Member("account:held", kNow - 5000)));
+    ASSERT_TRUE(store->PutRevocation("account:held", kNow - 10)); // a revoke the owner signed since
+    relay::Registration old = Member("account:old", kNow - 5000);
+    old.admitted_at_ms = 0;
+    ASSERT_TRUE(store->PutRegistration(old));
+  }
+  ASSERT_EQ(Run({"remove", "account:friend"}), 0) << err_.str();
+  ASSERT_EQ(Run({"remove", "account:held"}), 0) << err_.str();
+  ASSERT_EQ(Run({"remove", "account:old"}), 0) << err_.str();
+  auto opened = relay::RegistrationStore::Open(node_.relay_dir, node_.clock);
+  ASSERT_TRUE(opened) << opened.error().message;
+  auto& store = *opened;
+  EXPECT_EQ(store->RevokedAt("account:friend").value(), kNow - 5000) << "its invite's time, not this relay's clock";
+  EXPECT_EQ(store->RevokedAt("account:held").value(), kNow - 10) << "a later one held stays";
+  EXPECT_EQ(store->RevokedAt("account:old").value(), 0) << "none to record";
+  EXPECT_TRUE(store->GetRegistration("account:old").value()->collect_only);
+}
+
 TEST_F(RelayOperatorTest, MembersListsEachAccountAndRemoveRevokesOne) {
   ASSERT_EQ(Run({"members"}), 0) << err_.str();
   EXPECT_NE(out_.str().find("no one registered"), std::string::npos) << out_.str();
@@ -477,7 +508,8 @@ TEST_F(RelayOperatorTest, MembersListsEachAccountAndRemoveRevokesOne) {
     ASSERT_TRUE(opened) << opened.error().message;
     auto& store = *opened;
     EXPECT_TRUE(store->GetRegistration("account:friend").value()->collect_only) << "collects only";
-    EXPECT_EQ(store->RevokedAt("account:friend").value(), kNow);
+    EXPECT_EQ(store->RevokedAt("account:friend").value(), kNow - 50)
+        << "the issued_at of the invite that admitted it, not this relay's clock";
   }
   ASSERT_EQ(Run({"members"}), 0);
   EXPECT_NE(

@@ -99,8 +99,9 @@ public:
                                int64_t expires_at_ms);
 
   /**
-   * The owner revoked `invitee`'s invite at `at_ms`: an invite issued before it no longer admits. A revocation held
-   * already at a later time stays: the row only moves forward.
+   * `invitee`'s invites issued at or before `at_ms` no longer admit: an owner's stamp (its revoke's signed time, or
+   * the `issued_at` of the invite an operator's remove ends). A revocation held already at a later time stays: the row
+   * only moves forward.
    */
   Roe<void> PutRevocation(const std::string& invitee, int64_t at_ms);
   /** When the owner last revoked `invitee` (0: never). */
