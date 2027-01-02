@@ -1349,8 +1349,9 @@ def carrier(s):
     """NC - a carrier through a circuit relay, on its own. A public pp-node P (circuit relay on); K, a pp-node-plus
     behind a symmetric NAT without a forward, parks on P, its seed; C, a device behind a symmetric NAT, reaches K through
     P: Amp nested in a circuit, whose far leg P opens toward K (a lossy channel, pp-cpp-amp's
-    `CircuitCarrierChannelPolicy`). Run between versions (`VERSIONS`), it checks a carrier's open with either end of
-    that far leg older. Each try's answer, with its `ms`, is in `summary.json` under its check."""
+    `CircuitCarrierChannelPolicy`). Run between versions (`VERSIONS`), it checks that a carrier opens and carries with
+    either end of that far leg older. Nothing is lost on the way, so it says nothing of a lost OPEN or OPEN_ACK. Each
+    try's answer, with its `ms`, is in `summary.json` under its check."""
     p = s.server("p", "node", public_node(s), "pp-node", {"PP_NODE_CAP_CIRCUIT_RELAY": "1"})
     p.start()
     k_lan, _ = behind_nat(s, "k", 5, "b", "symmetric")
@@ -1411,7 +1412,8 @@ SCENARIO_SERVERS = {"NC": {"p": "pp-node", "k": "pp-node-plus"}}
 
 def older_side_missing(base, versions, args):
     """Why a version run cannot run here (None: it can)."""
-    servers = {"node": SCENARIO_EDITION.get(base), **SCENARIO_SERVERS.get(base, {})}
+    servers = {"node": SCENARIO_EDITION[base]} if base in SCENARIO_EDITION else {}
+    servers.update(SCENARIO_SERVERS.get(base, {}))
     for name, edition in servers.items():
         if versions.get(name) == "old" and not (args.old_node and os.path.exists(os.path.join(args.old_node, edition))):
             return f"no older {edition}"
