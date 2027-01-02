@@ -1345,6 +1345,33 @@ def preset_help_the_network(s):
     preset_circuit(s, node, stranger, other, served=True)
 
 
+def carrier(s):
+    """NC - a carrier through a circuit relay, on its own. A public pp-node P (circuit relay on); K, a pp-node-plus
+    behind a symmetric NAT without a forward, parks on P, its seed; C, a device behind a symmetric NAT, reaches K through
+    P: Amp nested in a circuit, whose far leg P opens toward K (a lossy channel, pp-cpp-amp's
+    `CircuitCarrierChannelPolicy`). Run between versions (`VERSIONS`), it checks that a carrier opens and carries with
+    either end of that far leg older. Nothing is lost on the way, so it says nothing of a lost OPEN or OPEN_ACK. Each
+    try's answer, with its `ms`, is in `summary.json` under its check."""
+    p = s.server("p", "node", public_node(s), "pp-node", {"PP_NODE_CAP_CIRCUIT_RELAY": "1"})
+    p.start()
+    k_lan, _ = behind_nat(s, "k", 5, "b", "symmetric")
+    behind_nat(s, "c", 4, "b", "symmetric")
+    k = s.server("k", "k", k_lan, "pp-node-plus",
+                 {"PP_NODE_RELAY_ENABLED": "1", "PP_NODE_BOOTSTRAP_PEERS": p.multiaddr()})
+    c = s.client("c", "c")
+    k.start()
+    said = until(lambda: (lambda st: st if st.get("path") == "relayed" else None)(k.status()),
+                 STORE_VERDICT_S, step=1) or k.status()
+    s.expect(f"K's /status within {STORE_VERDICT_S} s: relayed through P",
+             said.get("path") == "relayed" and p.peer_id in (said.get("relays") or []),
+             {key: said.get(key) for key in ("path", "reason", "relays")})
+    c.do("endpoint", peer=p.peer_id, multiaddr=p.multiaddr())
+    for attempt in ("first", "second"):  # the second on a new far leg
+        carried = c.do("carrier", node=p.peer_id, to=k.peer_id, timeout_ms=15000)
+        s.expect(f"C reaches K through P: a carrier link ({attempt} try)",
+                 carried.get("ok") and carried.get("links") == ["carrier"], carried)
+
+
 SCENARIOS = {
     "N1": circuit_relay,
     "N1-cold": circuit_relay_cold,
@@ -1352,6 +1379,7 @@ SCENARIOS = {
     "N3": media_relay,
     "N3-pub": media_publishers,
     "N9": store,
+    "NC": carrier,
     "P1": preset_friends,
     "P2": preset_friends_for_a_while,
     "P3": preset_help_the_network,
@@ -1370,19 +1398,26 @@ VERSIONS = {
     # pp-cpp-mesh v13.5's publishers: the released node (before 11.0.0 it answers none; since, as this build does), a
     # seat before it (it offers none).
     "N3-pub": [{"node": "old"}, {"b": "old-seat"}],
+    # Either end of a carrier's far leg older: K, which answers its OPEN, or P, which sends it. C is this commit's (its
+    # `carrier` command).
+    "NC": [{"k": "old"}, {"p": "old"}],
 }
 
 SCENARIO_EDITION = {"N1": "pp-node", "N1-cold": "pp-node", "N2": "pp-node-plus", "N3": "pp-node", "N3-pub": "pp-node",
                     "N9": "pp-node-plus", "P1": "pp-node-plus", "P2": "pp-node-plus", "P3": "pp-node-plus"}
 
+# The nodes a scenario seats besides "node", with their editions: an older one comes from --old-node, as "node" does.
+SCENARIO_SERVERS = {"NC": {"p": "pp-node", "k": "pp-node-plus"}}
+
 
 def older_side_missing(base, versions, args):
     """Why a version run cannot run here (None: it can)."""
-    if versions.get("node") == "old":
-        edition = SCENARIO_EDITION[base]
-        if not args.old_node or not os.path.exists(os.path.join(args.old_node, edition)):
+    servers = {"node": SCENARIO_EDITION[base]} if base in SCENARIO_EDITION else {}
+    servers.update(SCENARIO_SERVERS.get(base, {}))
+    for name, edition in servers.items():
+        if versions.get(name) == "old" and not (args.old_node and os.path.exists(os.path.join(args.old_node, edition))):
             return f"no older {edition}"
-    if any(v == "old" for k, v in versions.items() if k != "node") and not args.old_client:
+    if any(v == "old" for k, v in versions.items() if k not in servers) and not args.old_client:
         return "no older pp-node-lab-client"
     if "old-seat" in versions.values() and not args.old_seat:
         return "no pp-node-lab-client at an older mesh pin"
